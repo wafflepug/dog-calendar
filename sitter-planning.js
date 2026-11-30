@@ -16,8 +16,8 @@
   .sitter-handover .sitter-planning-grid:has(> [hidden]) { grid-template-columns: minmax(0, 1fr); max-width: 166px; margin-inline: auto; }
   .sitter-handover label { gap: 3px; font-size: 11px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
   .sitter-handover input { font-size: 14px; font-weight: 700; }
-  .sitter-handover .sitter-planning-actions { margin-top: 6px; }
-  .sitter-handover [role=status] { margin: 0; font-size: 13px; }
+  .sitter-handover .sitter-planning-actions { display: grid; justify-items: center; margin-top: 6px; }
+  .sitter-handover [role=status] { margin: 0; font-size: 13px; text-align: center; }
   .sitter-handover [role=status]:empty { display: none; }
   .sitter-planning .sitter-touch-time { display:none; }
   @media (pointer:coarse) {
@@ -33,7 +33,7 @@
   }
   .sitter-time-dialog .sitter-planning-actions { justify-content:flex-end; }
   .sitter-time-dialog .sitter-planning-actions button { flex:1 1 auto; }
-  .sitter-time-dialog button[type=submit] {
+  :is(.sitter-handover, .sitter-time-dialog) button[type=submit] {
     border-color:var(--wh75-accent,#7562db); background:var(--wh75-accent-soft,#ede9fe);
     color:var(--wh75-accent-ink,#4338ca); font-weight:750;
   }
