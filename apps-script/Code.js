@@ -5532,13 +5532,16 @@ function processSheetAction_(data) {
         throw new Error("Meet & Greet date is required.");
       }
 
+      var meetPhone = String(data.phone || "").trim().replace(/^=/, "'=");
+      if (meetPhone) phoneTextCell_(sheet, sheet.getLastRow() + 1, 7);
       sheet.appendRow([
         new Date(),
         data.dogName || "",
         data.breed || "",
         data.startDate || "",
         data.endDate || data.startDate || "",
-        "", "", "", "",
+        String(data.ownerName || "").trim().replace(/^=/, "'="),
+        meetPhone, "", "",
         data.notes || "",
         "",
         "Meet & Greet"
@@ -5600,6 +5603,13 @@ function processSheetAction_(data) {
 
       sheet.getRange(updateMeetRow, 2).setValue(data.dogName || "");
       sheet.getRange(updateMeetRow, 3).setValue(data.breed || "");
+      if (Object.prototype.hasOwnProperty.call(data, "ownerName")) {
+        sheet.getRange(updateMeetRow, 6).setValue(String(data.ownerName || "").trim().replace(/^=/, "'="));
+      }
+      if (Object.prototype.hasOwnProperty.call(data, "phone")) {
+        phoneTextCell_(sheet, updateMeetRow, 7)
+          .setValue(String(data.phone || "").trim().replace(/^=/, "'="));
+      }
       sheet.getRange(updateMeetRow, 10).setValue(data.notes || "");
       result.row = updateMeetRow;
 

@@ -2226,6 +2226,8 @@ function openV10MeetGreetView(event) {
     const modal = setV10MeetGreetMode('view', 'Meet & Greet');
     const details = {
         dog: props.dogName,
+        owner: props.ownerName || props.owner,
+        phone: props.phone === 'N/A' ? '' : props.phone,
         breed: props.breed === 'N/A' ? '' : props.breed,
         date: formatStayDateShort(selectedClickDateStr),
         time: props.time,
@@ -2236,6 +2238,8 @@ function openV10MeetGreetView(event) {
         if (field) field.textContent = String(value || '').trim() || '—';
     }
     document.getElementById('modalDogName').value = details.dog || '';
+    document.getElementById('modalMeetOwnerName').value = details.owner || '';
+    document.getElementById('modalMeetPhone').value = details.phone || '';
     document.getElementById('modalBreed').value = details.breed || '';
     document.getElementById('modalBookingTime').value = details.time || '10:00';
     const date = document.getElementById('modalBookingDate');
@@ -2255,6 +2259,8 @@ function openV10MeetGreetModal(dateString = '') {
         getLocalTodayDateString();
 
     const modal = setV10MeetGreetMode('edit', 'New Meet & Greet');
+    document.getElementById('modalMeetOwnerName').value = '';
+    document.getElementById('modalMeetPhone').value = '';
 
     document.getElementById(
         'modalDogName'
@@ -2356,7 +2362,6 @@ function ensureV10QuickAdd() {
                 <button type="button" data-v10-quick-action="visit-plan"><span>🗓️</span><strong>Multiple visits</strong><small>Several pets or dates</small></button>
                 <button type="button" data-v10-quick-action="potential"><span>❓</span><strong>Potential</strong><small>Pending stay request</small></button>
                 <button type="button" data-v10-quick-action="meet"><span>🤝</span><strong>Meet & Greet</strong><small>Schedule a visit</small></button>
-                <button type="button" data-v10-quick-action="reminder"><span>📌</span><strong>Reminder</strong><small>Shared team note</small></button>
             </div>
         </div>
     `;
@@ -2438,15 +2443,6 @@ function ensureV10QuickAdd() {
                         'index.html?action=meet';
                 }
                 return;
-            }
-
-            if (action === 'reminder') {
-                if (WAFFLE_PAGE === 'reminders') {
-                    openReminderComposer();
-                } else {
-                    window.location.href =
-                        'reminders.html?compose=1';
-                }
             }
         }
     );
@@ -7060,6 +7056,10 @@ registerWaffleServiceWorker();
             }
 
             const dogName = document.getElementById('modalDogName').value.trim();
+            const ownerField = document.getElementById('modalMeetOwnerName');
+            const phoneField = document.getElementById('modalMeetPhone');
+            const ownerName = ownerField.value.trim();
+            const phone = phoneField.value.trim();
             const bookingTime = document.getElementById('modalBookingTime').value.trim();
             const breed = document.getElementById('modalBreed').value.trim() || "N/A";
             
@@ -7068,6 +7068,11 @@ registerWaffleServiceWorker();
                 return;
             }
             
+            for (const field of [ownerField, phoneField]) {
+                field.value = field.value.trim();
+                if (!field.reportValidity()) return;
+            }
+
             document.getElementById('customBookingModal').style.display = "none";
             const displayTitle = `⏰ ${bookingTime} - Meet & Greet: ${dogName}`;
             let localMeets = JSON.parse(localStorage.getItem('temporaryMeetGreets') || '[]');
@@ -7078,6 +7083,9 @@ registerWaffleServiceWorker();
                     if (meet.start === selectedClickDateStr && meet.extendedProps.dogName === originalProps.dogName) {
                         meet.title = displayTitle;
                         meet.extendedProps.dogName = dogName;
+                        meet.extendedProps.owner = ownerName;
+                        meet.extendedProps.ownerName = ownerName;
+                        meet.extendedProps.phone = phone;
                         meet.extendedProps.breed = breed;
                         meet.extendedProps.time = bookingTime;
                         meet.extendedProps.notes = `Meet & Greet scheduled at ${bookingTime}`;
@@ -7089,19 +7097,19 @@ registerWaffleServiceWorker();
 
                 sendPayloadToAppsScript({
                     action: "update", originalDogName: originalProps.dogName, originalStartDate: selectedClickDateStr,
-                    dogName: dogName, breed: breed, notes: `Meet & Greet scheduled at ${bookingTime}`
+                    dogName: dogName, ownerName, phone, breed: breed, notes: `Meet & Greet scheduled at ${bookingTime}`
                 });
             } else {
                 const newMeet = {
                     id: 'meet_' + Date.now(), title: displayTitle, start: selectedClickDateStr, end: selectedClickDateStr, allDay: true, backgroundColor: '#0f766e', textColor: '#ffffff',
-                    extendedProps: { isMeetGreet: true, breed: breed, time: bookingTime, dogName: dogName, owner: "Temporary Booking", phone: "N/A", notes: `Meet & Greet scheduled at ${bookingTime}`, editLink: "" }
+                    extendedProps: { isMeetGreet: true, breed: breed, time: bookingTime, dogName: dogName, owner: ownerName, ownerName, phone, notes: `Meet & Greet scheduled at ${bookingTime}`, editLink: "" }
                 };
                 localMeets.push(newMeet);
                 localStorage.setItem('temporaryMeetGreets', JSON.stringify(localMeets));
                 refreshCalendarData();
 
                 sendPayloadToAppsScript({
-                    action: "create", dogName: dogName, breed: breed, startDate: selectedClickDateStr, endDate: selectedClickDateStr, notes: `Meet & Greet scheduled at ${bookingTime}`
+                    action: "create", dogName: dogName, ownerName, phone, breed: breed, startDate: selectedClickDateStr, endDate: selectedClickDateStr, notes: `Meet & Greet scheduled at ${bookingTime}`
                 });
             }
         });
@@ -19070,7 +19078,7 @@ registerWaffleServiceWorker();
                             
                             events.push({
                                 title: `⏰ ${parsedTime} - Meet & Greet: ${dogName.trim()}`, start: startParsed, end: startParsed, allDay: true, backgroundColor: '#0f766e', textColor: '#ffffff',
-                                extendedProps: { isMeetGreet: true, breed: breedTxt, time: parsedTime, dogName: dogName.trim(), owner: "Database Synced", phone: "N/A", notes: notes.trim(), editLink: "" }
+                                extendedProps: { isMeetGreet: true, breed: breedTxt, time: parsedTime, dogName: dogName.trim(), owner: ownerName.trim(), ownerName: ownerName.trim(), phone: phone.trim(), notes: notes.trim(), editLink: "" }
                             });
                             continue;
                         }

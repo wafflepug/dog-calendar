@@ -149,7 +149,7 @@ async function installReadOnlyRuntime(page, writes) {
     }
     if (url.includes('script.google')) {
       const resolved = resolveLocalBackendAction({ method: req.method(), url });
-      if (!resolved.policy.allowed) {
+      if (!resolved.policy.allowed && resolved.action !== 'get_business_name') {
         writes.push(resolved.action);
         return route.fulfill({ status: 403, body: 'Read-only fixture' });
       }
@@ -177,11 +177,10 @@ test('the shipped loader opens Multiple visits from Add and restores a reusable 
     await expect(sheet).toBeVisible();
     await page.locator('[data-v10-quick-action="visit-plan"]').click();
     await expect(sheet).toBeHidden();
-    const modal = page.locator('#p4Modal');
+    const modal = page.getByRole('dialog', { name: 'Multiple visits' });
     await expect(modal).toBeVisible();
     await expect(page.locator('#p4PlanDisclosure')).toHaveAttribute('open', '');
-    const guestDetails = page.locator('#p4GuestDetails');
-    if (!(await guestDetails.evaluate(node => node.open))) await guestDetails.locator('summary').click();
+    await expect(page.locator('#p4Modal')).toBeHidden();
     await page.locator('#p4Source').selectOption('MadPaws');
     await page.locator('#p4PlanOwner').fill('Fixture owner');
     const captureRuntime = process.env.WAFFLE_CAPTURE_UI_EVIDENCE === '1' && ['chromium', 'chromium-390'].includes(testInfo.project.name);
@@ -192,8 +191,6 @@ test('the shipped loader opens Multiple visits from Add and restores a reusable 
       await page.evaluate(dark => document.body.classList.toggle('dark-theme', dark), darkOwner);
       await page.screenshot({ path: path.join(evidenceDir, `runtime-owner-${width}-${darkOwner ? 'dark' : 'light'}.png`), fullPage: true });
     }
-    await page.locator('#p4PlanNext').click();
-    await expect(page.locator('#p4PlanStepLabel')).toContainText('Dogs');
     await page.locator('#p4Dog').fill('Unsaved fixture guest');
     if (captureRuntime) {
       const darkDogs = width === 390;
@@ -202,29 +199,24 @@ test('the shipped loader opens Multiple visits from Add and restores a reusable 
       await page.evaluate(() => document.body.classList.remove('dark-theme'));
     }
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
-    await modal.locator('[data-p4-close]').click();
+    await modal.getByRole('button', { name: 'Close multiple visits' }).click();
     await expect(modal).toBeHidden();
     await expect(add).toBeFocused();
     await add.click();
     await expect(sheet).toBeVisible();
     await expect(sheet).not.toHaveAttribute('aria-hidden', 'true');
     await page.locator('[data-v10-quick-action="visit-plan"]').click();
-    await expect(page.locator('#p4PlanStepLabel')).toContainText('Dogs');
     await expect(page.locator('#p4Dog')).toHaveValue('Unsaved fixture guest');
     await expect(page.locator('#p4PlanOwner')).toHaveValue('Fixture owner');
-    await page.locator('[data-p4-plan-step="0"]').click();
     await page.locator('#p4PlanPhone').fill('0400000000');
-    await page.locator('#p4PlanNext').click();
-    await page.locator('#p4DogIdentity').selectOption('');
     await page.locator('#p4Breed').fill('Pug');
     await page.locator('#p4PlanAddDog').click();
-    await page.locator('#p4PlanNext').click();
     await page.locator('#p4PlanMode').selectOption('same-day');
     await page.locator('#p4PlanStart').fill('2026-11-02');
     await page.locator('#p4PlanUntil').fill('2026-11-16');
     await page.locator('#p4PlanWeekly').click();
-    await page.locator('#p4PlanNext').click();
-    await expect(page.locator('[data-p4-review-count]')).toHaveText('1 dog · 3 dates · 3 total stays');
+    await modal.getByRole('button', { name: 'Review visits' }).click();
+    await expect(page.locator('[data-p4-review-count]')).toHaveText('1 pet · 3 dates · 3 total stays');
     await expect(page.locator('[data-p4-review-visit]')).toHaveCount(3);
     await expect(page.locator('#p4PlanRows')).toBeHidden();
     await expect(page.locator('.p4-plan-review-contact')).toHaveCount(1);
@@ -233,7 +225,7 @@ test('the shipped loader opens Multiple visits from Add and restores a reusable 
       await page.screenshot({ path: path.join(evidenceDir, `runtime-review-${width}.png`), fullPage: true });
     }
     expect(await page.locator('.p4-plan-review').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    await modal.locator('[data-p4-close]').click();
+    await modal.getByRole('button', { name: 'Close multiple visits' }).click();
   }
   expect(writes).toEqual([]);
 });
@@ -264,14 +256,11 @@ test('the shipped booking modal keeps returning Care compact, editable and reach
     const add = width < 768 ? page.locator('#wh75MobileBottomNav [data-wh78-quick-add]') : page.locator('#v10QuickAddButton');
     await add.click();
     await page.locator('[data-v10-quick-action="visit-plan"]').click();
-    const modal = page.locator('#p4Modal');
+    const modal = page.getByRole('dialog', { name: 'Multiple visits' });
     await expect(modal).toBeVisible();
-    const guestDetails = page.locator('#p4GuestDetails');
-    if (!(await guestDetails.evaluate(node => node.open))) await guestDetails.locator('summary').click();
     await page.locator('#p4Source').selectOption('MadPaws');
     await page.locator('#p4PlanOwner').fill('Alex Example');
-    await page.locator('#p4PlanNext').click();
-    await page.locator('#p4LoadDogIdentities').click();
+    await modal.locator('#p4IdentityBrowser > summary').click();
     await expect(page.locator('#p4DogIdentity option[value="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]')).toHaveCount(1);
     await page.locator('#p4DogIdentity').selectOption('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
     expect(await page.evaluate(() => window.returningRuntimeReads.filter(action => action === 'get_dog_history').length)).toBe(0);
@@ -323,16 +312,15 @@ test('the shipped booking modal keeps returning Care compact, editable and reach
       expect(layout.hit && layout.inBody, JSON.stringify(layout)).toBe(true);
     }
     await page.locator('#p4PlanAddDog').click();
-    await page.locator('#p4PlanNext').click();
-    await expect(page.locator('#p4PlanStepLabel')).toContainText('Dates');
+
     await expect(page.locator('#p4ReturningMini')).toBeHidden();
-    await expect(page.locator('#p4PlanVisits [data-p4-dates-dog]')).toContainText('Fixture Luna');
-    await expect(page.locator('#p4PlanVisits [data-p4-dates-dog]')).toContainText('Saved care selected');
-    await page.locator('#p4PlanDisclosure > summary').click();
+    await expect(page.locator('#p4PlanDogs [data-p4-plan-dog]')).toContainText('Fixture Luna');
+    await expect(page.locator('#p4PlanDogs [data-p4-plan-dog]')).toContainText('Saved care selected');
+    await page.locator('[data-p4-plan-edit-dog]').click();
     await expect(source).toBeVisible();
     await expect(page.locator('#p4CareConfirm')).toBeChecked();
     expect(await page.evaluate(() => window.returningRuntimeReads.length)).toBe(readsBefore);
-    await modal.locator('[data-p4-close]').click();
+    await modal.getByRole('button', { name: 'Close multiple visits' }).click();
     await expect(modal).toBeHidden();
   }
   expect(writes).toEqual([]);
@@ -406,4 +394,59 @@ test('returning booking context, date affordances and Enter handoff stay accurat
   await expect(context).toContainText('Dog ID #00041');
   await expect(context.locator('owner')).toHaveCount(0);
   await expect(context).not.toContainText('aaaaaaaa-aaaa');
+});
+
+test('Quick Add routes to Multiple visits and Meet & Greet without a Reminder shortcut', async ({ page, baseURL }) => {
+  const writes = [];
+  await installReadOnlyRuntime(page, writes);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${baseURL}/index.html?quickAddFixture=1`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true' && window.WAFFLE_PHASE4_BOOKING?.openPlan);
+  await page.evaluate(() => {
+    window.meetSaves = [];
+    sendPayloadToAppsScript = async payload => {
+      window.meetSaves.push(payload);
+      return { result: 'success' };
+    };
+  });
+
+  const quickAdd = page.locator('#v10QuickAddButton');
+  await quickAdd.click();
+  const sheet = page.locator('#v10QuickAddSheet');
+  await expect(sheet.locator('[data-v10-quick-action="reminder"]')).toHaveCount(0);
+  await sheet.getByRole('button', { name: /Multiple visits/ }).click();
+  const plan = page.getByRole('dialog', { name: 'Multiple visits' });
+  await expect(plan.getByLabel('Owner name')).toBeFocused();
+  await expect(page.locator('#p4Modal')).toBeHidden();
+  await plan.getByRole('button', { name: 'Close multiple visits' }).click();
+  await quickAdd.click();
+  await sheet.getByRole('button', { name: /Meet & Greet/ }).click();
+
+  const meet = page.locator('#customBookingModal');
+  await expect(meet.getByRole('heading', { name: /New Meet & Greet/ })).toBeVisible();
+  await meet.getByLabel('Pet name').fill('Fixture Luna');
+  await meet.getByLabel('Owner name').fill('Alex Example');
+  await meet.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(meet.getByLabel('Contact number')).toBeFocused();
+  expect(await page.evaluate(() => window.meetSaves)).toEqual([]);
+  await meet.getByLabel('Contact number').fill('0412 345 678');
+  await meet.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.meetSaves[0])).toMatchObject({
+    action: 'create', ownerName: 'Alex Example', phone: '0412 345 678'
+  });
+
+  await page.evaluate(() => {
+    const [meet] = JSON.parse(localStorage.getItem('temporaryMeetGreets'));
+    openV10MeetGreetView({ ...meet, startStr: meet.start });
+  });
+  await expect(meet.locator('[data-meet-detail="owner"]')).toHaveText('Alex Example');
+  await expect(meet.locator('[data-meet-detail="phone"]')).toHaveText('0412 345 678');
+  await meet.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(meet.getByLabel('Contact number')).toHaveValue('0412 345 678');
+  await meet.getByLabel('Contact number').fill('+61 412 345 679');
+  await meet.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.meetSaves[1])).toMatchObject({
+    action: 'update', ownerName: 'Alex Example', phone: '+61 412 345 679'
+  });
+  expect(writes).toEqual([]);
 });

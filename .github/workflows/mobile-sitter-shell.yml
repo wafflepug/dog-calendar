@@ -57,7 +57,11 @@ jobs:
           grep -q 'data-v10-quick-action="boarding"' waffle-app.js
           grep -q 'data-v10-quick-action="potential"' waffle-app.js
           grep -q 'data-v10-quick-action="meet"' waffle-app.js
-          grep -q 'data-v10-quick-action="reminder"' waffle-app.js
+          grep -q 'data-v10-quick-action="visit-plan"' waffle-app.js
+          if grep -q 'data-v10-quick-action="reminder"' waffle-app.js; then
+            echo "Reminder must not appear in Quick Add"
+            exit 1
+          fi
           grep -q '#v10QuickAddSheet' waffle-ui.js
           grep -q 'openReminderComposer' waffle-ui.js
           grep -q 'organiser.js?build=' waffle-ui.js

@@ -13,7 +13,7 @@ const core = fs.readFileSync(path.join(root, 'phase4-core.js'), 'utf8');
 const styleStart = core.indexOf('function style(){');
 const styleEnd = core.indexOf('\nlet active=', styleStart);
 
-async function setup(page) {
+async function setup(page, quickAdd = false) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.setContent('<div id="p4Modal" class="p4-modal"><section class="p4-card" role="dialog"><header class="p4-head"><h2>Booking</h2><button data-p4-close type="button">Close</button></header><nav class="p4-tabs"></nav><div class="p4-body"><section class="p4-panel" data-p4-panel="booking"></section><section data-p4-panel="capacity" hidden></section><section data-p4-panel="owner" hidden></section></div></section></div>');
   await page.evaluate(({ dogA, dogB, newDogA }) => {
@@ -47,6 +47,7 @@ async function setup(page) {
   await page.addScriptTag({ content: core.slice(styleStart, styleEnd) + '\nstyle();' });
   await page.addScriptTag({ content: planEngine });
   await page.addScriptTag({ content: bookingUi });
+  if (quickAdd) return;
   await page.locator('#p4Source').selectOption('MadPaws');
   await page.locator('#p4PlanDisclosure').evaluate(el => { el.open = true; el.dispatchEvent(new Event('toggle')); });
   await page.locator('#p4PlanOwner').fill('Alex');
@@ -703,4 +704,59 @@ test('rapid double confirmation sends one concurrent write per planned stay', as
   await page.evaluate(() => window.releaseWrites());
   await expect(page.locator('#p4PlanStatus')).toContainText('confirmed saved');
   expect(await page.evaluate(() => window.fixtureWrites.length)).toBe(1);
+});
+
+test('Quick Add opens a dedicated single-page visit form and saves reviewed visits', async ({ page }) => {
+  await setup(page, true);
+  await page.evaluate(() => {
+    document.getElementById('p4Modal').hidden = true;
+    document.body.insertAdjacentHTML('beforeend', '<button id="v10QuickAddButton">Add</button><div id="v10QuickAddSheet"><button data-v10-quick-action="visit-plan">Multiple visits</button></div>');
+  });
+  const trigger = page.locator('[data-v10-quick-action="visit-plan"]');
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Multiple visits' });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#p4Modal')).toBeHidden();
+  await expect(dialog.locator('#p4PlanStepNav')).toBeHidden();
+  await dialog.getByLabel('Owner name').fill('Alex');
+  await dialog.getByLabel('Contact number').fill('0412 345 678');
+  await dialog.getByLabel('Booking source').selectOption('Other');
+  await dialog.getByLabel('Pet name').fill('Milo');
+  await dialog.getByLabel('Species').selectOption('cat');
+  await dialog.getByLabel('Breed', { exact: true }).fill('Domestic Shorthair');
+  await dialog.getByLabel('Check-in', { exact: true }).fill('2027-01-01');
+  await dialog.getByLabel('Check-out', { exact: true }).fill('2027-01-03');
+  await dialog.getByRole('button', { name: 'Add dates' }).click();
+  await dialog.getByLabel('Check-in', { exact: true }).fill('2027-01-05');
+  await dialog.getByLabel('Check-out', { exact: true }).fill('2027-01-07');
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await dialog.locator('#p4VisitBody').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Review visits' }).click();
+  await expect(dialog.locator('[data-p4-review-count]')).toHaveText('1 pet · 2 dates · 2 total stays');
+  expect(await page.evaluate(() => window.fixtureWrites)).toHaveLength(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#v10QuickAddButton')).toBeFocused();
+  await page.locator('#v10QuickAddSheet').evaluate(el => { el.hidden = false; });
+  await trigger.click();
+  await dialog.getByRole('button', { name: 'Confirm planned visits' }).click();
+  await expect(dialog.locator('#p4PlanStatus')).toContainText('All 2 planned visits are confirmed saved');
+  const writes = await page.evaluate(() => window.fixtureWrites);
+  expect(writes.map(write => [write.dogName, write.species, write.phone])).toEqual([
+    ['Milo', 'cat', '0412 345 678'], ['Milo', 'cat', '0412 345 678']
+  ]);
+  expect(writes[1].dogId).toBe(dogB);
+
+  await dialog.getByRole('button', { name: 'Clear plan' }).click();
+  await dialog.getByLabel('Owner name').fill('Casey');
+  await dialog.getByLabel('Contact number').fill('0400 000 001');
+  await dialog.getByLabel('Booking source').selectOption('Other');
+  await dialog.getByLabel('Pet name').fill('Poppy');
+  await dialog.getByLabel('Breed', { exact: true }).fill('Spaniel');
+  await dialog.getByRole('button', { name: 'Add pet' }).click();
+  await expect(dialog.getByLabel('Owner name')).toHaveValue('Casey');
+  await dialog.getByLabel('Check-in', { exact: true }).fill('2027-01-10');
+  await dialog.getByLabel('Check-out', { exact: true }).fill('2027-01-12');
+  await dialog.getByRole('button', { name: 'Review visits' }).click();
+  await expect(dialog.getByRole('button', { name: 'Confirm planned visits' })).toBeEnabled();
 });

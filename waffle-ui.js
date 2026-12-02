@@ -2005,38 +2005,6 @@
     document.head.appendChild(script);
   }
 
-  function closeQuickAddSheet() {
-    const sheet = document.getElementById('v10QuickAddSheet');
-    if (sheet) sheet.hidden = true;
-    document.body?.classList.remove('v10-quick-add-open');
-  }
-
-  function organiserReminderUrl() {
-    const url = new URL('reminders.html', document.baseURI);
-    url.searchParams.set('organiser', 'notes');
-    url.searchParams.set('compose', '1');
-    return url.href;
-  }
-
-  function routeReminderToOrganiser(event) {
-    const trigger = event.target instanceof Element
-      ? event.target.closest('[data-v10-quick-action="reminder"]')
-      : null;
-    if (!trigger) return;
-
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    closeQuickAddSheet();
-
-    if (pageName() === 'reminders') {
-      ensureOrganiserAssets();
-      openOrganiserReminderSubflow(true);
-      return;
-    }
-
-    window.location.href = organiserReminderUrl();
-  }
-
   function labelCanonicalActions() {
     const sheet = document.getElementById('v10QuickAddSheet');
     if (!sheet) return;
@@ -2045,7 +2013,7 @@
       boarding: ['Boarding', 'Confirmed booking form'],
       potential: ['Potential', 'Pending stay request'],
       meet: ['Meet & Greet', 'Schedule a visit'],
-      reminder: ['Reminder', 'Organiser · Sticky Notes']
+      'visit-plan': ['Multiple visits', 'Several pets or dates']
     };
 
     Object.entries(definitions).forEach(([kind, copy]) => {
@@ -2132,7 +2100,7 @@
         typeof window.openV10MeetGreetModal === 'function' ||
         !!document.getElementById('customBookingModal')
       ),
-      reminder: hasAction('reminder')
+      'visit-plan': hasAction('visit-plan') && typeof window.WAFFLE_PHASE4_BOOKING?.openPlan === 'function'
     };
     report.allValid = Object.values(report).every(Boolean);
     window.WAFFLE_QUICK_ACTION_STATUS = report;
@@ -2157,7 +2125,7 @@
   function start() {
     ensureStyle();
     ensureOrganiserAssets();
-    document.addEventListener('click', routeReminderToOrganiser, true);
+    window.addEventListener('waffle:phase4-ready', queue);
     reconcile();
 
     if (typeof MutationObserver === 'function' && document.body) {

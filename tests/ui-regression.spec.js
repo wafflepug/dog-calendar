@@ -571,7 +571,8 @@ test('runtime dialog families keep their title and actions clear of mobile navig
     expect(quickPanelBox.y).toBeGreaterThanOrEqual(visualViewport.top - 2);
     expect(quickPanelBox.y + quickPanelBox.height).toBeLessThanOrEqual(visualViewport.top + visualViewport.height + 2);
   }
-  await expect(quickPanel.locator('[data-v10-quick-action="reminder"]')).toBeVisible();
+  await expect(quickPanel.locator('[data-v10-quick-action="visit-plan"]')).toBeVisible();
+  await expect(quickPanel.locator('[data-v10-quick-action="reminder"]')).toHaveCount(0);
   expect(await quickAdd.evaluate(element => Number(getComputedStyle(element).zIndex))).toBeGreaterThan(
     await nav.evaluate(element => Number(getComputedStyle(element).zIndex))
   );
