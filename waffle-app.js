@@ -13178,7 +13178,7 @@ registerWaffleServiceWorker();
             if (hasSearch && deferredArrivals && !isCachedFailure) {
                 titleText = 'No matches in the next 7 days';
                 copyText = `No loaded guest matches “${search}”. Later arrivals are not included until opened.`;
-                actionText = 'View later arrivals';
+                actionText = 'Search later arrivals';
                 actionTarget = 'expand-later';
                 for (const [host, value] of [[title, titleText], [copy, copyText], [action, actionText]]) if (host.textContent !== value) host.textContent = value;
                 if (action.dataset.directoryEmptyAction !== actionTarget) action.dataset.directoryEmptyAction = actionTarget;

@@ -221,7 +221,7 @@ test('deferred no-match state explicitly opens later arrivals without changing q
   await page.getByLabel('Find dog or owner').fill('Distant Pup');
   const empty = page.locator('#directory-empty-state');
   await expect(empty).toBeVisible();
-  await expect(empty.locator('button')).toHaveText('View later arrivals');
+  await expect(empty.locator('button')).toHaveText('Search later arrivals');
   await expect(empty.locator('p')).toContainText('Later arrivals are not included until opened.');
   await expect(page.locator('#directory-grid [data-v11196-synthetic-future="true"]')).toHaveCount(0);
   await empty.locator('button').click();
@@ -395,7 +395,7 @@ test('full Arriving page consolidates loaded and later cards with dates and stab
   await page.getByLabel('Find dog, owner or Dog ID').fill('Luna');
   const noLoadedMatch = page.locator('#directory-empty-state');
   await expect(noLoadedMatch).toBeVisible();
-  await expect(noLoadedMatch.locator('[data-directory-empty-action]')).toHaveText('View later arrivals');
+  await expect(noLoadedMatch.locator('[data-directory-empty-action]')).toHaveText('Search later arrivals');
   await expect(page.locator('#directory-grid > .directory-card[data-directory-dog-name="Luna"]')).toHaveCount(0);
   expect(reads.filter(p => p.action === 'get_guest_profile')).toHaveLength(0);
   await noLoadedMatch.locator('[data-directory-empty-action]').click();

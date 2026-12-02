@@ -477,7 +477,8 @@
       return;
     }
     const dateRange = formatArrivalStartRange(later);
-    button.textContent = `View ${deferredCount} later arrivals${dateRange ? ` · ${dateRange}` : ''}`;
+    const searching = Boolean(document.getElementById('guestDirectorySearch')?.value.trim());
+    button.textContent = searching ? 'Search later arrivals' : `View ${deferredCount} later arrivals${dateRange ? ` · ${dateRange}` : ''}`;
     button.hidden = false;
     button.setAttribute('aria-expanded', 'false');
     button.setAttribute('aria-controls', 'directory-grid');
