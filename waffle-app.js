@@ -2219,11 +2219,65 @@ function setV10MeetGreetMode(mode, title) {
     return modal;
 }
 
+function setMeetGreetStayChoices(modal, expanded) {
+    modal.querySelector('#meetStayChoices').hidden = !expanded;
+    modal.querySelector('[data-meet-create-stay]').setAttribute('aria-expanded', String(expanded));
+    modal.querySelector('[data-meet-stay-status]').hidden = true;
+}
+
+function setMeetGreetRequestSource(select, value) {
+    if (!select) return;
+    select.value = String(value || '').trim().replace(/^mad paws$/i, 'MadPaws');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    select.nextElementSibling?.querySelectorAll('[data-v1112-source-value]').forEach(tile => {
+        const selected = tile.dataset.v1112SourceValue === select.value;
+        tile.classList.toggle('is-selected', selected);
+        tile.setAttribute('aria-pressed', String(selected));
+    });
+}
+
+function createStayFromMeetGreet(modal, kind) {
+    const props = activeEditingEvent?.extendedProps;
+    if (!props?.isMeetGreet) return;
+    const draft = {
+        dogName: props.dogName || '',
+        breed: props.breed === 'N/A' ? '' : props.breed || '',
+        species: props.species === 'cat' ? 'cat' : 'dog',
+        ownerName: props.ownerName || props.owner || '',
+        phone: props.phone === 'N/A' ? '' : props.phone || '',
+        startDate: '',
+        endDate: ''
+    };
+    const source = props.requestSource || props.source;
+    if (kind === 'confirmed') {
+        const boarding = v108EnsureBoardingModal();
+        if (['saving', 'queued'].includes(boarding.dataset.saveState)) {
+            const status = modal.querySelector('[data-meet-stay-status]');
+            status.textContent = 'Finish the boarding already in progress before starting another.';
+            status.hidden = false;
+            return;
+        }
+        v108ResetBoarding(boarding, draft);
+        setMeetGreetRequestSource(v111EnsureBoardingSourceField(boarding), source);
+        boarding.querySelector('[data-v108-board="startDate"]').focus();
+    } else {
+        openNewPotentialModal();
+        for (const [id, key] of [['potDogName', 'dogName'], ['potSpecies', 'species'], ['potOwnerName', 'ownerName'], ['potPhone', 'phone'], ['potStartDate', 'startDate'], ['potEndDate', 'endDate']]) {
+            document.getElementById(id).value = draft[key];
+        }
+        v108SetBoardingBreedChoices(document.getElementById('potentialStayModal'), draft.breed);
+        setMeetGreetRequestSource(v111EnsurePotentialSourceField(), source);
+        document.getElementById('potStartDate').focus();
+    }
+    modal.style.display = 'none';
+}
+
 function openV10MeetGreetView(event) {
     const props = event.extendedProps || {};
     activeEditingEvent = event;
     selectedClickDateStr = v10EventRawDates(event).start;
     const modal = setV10MeetGreetMode('view', 'Meet & Greet');
+    setMeetGreetStayChoices(modal, false);
     const details = {
         dog: props.dogName,
         owner: props.ownerName || props.owner,
@@ -2237,6 +2291,16 @@ function openV10MeetGreetView(event) {
         const field = modal.querySelector(`[data-meet-detail="${key}"]`);
         if (field) field.textContent = String(value || '').trim() || '—';
     }
+    const phoneDisplay = modal.querySelector('[data-meet-detail="phone"]');
+    const callNumber = normalizeDirectoryPhoneForTel(details.phone);
+    if (phoneDisplay && callNumber) {
+        const call = document.createElement('a');
+        call.href = `tel:${callNumber}`;
+        call.textContent = formatWaffleContactPhone(details.phone);
+        call.setAttribute('aria-label', `Call owner at ${call.textContent}`);
+        phoneDisplay.replaceChildren(call);
+    }
+    setMeetGreetRequestSource(modal.querySelector('[data-v1112-meet-source]'), details.source);
     document.getElementById('modalDogName').value = details.dog || '';
     document.getElementById('modalMeetOwnerName').value = details.owner || '';
     document.getElementById('modalMeetPhone').value = details.phone || '';
@@ -5596,6 +5660,15 @@ registerWaffleServiceWorker();
         const closeMeetModal = () => { meetModal.style.display = 'none'; };
         document.getElementById('closeModalBtn').addEventListener('click', closeMeetModal);
         meetModal.querySelector('[data-meet-view-close]')?.addEventListener('click', closeMeetModal);
+        meetModal.querySelector('[data-meet-create-stay]')?.addEventListener('click', event => {
+            const expanded = event.currentTarget.getAttribute('aria-expanded') !== 'true';
+            setMeetGreetStayChoices(meetModal, expanded);
+            if (expanded) meetModal.querySelector('[data-meet-stay]').focus();
+        });
+        meetModal.querySelector('#meetStayChoices')?.addEventListener('click', event => {
+            const option = event.target.closest('[data-meet-stay]');
+            if (option) createStayFromMeetGreet(meetModal, option.dataset.meetStay);
+        });
         meetModal.querySelector('[data-meet-edit]')?.addEventListener('click', () => {
             setV10MeetGreetMode('edit', 'Edit Meet & Greet');
             document.getElementById('modalDogName').focus();
@@ -7060,6 +7133,7 @@ registerWaffleServiceWorker();
             const phoneField = document.getElementById('modalMeetPhone');
             const ownerName = ownerField.value.trim();
             const phone = phoneField.value.trim();
+            const requestSource = document.querySelector('#customBookingModal [data-v1112-meet-source]')?.value || '';
             const bookingTime = document.getElementById('modalBookingTime').value.trim();
             const breed = document.getElementById('modalBreed').value.trim() || "N/A";
             
@@ -7086,6 +7160,7 @@ registerWaffleServiceWorker();
                         meet.extendedProps.owner = ownerName;
                         meet.extendedProps.ownerName = ownerName;
                         meet.extendedProps.phone = phone;
+                        meet.extendedProps.requestSource = requestSource;
                         meet.extendedProps.breed = breed;
                         meet.extendedProps.time = bookingTime;
                         meet.extendedProps.notes = `Meet & Greet scheduled at ${bookingTime}`;
@@ -7097,19 +7172,19 @@ registerWaffleServiceWorker();
 
                 sendPayloadToAppsScript({
                     action: "update", originalDogName: originalProps.dogName, originalStartDate: selectedClickDateStr,
-                    dogName: dogName, ownerName, phone, breed: breed, notes: `Meet & Greet scheduled at ${bookingTime}`
+                    dogName: dogName, ownerName, phone, requestSource, breed: breed, notes: `Meet & Greet scheduled at ${bookingTime}`
                 });
             } else {
                 const newMeet = {
                     id: 'meet_' + Date.now(), title: displayTitle, start: selectedClickDateStr, end: selectedClickDateStr, allDay: true, backgroundColor: '#0f766e', textColor: '#ffffff',
-                    extendedProps: { isMeetGreet: true, breed: breed, time: bookingTime, dogName: dogName, owner: ownerName, ownerName, phone, notes: `Meet & Greet scheduled at ${bookingTime}`, editLink: "" }
+                    extendedProps: { isMeetGreet: true, breed: breed, time: bookingTime, dogName: dogName, owner: ownerName, ownerName, phone, requestSource, notes: `Meet & Greet scheduled at ${bookingTime}`, editLink: "" }
                 };
                 localMeets.push(newMeet);
                 localStorage.setItem('temporaryMeetGreets', JSON.stringify(localMeets));
                 refreshCalendarData();
 
                 sendPayloadToAppsScript({
-                    action: "create", dogName: dogName, ownerName, phone, breed: breed, startDate: selectedClickDateStr, endDate: selectedClickDateStr, notes: `Meet & Greet scheduled at ${bookingTime}`
+                    action: "create", dogName: dogName, ownerName, phone, requestSource, breed: breed, startDate: selectedClickDateStr, endDate: selectedClickDateStr, notes: `Meet & Greet scheduled at ${bookingTime}`
                 });
             }
         });
@@ -18940,6 +19015,8 @@ registerWaffleServiceWorker();
         const stayIdColumn = headerColumns.indexOf('stay id');
         const dogNumberColumn = headerColumns.indexOf('dog number');
         const speciesColumn = headerColumns.indexOf('species');
+        const requestSourceColumn = headerColumns.indexOf('request source');
+        const legacySourceColumn = headerColumns.indexOf('source');
         const localTodayStr = getLocalTodayDateString(); const today = new Date(localTodayStr + 'T00:00:00');
         const sevenDaysFromNow = new Date(today.getTime()); sevenDaysFromNow.setDate(today.getDate() + 7); sevenDaysFromNow.setHours(23,59,59,999);
 
@@ -19078,7 +19155,7 @@ registerWaffleServiceWorker();
                             
                             events.push({
                                 title: `⏰ ${parsedTime} - Meet & Greet: ${dogName.trim()}`, start: startParsed, end: startParsed, allDay: true, backgroundColor: '#0f766e', textColor: '#ffffff',
-                                extendedProps: { isMeetGreet: true, breed: breedTxt, time: parsedTime, dogName: dogName.trim(), owner: ownerName.trim(), ownerName: ownerName.trim(), phone: phone.trim(), notes: notes.trim(), editLink: "" }
+                                extendedProps: { isMeetGreet: true, breed: breedTxt, time: parsedTime, dogName: dogName.trim(), owner: ownerName.trim(), ownerName: ownerName.trim(), phone: phone.trim(), requestSource: String(columns[requestSourceColumn] || columns[legacySourceColumn] || '').trim(), species, notes: notes.trim(), editLink: "" }
                             });
                             continue;
                         }

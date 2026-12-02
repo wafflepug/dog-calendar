@@ -3977,7 +3977,7 @@ html body #customBookingModal #saveModalBtn {
 }
 #customBookingModal .meet-greet-view dt { color: var(--wh-text-muted, #526174); font-size: 12px; }
 #customBookingModal .meet-greet-view dd { margin: 3px 0 0; font-weight: 700; overflow-wrap: anywhere; }
-#customBookingModal .meet-greet-view-actions { display: flex; justify-content: flex-end; gap: 8px; }
+#customBookingModal .meet-greet-view-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 #customBookingModal .meet-greet-view-actions button {
   min-height: 44px;
   padding: 0 14px;
@@ -3988,9 +3988,18 @@ html body #customBookingModal #saveModalBtn {
   font-weight: 750;
   cursor: pointer;
 }
-#customBookingModal .meet-greet-view-actions [data-meet-edit] {
+#customBookingModal .meet-greet-view-actions [data-meet-create-stay] {
   border-color: var(--wh75-ring, #ddd6fe);
   background: var(--wh75-accent-soft, #ede9fe);
+  color: var(--wh75-accent-ink, #4c1d95);
+}
+
+#customBookingModal .meet-stay-choices { margin-top: 8px; }
+#customBookingModal .meet-stay-choices[hidden] { display: none; }
+#customBookingModal [data-meet-detail="phone"] a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--wh75-accent-ink, #4c1d95);
 }
 

@@ -430,9 +430,10 @@ test('Quick Add routes to Multiple visits and Meet & Greet without a Reminder sh
   await expect(meet.getByLabel('Contact number')).toBeFocused();
   expect(await page.evaluate(() => window.meetSaves)).toEqual([]);
   await meet.getByLabel('Contact number').fill('0412 345 678');
+  await meet.locator('[data-v1112-source-value="MadPaws"]').click();
   await meet.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.meetSaves[0])).toMatchObject({
-    action: 'create', ownerName: 'Alex Example', phone: '0412 345 678'
+    action: 'create', ownerName: 'Alex Example', phone: '0412 345 678', requestSource: 'MadPaws'
   });
 
   await page.evaluate(() => {
@@ -440,13 +441,48 @@ test('Quick Add routes to Multiple visits and Meet & Greet without a Reminder sh
     openV10MeetGreetView({ ...meet, startStr: meet.start });
   });
   await expect(meet.locator('[data-meet-detail="owner"]')).toHaveText('Alex Example');
-  await expect(meet.locator('[data-meet-detail="phone"]')).toHaveText('0412 345 678');
+  await expect(meet.getByRole('link', { name: 'Call owner at 0412 345 678' })).toHaveAttribute('href','tel:0412345678');
+  await meet.getByRole('button', { name: 'Create stay' }).click();
+  await meet.getByRole('button', { name: 'Potential stay', exact: true }).click();
+  const potential = page.locator('#potentialStayModal');
+  await expect(potential.locator('#potOwnerName')).toHaveValue('Alex Example');
+  await expect(potential.locator('#potPhone')).toHaveValue('0412 345 678');
+  await expect(potential.locator('#potRequestSource')).toHaveValue('MadPaws');
+  await expect(potential.locator('#potStartDate')).toHaveValue('');
+  await potential.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.evaluate(() => {
+    const [meet] = JSON.parse(localStorage.getItem('temporaryMeetGreets'));
+    openV10MeetGreetView({ ...meet, startStr: meet.start });
+  });
+  await expect(meet.locator('#meetStayChoices')).toBeHidden();
   await meet.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(meet.getByLabel('Contact number')).toHaveValue('0412 345 678');
   await meet.getByLabel('Contact number').fill('+61 412 345 679');
   await meet.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.meetSaves[1])).toMatchObject({
-    action: 'update', ownerName: 'Alex Example', phone: '+61 412 345 679'
+    action: 'update', ownerName: 'Alex Example', phone: '+61 412 345 679', requestSource: 'MadPaws'
+  });
+  await page.evaluate(() => {
+    const event = parseCSVToEvents('Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type,Request Source\n,Fixture Luna,Pug,2026-11-23,2026-11-23,Alex Example,0412 345 679,,,Meet & Greet scheduled at 10:00,,Meet & Greet,MadPaws')[0];
+    openV10MeetGreetView({ ...event, startStr: event.start });
+  });
+  await expect(meet.locator('[data-meet-detail="source"]')).toHaveText('MadPaws');
+  await meet.getByRole('button', { name: 'Create stay' }).click();
+  await meet.getByRole('button', { name: 'Confirmed boarding', exact: true }).click();
+  const boarding = page.locator('#v108BoardingModal');
+  await expect(boarding.locator('[data-v108-board="dogName"]')).toHaveValue('Fixture Luna');
+  await expect(boarding.locator('[data-v108-board="ownerName"]')).toHaveValue('Alex Example');
+  await expect(boarding.locator('[data-v111-request-source="boarding"]')).toHaveValue('MadPaws');
+  await expect(boarding.locator('[data-v108-board="endDate"]')).toHaveValue('');
+  await boarding.locator('[data-v108-board="startDate"]').fill('2027-02-01');
+  await boarding.locator('[data-v108-board="endDate"]').fill('2027-02-03');
+  await boarding.getByRole('button', { name: 'Create booking' }).click();
+  await expect(boarding.locator('[data-v108-board-status]')).toContainText('Stay added');
+  const boardingWrites = await page.evaluate(() => window.meetSaves.filter(action => action.action === 'create_boarding'));
+  expect(boardingWrites).toHaveLength(1);
+  expect(boardingWrites[0]).toMatchObject({
+    dogName: 'Fixture Luna', ownerName: 'Alex Example', phone: '0412 345 679',
+    requestSource: 'MadPaws', startDate: '2027-02-01', endDate: '2027-02-03'
   });
   expect(writes).toEqual([]);
 });

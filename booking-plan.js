@@ -60,6 +60,8 @@
   function validatePlan(input, existingRows, settings) {
     const issues = [];
     const warnings = [];
+    const dateIssues = [];
+    const dateIssue = message => { issues.push(message); dateIssues.push(message); };
     const plan = input || {};
     const dogs = Array.isArray(plan.dogs) ? plan.dogs : [];
     const visits = Array.isArray(plan.visits) ? plan.visits : [];
@@ -78,7 +80,7 @@
     if (dogs.length * visits.length > MAX_ROWS) issues.push('A plan cannot contain more than 30 dog visits.');
     if (!['stay', 'same-day'].includes(plan.visitMode)) issues.push('Visit mode must be stay or same-day.');
     if (dogs.length > MAX_DOGS || visits.length > MAX_VISITS || dogs.length * visits.length > MAX_ROWS) {
-      return { issues, warnings, peak: 0 };
+      return { issues, warnings, dateIssues, peak: 0 };
     }
 
     const keys = new Set();
@@ -107,24 +109,24 @@
       const start = visit && visit.startDate;
       const end = visit && visit.endDate;
       if (!parseDate(start) || !parseDate(end)) {
-        issues.push('Every visit must use real YYYY-MM-DD dates.');
+        dateIssue('Every visit must use real YYYY-MM-DD dates.');
         continue;
       }
       if (end < start) {
-        issues.push(`Visit end must be on or after its start (${start}).`);
+        dateIssue(`Visit end must be on or after its start (${start}).`);
         continue;
       }
       if (dayNumber(end) - dayNumber(start) > MAX_DAYS) {
-        issues.push(`Visit ${start}–${end} exceeds the 90-day limit.`);
+        dateIssue(`Visit ${start}–${end} exceeds the 90-day limit.`);
         continue;
       }
-      if (plan.visitMode === 'same-day' && end !== start) issues.push(`Same-day visits must end on their start date (${start}).`);
+      if (plan.visitMode === 'same-day' && end !== start) dateIssue(`Same-day visits must end on their start date (${start}).`);
       validVisits.push({ start, end });
     }
     const orderedVisits = validVisits.slice().sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
     for (let i = 1; i < orderedVisits.length; i++) {
       if (overlaps(orderedVisits[i - 1].start, orderedVisits[i - 1].end, orderedVisits[i].start, orderedVisits[i].end)) {
-        issues.push('Visits cannot duplicate or overlap.');
+        dateIssue(`Visits cannot duplicate or overlap. ${orderedVisits[i].start}–${orderedVisits[i].end} overlaps ${orderedVisits[i - 1].start}–${orderedVisits[i - 1].end}.`);
         break;
       }
     }
@@ -153,10 +155,10 @@
           const sameName = normalizedName(row.dogName || row.normalizedDog) === name;
           const sameId = !!dog.dogId && String(row.dogId || '').toLowerCase() === String(dog.dogId).toLowerCase();
           if (sameName && row.startDate === visit.start && row.endDate === visit.end) {
-            issues.push(`A confirmed stay for ${dog.dogName} already exists on ${visit.start}–${visit.end}.`);
+            dateIssue(`A confirmed stay for ${dog.dogName} already exists on ${visit.start}–${visit.end}.`);
           }
           if (sameId && overlaps(visit.start, visit.end, row.startDate, row.endDate)) {
-            issues.push(`Confirmed visits for Dog ID ${dog.dogId} overlap ${row.startDate}–${row.endDate}.`);
+            dateIssue(`${dog.dogName} has a confirmed stay that overlaps ${row.startDate}–${row.endDate}.`);
           } else if (sameName && !dog.dogId && overlaps(visit.start, visit.end, row.startDate, row.endDate)) {
             warnings.push(`A confirmed stay with the same legacy name (${dog.dogName}) overlaps ${row.startDate}–${row.endDate}; identity cannot be verified.`);
           }
@@ -180,9 +182,12 @@
       for (const day of daily.keys()) if (day >= from && day <= to) daily.set(day, daily.get(day) + countDogs(row.dogName));
     }
     const peak = Math.max(0, ...daily.values());
-    if (peak > absolute) warnings.push(`Capacity would reach ${peak}, above the absolute setting of ${absolute}.`);
-    else if (peak > preferred) warnings.push(`Capacity would reach ${peak}, above the preferred setting of ${preferred}.`);
-    return { issues: [...new Set(issues)], warnings: [...new Set(warnings)], peak };
+    if (peak > preferred) {
+      const [peakDay] = [...daily].find(([, count]) => count === peak);
+      const limit = peak > absolute ? `absolute setting of ${absolute}` : `preferred setting of ${preferred}`;
+      warnings.push(`Capacity would reach ${peak} on ${dateString(new Date(peakDay * 86400000))}, above the ${limit}.`);
+    }
+    return { issues: [...new Set(issues)], warnings: [...new Set(warnings)], dateIssues: [...new Set(dateIssues)], peak };
   }
 
   function createPlan(input, uuid) {

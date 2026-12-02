@@ -492,7 +492,13 @@
             <div class="meet-greet-view-actions">
                 <button type="button" data-meet-view-close>Close</button>
                 <button type="button" data-meet-edit>Edit</button>
+                <button type="button" data-meet-create-stay aria-expanded="false" aria-controls="meetStayChoices">Create stay</button>
             </div>
+            <div class="meet-greet-view-actions meet-stay-choices" id="meetStayChoices" aria-label="Stay type" role="group" hidden>
+                <button type="button" data-meet-stay="potential">Potential stay</button>
+                <button type="button" data-meet-stay="confirmed">Confirmed boarding</button>
+            </div>
+            <p data-meet-stay-status role="status" hidden></p>
         </section>
         <div class="meet-greet-fields">
             <label for="modalDogName">Pet name <input type="text" id="modalDogName" placeholder="e.g. Buster" required></label>

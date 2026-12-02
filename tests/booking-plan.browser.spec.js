@@ -760,3 +760,34 @@ test('Quick Add opens a dedicated single-page visit form and saves reviewed visi
   await dialog.getByRole('button', { name: 'Review visits' }).click();
   await expect(dialog.getByRole('button', { name: 'Confirm planned visits' })).toBeEnabled();
 });
+
+test('quick visit planner prefills returning contact and shows live date feedback', async ({ page }) => {
+  await setup(page, true);
+  await page.evaluate(id => {
+    const core = window.WAFFLE_PHASE4_CORE;
+    core.modal().hidden = true;
+    const recentStay = { dogId: id, dogName: 'Luna', ownerName: 'Alex', phone: '0400 000 001', startDate: '2027-01-05', endDate: '2027-01-07', bookingType: 'Boarding' };
+    core.rows = () => [recentStay, { dogName: 'Milo', startDate: '2027-01-06', endDate: '2027-01-06', bookingType: 'Boarding' }];
+    core.settings = () => ({ preferred: 2, absolute: 3 });
+    core.latest = (_, dogId) => dogId === id ? recentStay : null;
+    window.WAFFLE_PHASE4_BOOKING.openPlan();
+  }, dogA);
+  const dialog = page.getByRole('dialog', { name: 'Multiple visits' });
+  await dialog.locator('#p4IdentityBrowser summary').click();
+  await expect(dialog.locator(`#p4DogIdentity option[value="${dogA}"]`)).toHaveCount(1);
+  await dialog.locator('#p4DogIdentity').selectOption(dogA);
+  await expect(dialog.getByLabel('Owner name')).toHaveValue('Alex');
+  await expect(dialog.getByLabel('Contact number')).toHaveValue('0400 000 001');
+  await dialog.getByLabel('Contact number').fill('0412 345 678');
+  await dialog.locator('#p4DogIdentity').selectOption(dogB);
+  await expect(dialog.getByLabel('Contact number')).toHaveValue('0412 345 678');
+  await dialog.locator('#p4DogIdentity').selectOption(dogA);
+  await dialog.getByLabel('Check-in', { exact: true }).fill('2027-01-06');
+  await dialog.getByLabel('Check-out', { exact: true }).fill('2027-01-08');
+  const feedback = dialog.locator('#p4VisitDateFeedback');
+  await expect(feedback).toContainText('Luna has a confirmed stay that overlaps');
+  await expect(feedback).toContainText('Capacity would reach 3 on 2027-01-06');
+  await dialog.getByLabel('Check-in', { exact: true }).fill('2027-01-08');
+  await expect(feedback).toBeHidden();
+  expect(await page.evaluate(() => window.fixtureWrites)).toEqual([]);
+});

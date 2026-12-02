@@ -82,7 +82,7 @@ function focusMissingBookingDateIfIdentityControl(){if(visitPlanLayout)return;co
 function clearCareReviewEvidence(host){if(host)['sourceDogId','sourceStayId','sourceStayKey','sourceEndDate','sourceCompletedDate','profileAvailable','reviewDogId'].forEach(key=>delete host.dataset[key])}
 function invalidateCareReview(){careReviewGeneration++;careReviewDogId='';careReviewHistory=null;careReviewPromise=null;const host=$('p4ReturningMini'),button=host?.querySelector('[data-p4-load-saved-care]');if(button&&button.disabled){button.disabled=false;button.textContent='Review saved care';const status=host.querySelector('[data-p4-care-load-status]');if(status)status.textContent=''}}
 async function loadSelectedCare(){const identity=selectedIdentity(),host=$('p4ReturningMini');if(!identity||!host)return;if(careReviewDogId===identity.dogId&&careReviewHistory){if(String(host.dataset.reviewDogId||host.dataset.sourceDogId||'')!==String(identity.dogId)||!host.querySelector('.p4-care-disclosure')){renderCareReview(identity,careReviewHistory);const disclosure=host.querySelector('.p4-care-disclosure');if(disclosure)disclosure.open=true}return}if(careReviewPromise&&careReviewDogId===identity.dogId)return careReviewPromise;const request=careReviewGeneration,dogId=String(identity.dogId);careReviewDogId=dogId;const button=host.querySelector('[data-p4-load-saved-care]');if(button){button.disabled=true;button.textContent='Loading saved care…'}const status=host.querySelector('[data-p4-care-load-status]');if(status)status.textContent='Loading saved care for this Dog ID…';careReviewPromise=(async()=>{try{const response=await C().read({action:'get_dog_history',dogName:identity.dogName,dogId:identity.dogId},{maxAttempts:1,timeoutMs:25000}),history=response?.history||{};if(request!==careReviewGeneration||selectedIdentity()?.dogId!==dogId)return;careReviewHistory=history;careReviewPromise=null;renderCareReview(identity,history);const disclosure=host.querySelector('.p4-care-disclosure');if(disclosure)disclosure.open=true}catch(_){if(request!==careReviewGeneration||selectedIdentity()?.dogId!==dogId)return;careReviewPromise=null;if(status)status.textContent='Saved care could not be loaded. Retry when ready. No care will be applied.';const retry=host.querySelector('[data-p4-load-saved-care]');if(retry){retry.disabled=false;retry.textContent='Retry saved care review'}}})();return careReviewPromise}
-async function chooseIdentity(id,preserveFields=false){if(editingPlanDogKey)return;const select=$('p4DogIdentity');if(!select)return;if(id&&dogIdentities.filter(item=>String(item.dogId).toLowerCase()===String(id).toLowerCase()).length!==1){bookingIdentityGate='review';select.innerHTML=identityOptions(true);select.value='__review__';$('p4DogIdentityStatus').textContent='This Dog ID is ambiguous in the loaded list. Retry or explicitly choose another exact Dog ID.';invalidateCareReview();const host=$('p4ReturningMini');clearCareReviewEvidence(host);if(host)host.innerHTML='<div class="p4-empty">Select an unambiguous Dog ID before reviewing saved care.</div>';updateDecision();return}select.value=id&&dogIdentities.some(x=>String(x.dogId)===String(id))?String(id):'';const identity=selectedIdentity();if(careReviewDogId&&String(careReviewDogId)!==String(identity?.dogId||''))invalidateCareReview();if(identity){if(!preserveFields){bookingSourceOwner=String(identity.ownerName||'');bookingSourceDogNumber=String(identity.dogNumber||'');focusMissingBookingDateIfIdentityControl();}if($('p4BookingContext')&&!$('p4BookingContext').hidden)bookingContext({dogName:identity.dogName,ownerName:preserveFields?bookingSourceOwner||identity.ownerName:identity.ownerName,dogNumber:identity.dogNumber},bookingRebookingContext?'rebooking':'booking');if(!preserveFields){if($('p4Dog'))$('p4Dog').value=identity.dogName||'';if($('p4Breed'))$('p4Breed').value=identity.breed||'';if($('p4Owner'))$('p4Owner').value=identity.ownerName||'';}const host=$('p4ReturningMini');if(host){const sameLoadedContext=String(host.dataset.reviewDogId||host.dataset.sourceDogId||'')===String(identity.dogId)&&!!(host.querySelector('.p4-care-disclosure')||/No care details were saved|No completed earlier stay|No completed prior stay/.test(host.textContent));const samePendingContext=!!careReviewPromise&&careReviewDogId===identity.dogId&&!!host.querySelector('[data-p4-load-saved-care]');if(sameLoadedContext||samePendingContext){/* Keep the active review DOM and its current request state. */}else if(careReviewDogId===identity.dogId&&careReviewHistory){renderCareReview(identity,careReviewHistory)}else{clearCareReviewEvidence(host);const context=$('p4BookingContext'),contextDog=context?.querySelector('[data-p4-context-dog]')?.textContent||'',contextNumber=context?.querySelector('[data-p4-context-number]')?.textContent||'',hasVisibleSourceContext=!context?.hidden&&C().norm(contextDog)===C().norm(identity.dogName)&&!!contextNumber;host.innerHTML=hasVisibleSourceContext?`<div class="p4-return"><button type="button" data-p4-load-saved-care>Review saved care</button><span data-p4-care-load-status role="status" aria-live="polite"></span></div>`:`<div class="p4-return"><strong>${C().esc(identity.dogName||'Dog')} · Dog ID ${C().esc(displayDogNumber(identity.dogNumber)||String(identity.dogId))}</strong><span>Exact saved identity selected. Review booking dates to continue.</span><div><button type="button" data-p4-load-saved-care>Review saved care</button><span data-p4-care-load-status role="status" aria-live="polite"></span></div></div>`}syncReturningVisibility()}}else{bookingSourceOwner='';bookingSourceDogNumber='';bookingRebookingContext=false;const context=$('p4BookingContext');if(context&&!context.hidden)bookingContext({dogName:$('p4Dog')?.value},'booking');if($('p4ReturningMini')){invalidateCareReview();clearCareReviewEvidence($('p4ReturningMini'));$('p4ReturningMini').innerHTML='<div class="p4-empty">New dog selected. The booking will receive a new Dog ID.</div>';syncReturningVisibility()}}syncReturningVisibility();updateDecision()}
+async function chooseIdentity(id,preserveFields=false){if(editingPlanDogKey)return;const select=$('p4DogIdentity');if(!select)return;if(id&&dogIdentities.filter(item=>String(item.dogId).toLowerCase()===String(id).toLowerCase()).length!==1){bookingIdentityGate='review';select.innerHTML=identityOptions(true);select.value='__review__';$('p4DogIdentityStatus').textContent='This Dog ID is ambiguous in the loaded list. Retry or explicitly choose another exact Dog ID.';invalidateCareReview();const host=$('p4ReturningMini');clearCareReviewEvidence(host);if(host)host.innerHTML='<div class="p4-empty">Select an unambiguous Dog ID before reviewing saved care.</div>';updateDecision();return}select.value=id&&dogIdentities.some(x=>String(x.dogId)===String(id))?String(id):'';const identity=selectedIdentity();if(careReviewDogId&&String(careReviewDogId)!==String(identity?.dogId||''))invalidateCareReview();if(identity){if(!preserveFields){bookingSourceOwner=String(identity.ownerName||'');bookingSourceDogNumber=String(identity.dogNumber||'');focusMissingBookingDateIfIdentityControl();}if($('p4BookingContext')&&!$('p4BookingContext').hidden)bookingContext({dogName:identity.dogName,ownerName:preserveFields?bookingSourceOwner||identity.ownerName:identity.ownerName,dogNumber:identity.dogNumber},bookingRebookingContext?'rebooking':'booking');if(!preserveFields){if($('p4Dog'))$('p4Dog').value=identity.dogName||'';if($('p4Breed'))$('p4Breed').value=identity.breed||'';if($('p4Owner'))$('p4Owner').value=identity.ownerName||'';if(visitPlanLayout)void prefillVisitOwner(identity);}const host=$('p4ReturningMini');if(host){const sameLoadedContext=String(host.dataset.reviewDogId||host.dataset.sourceDogId||'')===String(identity.dogId)&&!!(host.querySelector('.p4-care-disclosure')||/No care details were saved|No completed earlier stay|No completed prior stay/.test(host.textContent));const samePendingContext=!!careReviewPromise&&careReviewDogId===identity.dogId&&!!host.querySelector('[data-p4-load-saved-care]');if(sameLoadedContext||samePendingContext){/* Keep the active review DOM and its current request state. */}else if(careReviewDogId===identity.dogId&&careReviewHistory){renderCareReview(identity,careReviewHistory)}else{clearCareReviewEvidence(host);const context=$('p4BookingContext'),contextDog=context?.querySelector('[data-p4-context-dog]')?.textContent||'',contextNumber=context?.querySelector('[data-p4-context-number]')?.textContent||'',hasVisibleSourceContext=!context?.hidden&&C().norm(contextDog)===C().norm(identity.dogName)&&!!contextNumber;host.innerHTML=hasVisibleSourceContext?`<div class="p4-return"><button type="button" data-p4-load-saved-care>Review saved care</button><span data-p4-care-load-status role="status" aria-live="polite"></span></div>`:`<div class="p4-return"><strong>${C().esc(identity.dogName||'Dog')} · Dog ID ${C().esc(displayDogNumber(identity.dogNumber)||String(identity.dogId))}</strong><span>Exact saved identity selected. Review booking dates to continue.</span><div><button type="button" data-p4-load-saved-care>Review saved care</button><span data-p4-care-load-status role="status" aria-live="polite"></span></div></div>`}syncReturningVisibility()}}else{bookingSourceOwner='';bookingSourceDogNumber='';bookingRebookingContext=false;const context=$('p4BookingContext');if(context&&!context.hidden)bookingContext({dogName:$('p4Dog')?.value},'booking');if($('p4ReturningMini')){invalidateCareReview();clearCareReviewEvidence($('p4ReturningMini'));$('p4ReturningMini').innerHTML='<div class="p4-empty">New dog selected. The booking will receive a new Dog ID.</div>';syncReturningVisibility()}}syncReturningVisibility();updateDecision();if(visitPlanLayout)updateVisitDateFeedback()}
 function values(){return{source:normalizeRequestSource($('p4Source')?.value),dogName:$('p4Dog')?.value.trim()||'',dogId:datesOnlyBooking?.dogId||selectedIdentity()?.dogId||'',species:selectedIdentity()?.species||$('p4Species')?.value||'dog',breed:$('p4Breed')?.value.trim()||'',ownerName:$('p4Owner')?.value.trim()||'',phone:$('p4Phone')?.value.trim()||'',startDate:$('p4Start')?.value||'',endDate:$('p4End')?.value||'',dropoffTime:$('p4DropoffTime')?.value||'',pickupTime:$('p4PickupTime')?.value||'',notes:$('p4Notes')?.value.trim()||''}}
 function syncEndMin(){const start=$('p4Start')?.value||'',end=$('p4End');if(!end)return;const date=new Date(`${start}T00:00:00Z`),valid=/^\d{4}-\d{2}-\d{2}$/.test(start)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===start;if(valid)end.min=start;else end.removeAttribute('min')}
 
@@ -235,6 +235,7 @@ function resetPlanPet() {
 function addVisitPlanDraft(weekly=false) {
   (weekly?addWeeklyPlanVisits:addPlanVisit)();
   for(const id of ['p4PlanStart','p4PlanEnd','p4PlanUntil']) $(id).value='';
+  updateVisitDateFeedback();
   $('p4PlanStart').focus();
 }
 
@@ -268,6 +269,67 @@ function reviewVisitModal() {
   }
 }
 
+async function prefillVisitOwner(identity) {
+  const layout=visitPlanLayout;
+  const owner=$('p4PlanOwner'), phone=$('p4PlanPhone');
+  const apply=record=>{
+    const name=String(record?.ownerName||'').trim();
+    if(!owner.value.trim()&&name) owner.value=name;
+    if(!phone.value.trim()&&record?.phone&&(!owner.value.trim()||name&&C().norm(owner.value)===C().norm(name))) {
+      phone.value=record.phone;
+    }
+    invalidatePlanReview();
+  };
+  if(owner.value.trim()&&phone.value.trim()) return;
+  const row=C().latest?.(identity.dogName,identity.dogId);
+  apply(row||identity);
+  if(phone.value.trim()||row?.phone) return;
+  try {
+    const result=await C().read({action:'get_returning_guest_prefill',dogId:identity.dogId},{maxAttempts:1});
+    const record=result?.prefill?.suggested;
+    if(visitPlanLayout===layout&&selectedIdentity()?.dogId===identity.dogId&&record?.dogId===identity.dogId&&!bookingPlan?.reviewed&&!planStarted()) {
+      apply(record);
+    }
+  } catch(_) {
+    // The owner details can still be entered manually.
+  }
+}
+
+function planReviewInput(plan, dogs=plan.dogs, visits=plan.visits) {
+  return {
+    dogs:dogs.map(({key,dogId,dogName,species,breed,notes,inheritCareReview})=>({key,...(dogId?{dogId}:{}),dogName,species,breed,notes,inheritCareReview})),
+    visits,
+    ownerName:$('p4PlanOwner').value.trim(),
+    phone:$('p4PlanPhone').value.trim(),
+    source:values().source,
+    visitMode:$('p4PlanMode').value
+  };
+}
+
+function updateVisitDateFeedback() {
+  const status=$('p4VisitDateFeedback');
+  if(!status||!bookingPlan||bookingPlan.reviewed||planStarted()) return;
+  const visits=[...bookingPlan.visits], dogs=[...bookingPlan.dogs];
+  const draft=values();
+  if(draft.dogName&&!dogs.some(dog=>dog.key===editingPlanDogKey||C().norm(dog.dogName)===C().norm(draft.dogName))) {
+    dogs.push({...draft,key:draft.dogId||'draft'});
+  }
+  let message='';
+  const start=$('p4PlanStart').value, sameDay=$('p4PlanMode').value==='same-day';
+  const end=sameDay?start:$('p4PlanEnd').value, until=sameDay?$('p4PlanUntil').value:'';
+  if(start&&end) {
+    try { visits.push(...(until?planEngine().weeklyVisits(start,until):[{startDate:start,endDate:end}])); }
+    catch(error) { message=error.message; }
+  }
+  const result=visits.length?planEngine().validatePlan(planReviewInput(bookingPlan,dogs,visits),C().rows(),C().settings()):null;
+  const warnings=dogs.length?result?.warnings||[]:[];
+  const notes=[message,...(result?.dateIssues||[]),...warnings].filter(Boolean);
+  if(warnings.some(warning=>warning.startsWith('Capacity'))) notes.push(`Planned pets: ${dogs.map(dog=>dog.dogName).join(', ')}.`);
+  const text=notes.join(' ');
+  if(status.textContent!==text) status.textContent=text;
+  status.hidden=!text;
+}
+
 function syncVisitPlanModal() {
   const review=!!bookingPlan?.reviewed||planStarted();
   const sameDay=$('p4PlanMode').value==='same-day';
@@ -291,6 +353,7 @@ function syncVisitPlanModal() {
   $('p4PlanUntil').closest('label').hidden=!sameDay;
   $('p4PlanWeekly').hidden=!sameDay;
   $('p4DogIdentity').disabled=!!editingPlanDogKey||planStarted();
+  updateVisitDateFeedback();
   syncIdentityBrowserState();
   syncReturningVisibility();
 }
@@ -327,6 +390,12 @@ function visitPlanDialog() {
     if(event.target.closest('[data-p4-load-saved-care]')) void loadSelectedCare();
   });
   dialog.addEventListener('input',syncCareApproval);
+  dialog.addEventListener('input',event=>{
+    if(['p4PlanStart','p4PlanEnd','p4PlanUntil'].includes(event.target.id)) updateVisitDateFeedback();
+  });
+  dialog.addEventListener('change',event=>{
+    if(['p4Dog','p4DogIdentity','p4PlanMode','p4PlanStart','p4PlanEnd','p4PlanUntil'].includes(event.target.id)) updateVisitDateFeedback();
+  });
   dialog.addEventListener('change',syncCareApproval);
   document.body.appendChild(dialog);
   return dialog;
@@ -367,6 +436,7 @@ function openPlan(trigger) {
       <section class="p4-visit-section" aria-labelledby="p4VisitDatesTitle">
         <h3 id="p4VisitDatesTitle">Visit dates</h3>
         <p>These dates apply to every pet in this booking.</p>
+        <div class="p4-warning" id="p4VisitDateFeedback" role="status" hidden></div>
         <div class="p4-actions" id="p4VisitDateActions"></div>
       </section>
     </div>
@@ -392,7 +462,7 @@ function openPlan(trigger) {
   move('p4PlanDogs',pets);
   movePlanControl($('p4PlanMode').closest('.p4-grid'),dates,visitPlanLayout);
   for(const id of ['p4PlanAddVisit','p4PlanWeekly']) move(id,$('p4VisitDateActions'));
-  dates.append($('p4VisitDateActions'));
+  dates.append($('p4VisitDateFeedback'),$('p4VisitDateActions'));
   move('p4PlanVisits',dates);
   for(const id of ['p4PlanPreview','p4PlanAckLabel','p4PlanRows','p4PlanStatus']) move(id,$('p4VisitResult'));
   for(const id of ['p4PlanReview','p4PlanSave','p4PlanClear']) move(id,$('p4VisitActions'));
@@ -496,10 +566,7 @@ function reviewPlan(){
   p.phone=$('p4PlanPhone').value.trim();
   p.source=v.source;
   p.visitMode=$('p4PlanMode').value;
-  const input={
-    dogs:p.dogs.map(({key,dogId,dogName,species,breed,notes,inheritCareReview})=>({key,...(dogId?{dogId}:{}),dogName,species,breed,notes,inheritCareReview})),
-    visits:p.visits,ownerName:p.ownerName,phone:p.phone,source:p.source,visitMode:p.visitMode
-  };
+  const input=planReviewInput(p);
   const result=planEngine().validatePlan(input,C().rows(),C().settings()),preview=$('p4PlanPreview');
   if(result.issues?.length){
     p.reviewed=false;p.reviewSnapshot='';

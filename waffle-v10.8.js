@@ -517,7 +517,7 @@ function v108EnsureBoardingModal(){
             const openReturning=window.WAFFLE_PHASE4_BOOKING?.openReturningBooking;
             const status=m.querySelector('[data-v108-board-status]');
             if(typeof openReturning!=='function'){status.textContent='Returning pet selection is still loading. Try again shortly.';return;}
-            const draft={source:'Direct'};
+            const draft={source:m.querySelector('[data-v111-request-source="boarding"]')?.value||''};
             m.querySelectorAll('[data-v108-board]').forEach(input=>{draft[input.dataset.v108Board]=input.value;});
             draft.breed = v108ReadBoardingBreed(m);
             try{const opened=await openReturning(draft);if(opened!==false){m.hidden=true;m.dataset.initialized='false';}}catch(error){status.textContent=error?.message||'Returning pet records could not be loaded. Your booking details are still here.';}
@@ -561,7 +561,7 @@ async function v108LookupReturning(){
 }
 
 async function v108SaveBoarding(){
-    const m=v108EnsureBoardingModal(), get=k=>m.querySelector(`[data-v108-board="${k}"]`).value.trim();const payload={action:'create_boarding',dogName:get('dogName'),species:m.querySelector('[data-v108-board=species]')?.value||'dog',breed:v108ReadBoardingBreed(m),startDate:get('startDate'),endDate:get('endDate'),ownerName:get('ownerName'),phone:get('phone'),notes:get('notes')};const status=m.querySelector('[data-v108-board-status]'),btn=m.querySelector('[data-v108-save-board]');if(m.dataset.saveState==='queued'||m.dataset.saveState==='success'||btn.disabled)return;
+    const m=v108EnsureBoardingModal(), get=k=>m.querySelector(`[data-v108-board="${k}"]`).value.trim();const payload={action:'create_boarding',dogName:get('dogName'),species:m.querySelector('[data-v108-board=species]')?.value||'dog',requestSource:m.querySelector('[data-v111-request-source="boarding"]')?.value||'',breed:v108ReadBoardingBreed(m),startDate:get('startDate'),endDate:get('endDate'),ownerName:get('ownerName'),phone:get('phone'),notes:get('notes')};const status=m.querySelector('[data-v108-board-status]'),btn=m.querySelector('[data-v108-save-board]');if(m.dataset.saveState==='queued'||m.dataset.saveState==='success'||btn.disabled)return;
     m.dataset.validationActive='true';if(!v108ValidateBoarding(m,true))return;
     btn.disabled=true;btn.textContent='⏳ Saving…';m.dataset.saveState='saving';m.querySelector('[data-v108-start-over]').hidden=true;m.querySelectorAll('[data-v108-board], [data-v108-breed-choice]').forEach(input=>input.disabled=true);m.querySelector('[data-v108-choose-returning]').disabled=true;let r;
     try{r=await sendPayloadToAppsScript(payload);if(!r||!r?.queued&&r?.result!=='queued'&&(r?.error||r?.result&&r.result!=='success'||r?.ok===false||r?.success===false))throw new Error(typeof r?.error==='string'?r.error:(r?.message||'The stay could not be added. Please try again.'));}catch(e){m.dataset.saveState='';m.querySelector('[data-v108-start-over]').hidden=false;m.querySelectorAll('[data-v108-board], [data-v108-breed-choice]').forEach(input=>input.disabled=false);m.querySelector('[data-v108-choose-returning]').disabled=false;status.textContent=e?.message||String(e);status.dataset.mode='error';btn.disabled=false;btn.textContent='Create booking';return;}
