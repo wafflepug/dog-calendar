@@ -8,7 +8,7 @@
   <title>Your pet’s stay | Palz Stay</title>
   <link rel="icon" href="palz-favicon.png" type="image/png">
   <link rel="stylesheet" href="palz-sales.css?rev=2026.11.26.03">
-  <script src="owner-stay.js?rev=1" defer></script>
+  <script src="owner-stay.js?rev=2" defer></script>
 </head>
 <body class="palz-sales-page palz-owner-page">
   <main class="palz-sales" data-owner-stay data-endpoint="https://script.google.com/macros/s/AKfycbwn4HL49K9c3AZbXJRUjPw3UYWxJt8DmqXwMtNtytyqdSstj3ZIJwWdDEC2IsBjetOf3pw/exec">
@@ -24,11 +24,13 @@
         <p data-owner-complete hidden>Intake received</p>
         <form data-owner-handover>
           <h2>Handover times</h2>
+          <p data-owner-confirmed></p>
+          <p data-owner-request hidden></p>
           <div class="palz-sales-fields">
             <label>Drop-off<input type="time" name="dropoffTime"></label>
             <label>Pick-up<input type="time" name="pickupTime"></label>
           </div>
-          <button type="submit" class="palz-sales-primary">Confirm times</button>
+          <button type="submit" class="palz-sales-primary">Request time change</button>
         </form>
       </section>
     </div>

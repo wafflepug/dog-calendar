@@ -602,6 +602,12 @@
       if (handover.stayKey === detail.stayKey) void handover.load();
     });
   });
+  window.addEventListener('waffle:handover-approved', ({detail}) => {
+    openHandoverSections.forEach(section => {
+      const handover = handoverSections.get(section);
+      if (handover.stayKey === detail?.stayKey) void handover.load();
+    });
+  });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){mountToday();openHandoverSections.forEach(section => void handoverSections.get(section).load());}});
   let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;scan();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-directory-stay-id','data-directory-dog-id','data-directory-stay-key']});scan();
   window.PALZ_SITTER_PLANNING=Object.freeze({openSettings});

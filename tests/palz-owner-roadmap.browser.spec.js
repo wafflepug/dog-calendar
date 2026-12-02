@@ -93,7 +93,7 @@ test('Sales template can be edited in spreadsheet format and imported after prev
   await expect(editor.getByText('$20.00 outstanding')).toBeVisible();
 });
 
-test('private stay shows approved update and saves handover with a scoped token', async ({page,baseURL}) => {
+test('private stay shows an owner time proposal separately from confirmed times', async ({page,baseURL}) => {
   const token = 'a'.repeat(64);
   const captured = [];
   await page.route('https://script.google.com/**',async route=>{
@@ -102,15 +102,109 @@ test('private stay shows approved update and saves handover with a scoped token'
     captured.push(payload);
     await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{result:'success',value:{
       dogName:'Maple',startDate:'2026-11-24',endDate:'2026-11-26',update:'Maple settled in.',
-      times:{dropoffTime:'09:00',pickupTime:payload.pickupTime || '16:00'},canEdit:true,canEditDropoff:false,revision:'r1'
+      times:{dropoffTime:'09:00',pickupTime:'16:00'},canEdit:true,canEditDropoff:false,revision:'r1',
+      handoverRequest:payload.operation === 'handover' ? {id:'r2',status:'pending',times:{dropoffTime:'09:00',pickupTime:payload.pickupTime}} : null
     }}});
   });
   await page.goto(baseURL+'/owner-stay.html#token='+token);
   await expect(page.getByText('Maple settled in.')).toBeVisible();
   await expect(page.getByLabel('Drop-off')).toBeDisabled();
   await page.getByLabel('Pick-up').fill('16:30');
-  await page.getByRole('button',{name:'Confirm times'}).click();
-  await expect(page.getByRole('status')).toHaveText('Handover times confirmed.');
+  await page.getByRole('button',{name:'Request time change'}).click();
+  await expect(page.getByRole('status')).toHaveText('Request sent for approval.');
+  await expect(page.locator('[data-owner-confirmed]')).toContainText('16:00');
+  await expect(page.locator('[data-owner-request]')).toContainText('Awaiting approval · Drop-off 09:00 · Pick-up 16:30');
   expect(captured).toHaveLength(2);
-  expect(captured[1]).toMatchObject({operation:'handover',token,revision:'r1',pickupTime:'16:30'});
+  expect(captured[1]).toMatchObject({operation:'handover',token,revision:'r1',startDate:'2026-11-24',endDate:'2026-11-26',pickupTime:'16:30'});
+});
+
+test('Care shows proposed and confirmed times before the sitter approves', async ({page,baseURL}) => {
+  const requestId = 'pending-id';
+  const dogId = 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001';
+  const stayKey = 'maple|2026-11-24|2026-11-26';
+  const writes = [];
+  await page.route(baseURL+'/owner-test',route=>route.fulfill({contentType:'text/html',body:`<body data-waffle-page="directory">
+    <article class="directory-card is-profile-active" data-directory-dog-id="${dogId}" data-directory-stay-id="${stayId}" data-directory-stay-key="${stayKey}">
+      <details class="directory-care-records-disclosure" open></details>
+    </article></body>`}));
+  await page.route('https://script.google.com/**',async route=>{
+    const payload=JSON.parse(new URLSearchParams(route.request().postData()).get('payloadJson'));
+    writes.push(payload);
+    const approved = payload.operation === 'handover_approve';
+    await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{result:'success',value:{
+      times:{dropoffTime:'09:00',pickupTime:approved?'16:30':'16:00'},
+      request:{id:requestId,status:approved?'approved':'pending',times:{dropoffTime:'09:00',pickupTime:'16:30'}},
+      canApprove:!approved
+    }}});
+  });
+  await page.goto(baseURL+'/owner-test');
+  await page.evaluate(()=>{window.WAFFLE_MAINTENANCE_GATE={endpoint:'https://script.google.com/fixture'};});
+  await page.addScriptTag({path:'palz-owner-tools.js'});
+  await page.getByText('Owner link and record recovery').click();
+  await page.getByLabel('Owner access key').fill('fixture-key');
+  await page.getByRole('button',{name:'Review time request'}).click();
+  const pickup = page.getByRole('row',{name:/Pick-up/});
+  await expect(pickup).toContainText('16:00');
+  await expect(pickup).toContainText('16:30');
+  await page.getByRole('button',{name:'Approve times'}).click();
+  await expect(page.getByRole('status')).toHaveText('Last time request approved.');
+  expect(writes.map(({operation,requestId})=>[operation,requestId])).toEqual([
+    ['handover_review',undefined],['handover_approve',requestId]
+  ]);
+});
+
+test('extension compares the balances before saving and retries Sales without extending twice', async ({page,baseURL}) => {
+  const dogId = 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001';
+  await page.setViewportSize({width:320,height:690});
+  await page.route(baseURL+'/extension-test',route=>route.fulfill({contentType:'text/html',body:`<body data-waffle-page="directory">
+    <article class="directory-card is-profile-active" data-directory-dog-name="Maple" data-directory-dog-id="${dogId}"
+      data-directory-stay-id="${stayId}" data-directory-start-date="2026-11-24" data-directory-end-date="2026-11-26"
+      data-directory-stay-key="maple|2026-11-24|2026-11-26">
+      <button data-v11113-extend-stay>Extend stay</button>
+    </article></body>`}));
+  await page.route(baseURL+'/directory.html?**',route=>route.fulfill({body:'<title>Saved stay</title>',contentType:'text/html'}));
+  await page.goto(baseURL+'/extension-test');
+  const entry = {dogName:'Maple',startDate:'2026-11-24',endDate:'2026-11-26',dueDate:'2026-11-26',
+    channel:'direct',priceType:'fixed',rate:12500,total:12500,expenses:500,payments:[{method:'Cash',date:'2026-11-24',cents:5000}],bookkeepingNote:'Food'};
+  await page.evaluate(({stayId,entry})=>{
+    localStorage.setItem('palz-stay:sales:v1',JSON.stringify({[stayId]:entry}));
+    window.calls=0;
+    window.sendPayloadToAppsScript=async payload=>{
+      window.calls++;
+      return {result:'success',stayId:payload.stayId};
+    };
+  },{stayId,entry});
+  await page.addStyleTag({path:'waffle-v11.1.13.css'});
+  await page.addScriptTag({path:'palz-sales.js'});
+  await page.evaluate(()=>{
+    const sales = window.PALZ_SALES;
+    let attempts = 0;
+    window.PALZ_SALES={...sales,saveExtensionSale:(...args)=>{
+      if (++attempts === 1) throw Error('Fixture Sales unavailable');
+      return sales.saveExtensionSale(...args);
+    }};
+  });
+  const nightlyQuote = await page.evaluate(sale=>window.PALZ_SALES.quoteExtension(sale,'2026-11-28',
+    {...sale,priceType:'nightly',rate:6250}),entry);
+  expect(nightlyQuote).toMatchObject({total:'$250.00',balance:'$200.00'});
+  await page.addScriptTag({path:'waffle-v11.1.13.js'});
+  await page.getByRole('button',{name:'Extend stay'}).click();
+  const modal = page.getByRole('dialog',{name:'Extend stay'});
+  await expect(modal.locator('[data-extension-balance]')).toContainText('$125.00 → $125.00 total');
+  await expect(modal.getByRole('button',{name:'Extend stay',exact:true})).toBeDisabled();
+  await modal.getByLabel('Fixed price').selectOption('change');
+  await modal.getByLabel('New total (AUD)').fill('45.00');
+  await expect(modal.locator('[data-extension-balance]')).toContainText('cover the payments');
+  await expect(modal.getByRole('button',{name:'Extend stay',exact:true})).toBeDisabled();
+  await modal.getByLabel('New total (AUD)').fill('155.00');
+  await expect(modal.locator('[data-extension-balance]')).toContainText('$75.00 → $105.00 balance');
+  await modal.getByRole('button',{name:'Extend stay',exact:true}).click();
+  await expect(modal.locator('[data-v11113-stay-dates-status]')).toContainText('Stay extended. Sales still needs attention.');
+  expect(await page.evaluate(()=>window.calls)).toBe(1);
+  const navigation = page.waitForNavigation();
+  await modal.getByRole('button',{name:'Retry price update'}).click();
+  await navigation;
+  const updated = await page.evaluate(id=>JSON.parse(localStorage.getItem('palz-stay:sales:v1'))[id],stayId);
+  expect(updated).toMatchObject({endDate:'2026-11-27',total:15500,expenses:500,payments:entry.payments});
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('temporaryConfirmedStays')).length)).toBe(1);
 });

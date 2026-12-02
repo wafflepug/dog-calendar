@@ -91,7 +91,12 @@ function privateSalesLedger_(request) {
       records[row[0]] = Object.assign({revision:row[1]}, sale);
     });
   }
-  if (request.operation === 'read') return {records:records};
+  if (request.operation === 'read') {
+    if (!request.stayId) return {records:records};
+    if (!careRoutineLogUuidValid_(request.stayId)) throw new Error('Invalid Stay ID.');
+    var selected = records[request.stayId];
+    return {records:selected ? {[request.stayId]:selected} : {}};
+  }
   if (request.operation !== 'commit' || !careRoutineLogUuidValid_(request.changeId) ||
       !Array.isArray(request.entries) || !request.entries.length || request.entries.length > 200) throw new Error('Invalid Sales update.');
   var inventory = stayOperationBookingIndexV11226_();
@@ -108,6 +113,9 @@ function privateSalesLedger_(request) {
       return;
     }
     if (String(entry.expectedRevision || '') !== (previous ? previous.revision : '')) throw new Error('Sales changed on another device. Refresh and review before saving.');
+    if (entry.extension && (entry.record.startDate !== booking.startDate || entry.record.endDate !== booking.endDate)) {
+      throw new Error('Stay dates changed. Review the price in Sales.');
+    }
     var priceChanged = entry.record.rate !== previous?.rate || entry.record.priceType !== previous?.priceType || entry.record.total !== previous?.total;
     var sale = privateSalesRecord_(entry.record, booking, now, priceChanged && !entry.importLocal);
     var revision = Utilities.getUuid();

@@ -195,3 +195,66 @@ test('Care recovery rejects different dog IDs and an occupied destination', () =
   assert.equal(ctx.palzCareRecovery_({previousKey:oldKey},id).recovered,true);
   assert.equal(writes,2);
 });
+
+test('owner proposals leave times confirmed until an authenticated sitter approves the exact request', () => {
+  const {ctx,key} = fixture();
+  const id = {...booking,booking};
+  let handover = {times:{dropoffTime:'09:00',pickupTime:'16:00'},revision:'r1'}, writes = 0;
+  ctx.sitterHandoverValidate_ = input => input;
+  ctx.sitterHandoverTimesMatch_ = (a,b) => a.dropoffTime === b.dropoffTime && a.pickupTime === b.pickupTime;
+  ctx.sitterHandoverRead_ = () => handover;
+  ctx.saveSitterHandover_ = data => {
+    assert.equal(data.expectedRevision,handover.revision);
+    writes++;
+    handover = {times:{dropoffTime:data.dropoffTime,pickupTime:data.pickupTime},revision:'r'+(writes+1)};
+    return {record:handover};
+  };
+  ctx.assertWaffleActionAllowedDuringMaintenance_ = () => {};
+  ctx.jsonResponse_ = value => JSON.parse(JSON.stringify(value));
+  ctx.LockService = {getScriptLock:()=>({waitLock(){},hasLock:()=>true,releaseLock(){}})};
+  const {token} = ctx.palzOwnerStayIssue_({operation:'issue'},id);
+  const propose = {operation:'handover',token,startDate:booking.startDate,endDate:booking.endDate,
+    revision:handover.revision,dropoffTime:'10:00',pickupTime:'16:30'};
+  assert.throws(()=>ctx.palzOwnerStayRead_({...propose,endDate:'2026-11-27'}),/dates changed/);
+  const request = ctx.palzOwnerStayRead_(propose).handoverRequest;
+  assert.equal(ctx.palzOwnerStayRead_(propose).handoverRequest.id,request.id);
+  assert.equal(request.status,'pending');
+  assert.equal(request.times.dropoffTime,'09:00');
+  assert.equal(handover.times.pickupTime,'16:00');
+  assert.equal(writes,0);
+
+  const review = (operation, credentials=key, requestId=request.id) => ctx.palzOwnerStayResponse_('palz_operator',
+    JSON.stringify({operation,key:credentials,requestId,...booking}));
+  assert.match(review('handover_approve','wrong').error,/access denied/);
+  assert.match(review('handover_approve',key,'obsolete').error,/changed/);
+  assert.equal(review('handover_review').value.canApprove,true);
+  assert.equal(review('handover_approve').value.request.status,'approved');
+  assert.equal(review('handover_approve').value.request.status,'approved');
+  assert.equal(handover.times.pickupTime,'16:30');
+  assert.equal(writes,1);
+
+  const updated = ctx.palzOwnerStayRead_({...propose,requestId:request.id,revision:'r2',pickupTime:'17:00'}).handoverRequest;
+  handover = {...handover,revision:'r3'};
+  assert.equal(review('handover_review').value.canApprove,false);
+  assert.match(review('handover_approve',key,updated.id).error,/confirmed times changed/);
+  assert.equal(review('handover_decline',key,updated.id).value.request.status,'declined');
+  assert.equal(writes,1);
+});
+
+test('a shared Sales extension requires the new dates and can be retried without creating another revision', () => {
+  const {ctx,tabs} = fixture();
+  const first = ctx.privateSalesLedger_({operation:'commit',changeId:crypto.randomUUID(),entries:[
+    {stayId,expectedRevision:'',record:sale}
+  ]}).records[stayId];
+  const extended = {...booking,endDate:'2026-11-27'};
+  const request = {operation:'commit',changeId:crypto.randomUUID(),entries:[
+    {stayId,extension:true,expectedRevision:first.revision,record:{...sale,...extended,rate:20000,total:20000}}
+  ]};
+  assert.throws(()=>ctx.privateSalesLedger_(request),/Stay dates changed/);
+  ctx.stayOperationBookingIndexV11226_ = () => ({byId:{[stayId]:extended},idCounts:{[stayId]:1}});
+  const updated = ctx.privateSalesLedger_(request).records[stayId];
+  assert.equal(updated.total,20000);
+  assert.equal(ctx.privateSalesLedger_(request).records[stayId].revision,updated.revision);
+  assert.equal(ctx.privateSalesLedger_({operation:'read',stayId}).records[stayId].endDate,'2026-11-27');
+  assert.equal(tabs.get('Palz_Private_Sales').getLastRow(),3);
+});

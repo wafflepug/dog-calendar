@@ -216,3 +216,21 @@ body[data-waffle-page="audit"] [data-v1115-recovery-panel] { display: none !impo
   font-weight:700;
   cursor:pointer;
 }
+
+.v11113-stay-dates-card [data-v11113-extension-price] {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--wh75-line, #d5dee9);
+  border-radius: 10px;
+}
+.v11113-stay-dates-card [data-v11113-extension-price] h4 { margin: 0 0 4px; }
+.v11113-stay-dates-card [data-v11113-extension-price] p { margin: 6px 0; }
+.v11113-stay-dates-card [data-v11113-extension-price] label:not([hidden]) { display: grid; gap: 4px; margin-top: 8px; }
+.v11113-stay-dates-card [data-v11113-extension-price] :is(input, select, summary, button) {
+  min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+.v11113-stay-dates-card [data-v11113-extension-price] summary { align-content: center; cursor: pointer; }
+.v11113-stay-dates-card [data-extension-balance] { font-weight: 700; }

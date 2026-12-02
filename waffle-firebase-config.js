@@ -52,7 +52,7 @@
       return;
     }
     var patch = document.createElement("script");
-    patch.src = "waffle-v11.1.13.js?v=11.1.13&rev=2026.11.26.03";
+    patch.src = "waffle-v11.1.13.js?v=11.1.13&rev=2026.12.03.01";
     patch.async = false;
     patch.setAttribute("data-waffle-v11113", "js");
     patch.addEventListener("load", loadV11114Script, { once: true });
@@ -236,7 +236,7 @@
     ensureStylesheet('link[data-waffle-v11110]', "waffle-v11.1.10.css?v=11.1.10", "data-waffle-v11110");
     ensureStylesheet('link[data-waffle-v11111]', "waffle-v11.1.11.css?v=11.1.11", "data-waffle-v11111");
     ensureStylesheet('link[data-waffle-v11112]', "waffle-v11.1.12.css?v=11.1.12", "data-waffle-v11112");
-    ensureStylesheet('link[data-waffle-v11113]', "waffle-v11.1.13.css?v=11.1.13", "data-waffle-v11113");
+    ensureStylesheet('link[data-waffle-v11113]', "waffle-v11.1.13.css?v=11.1.13&rev=2026.12.03.01", "data-waffle-v11113");
 
     var existingBase = document.querySelector('script[data-waffle-v111]');
     if (!existingBase) {

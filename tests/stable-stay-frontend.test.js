@@ -290,7 +290,7 @@ test('actual directory date save persists a stable-ID overlay before navigating 
     location: { href: '' }, setTimeout: callback => callback()
   };
   const sandbox = {
-    window: browserWindow, card, modal, pendingStayDateCard: card,
+    window: browserWindow, card, modal, pendingStayDateCard: card, pendingExtension: null,
     ensureStayDatesModal: () => modal, showFeedback() {},
     setTimeout: callback => callback(),
     localStorage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, String(value)) }

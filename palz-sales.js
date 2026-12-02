@@ -742,7 +742,39 @@
     host.append(button);
   }
 
-  window.PALZ_SALES = Object.freeze({attachPrice});
+  async function readExtensionSale(stayId, key = '') {
+    if (!validId(stayId)) throw Error('This stay needs a verified Stay ID to review its price.');
+    const records = key ? await sharedRequest('read', {stayId}, key) : readLocal();
+    return records[stayId] || null;
+  }
+
+  function quoteExtension(stay, endDate, sale, fixedPrice) {
+    if (!sale) return null;
+    const payments = paid(sale);
+    const rate = sale.priceType === 'fixed' && fixedPrice !== undefined ? cents(fixedPrice) : sale.rate;
+    if (fixedPrice !== undefined && !/^\d{1,6}(?:\.\d{1,2})?$/.test(fixedPrice)) throw Error('Enter a fixed total in AUD.');
+    const total = sale.priceType === 'nightly' ? rate * stayNights({...stay,endDate}) : fixedPrice === undefined ? sale.total : rate;
+    if (!Number.isSafeInteger(total) || total < payments || total > 99999999999) throw Error('The new total must cover the payments already recorded and fit the Sales limit.');
+    return {
+      currentTotal:money(sale.total),
+      total:money(total),
+      currentBalance:money(sale.total-payments),
+      balance:money(total-payments),
+      record:{...sale,rate,total,startDate:stay.startDate,endDate,dogName:stay.dogName}
+    };
+  }
+
+  async function saveExtensionSale(stayId, previous, quote, key, changeId) {
+    const entry = {stayId,expectedRevision:revisionFor(previous),record:quote.record,extension:true};
+    if (key) {
+      const records = await sharedRequest('commit', {entries:[entry],changeId}, key);
+      if (!records[stayId]) throw Error('Sales did not confirm the new price.');
+    } else {
+      await commitSales([entry]);
+    }
+  }
+
+  window.PALZ_SALES = Object.freeze({attachPrice,readExtensionSale,quoteExtension,saveExtensionSale});
   if (masterPage) {
     try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light'; } catch (_) {}
     open(null, null, true);

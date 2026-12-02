@@ -79,6 +79,26 @@
             <label><span>Additional days</span><input type="number" min="1" step="1" inputmode="numeric" data-v11113-extra-days></label>
             <p data-v11113-extension-preview aria-live="polite"></p>
           </div>
+          <section data-v11113-extension-price hidden>
+            <h4>Price and balance</h4>
+            <p data-extension-price-source></p>
+            <details data-extension-shared>
+              <summary>Use shared Sales</summary>
+              <label>Owner access key <input type="password" autocomplete="current-password" data-extension-sales-key></label>
+              <button type="button" data-extension-sales-load>Review shared price</button>
+              <button type="button" data-extension-sales-local>Use browser Sales</button>
+            </details>
+            <label data-extension-fixed hidden>Fixed price
+              <select data-extension-fixed-choice>
+                <option value="">Choose how to handle the fixed price</option>
+                <option value="keep">Keep the current total</option>
+                <option value="change">Set a new fixed total</option>
+              </select>
+            </label>
+            <label data-extension-new-total hidden>New total (AUD) <input type="number" min="0" step="0.01" inputmode="decimal"></label>
+            <p data-extension-balance aria-live="polite"></p>
+            <button type="button" data-extension-dates-only hidden>Continue with dates only</button>
+          </section>
           <div class="v11113-stay-dates-status" data-v11113-stay-dates-status aria-live="polite"></div>
         </div>
         <div class="v11113-stay-dates-actions">
@@ -92,6 +112,24 @@
     });
     modal.querySelector('[data-v11113-stay-dates-save]')?.addEventListener('click', saveStayDates);
     modal.querySelector('[data-v11113-extra-days]').addEventListener('input', () => updateExtensionPreview(modal));
+    const price = modal.querySelector('[data-v11113-extension-price]');
+    price.querySelector('[data-extension-sales-load]').onclick = () => {
+      const key = price.querySelector('[data-extension-sales-key]');
+      if (!key.value.trim()) { key.focus(); return; }
+      const value = key.value.trim();
+      key.value = '';
+      void loadExtensionPrice(modal, value);
+    };
+    price.querySelector('[data-extension-sales-local]').onclick = () => loadExtensionPrice(modal);
+    price.querySelector('[data-extension-dates-only]').onclick = () => {
+      pendingExtension.price = {state:'ready',sale:null,key:''};
+      updateExtensionPrice(modal, modal.querySelector('[data-v11113-end-date]').value);
+    };
+    price.addEventListener('input', event => {
+      if (event.target.matches('[data-extension-fixed-choice], [data-extension-new-total] input')) {
+        updateExtensionPrice(modal, modal.querySelector('[data-v11113-end-date]').value);
+      }
+    });
     modal.addEventListener('keydown', event => {
       if (event.key === 'Escape') closeStayDatesModal();
       if (event.key === 'Enter' && event.target.matches('[data-v11113-extra-days]')) {
@@ -115,7 +153,82 @@
     preview.textContent = date ? 'New check-out date · ' + new Intl.DateTimeFormat('en-AU', {
       day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
     }).format(new Date(date + 'T00:00:00Z')) : '';
+    updateExtensionPrice(modal, date);
     return date;
+  }
+
+  async function loadExtensionPrice(modal, key = '') {
+    const extension = pendingExtension, price = {key,state:'loading'};
+    if (!extension || extension.saved) return;
+    extension.price = price;
+    const endDate = () => modal.querySelector('[data-v11113-end-date]').value;
+    modal.querySelector('[data-extension-fixed-choice]').value = '';
+    modal.querySelector('[data-extension-new-total] input').value = '';
+    updateExtensionPrice(modal,endDate());
+    try {
+      price.sale = await window.PALZ_SALES.readExtensionSale(extension.stayId,key);
+      price.state = 'ready';
+    } catch (error) {
+      price.state = 'error';
+      price.error = window.PALZ_SALES ? error.message : 'Sales is unavailable.';
+    }
+    if (pendingExtension === extension && extension.price === price) updateExtensionPrice(modal,endDate());
+  }
+
+  function updateExtensionPrice(modal, date) {
+    const extension = pendingExtension, price = extension?.price;
+    if (!price || extension.saved) return null;
+    const host = modal.querySelector('[data-v11113-extension-price]');
+    const choice = host.querySelector('[data-extension-fixed-choice]').value;
+    const fixed = price.sale?.priceType === 'fixed';
+    const amount = host.querySelector('[data-extension-new-total]');
+    const summary = host.querySelector('[data-extension-balance]');
+    const save = modal.querySelector('[data-v11113-stay-dates-save]');
+    const source = host.querySelector('[data-extension-price-source]');
+    source.textContent = price.key ? 'Shared Sales' : 'Browser Sales';
+    host.querySelector('[data-extension-fixed]').hidden = !fixed;
+    amount.hidden = !fixed || choice !== 'change';
+    host.querySelector('[data-extension-dates-only]').hidden = price.state !== 'error';
+    const waiting = price.state === 'loading';
+    host.querySelectorAll('[data-extension-sales-load], [data-extension-sales-local]').forEach(button => { button.disabled = waiting; });
+    let quote = null;
+    let message = waiting ? 'Loading price…' : price.error || '';
+    if (price.state === 'ready') {
+      if (!price.sale) message = 'The extension will save the new dates only.';
+      else if (!date) message = 'Enter the additional days to review the price.';
+      else {
+        try {
+          quote = window.PALZ_SALES.quoteExtension(extension,date,price.sale,
+            fixed && choice === 'change' ? amount.querySelector('input').value : undefined);
+          message = `${quote.currentTotal} → ${quote.total} total · ${quote.currentBalance} → ${quote.balance} balance`;
+        } catch (error) { message = error.message; }
+      }
+    }
+    summary.textContent = message;
+    save.disabled = !date || waiting || price.state !== 'ready' || !!price.sale && (!quote || fixed && !choice);
+    return quote;
+  }
+
+  async function finishExtensionPrice(modal) {
+    const extension = pendingExtension;
+    if (!extension?.saved || !extension.quote) return true;
+    try {
+      await window.PALZ_SALES.saveExtensionSale(extension.stayId,extension.price.sale,extension.quote,extension.price.key,extension.changeId);
+      extension.quote = null;
+      return true;
+    } catch (error) {
+      const status = modal.querySelector('[data-v11113-stay-dates-status]');
+      status.textContent = `Stay extended. Sales still needs attention. ${error.message}`;
+      status.className = 'v11113-stay-dates-status is-error';
+      const button = modal.querySelector('[data-v11113-stay-dates-save]');
+      button.disabled = false;
+      button.textContent = 'Retry price update';
+      extension.saving = false;
+      const done = modal.querySelector('.v11113-stay-dates-actions [data-v11113-stay-dates-close]');
+      done.textContent = 'Done';
+      done.focus();
+      return false;
+    }
   }
 
   function openStayDatesModal(card, trigger) {
@@ -127,12 +240,18 @@
     if (!startDate || !endDate) return;
     pendingStayDateCard = card;
     pendingExtension = trigger?.matches('[data-v11113-extend-stay]')
-      ? { startDate, endDate, trigger, fromRoster, stayId: card.dataset.directoryStayId, dogId: card.dataset.directoryDogId, stayKey: card.dataset.directoryStayKey }
+      ? { startDate, endDate, dogName: card.dataset.directoryDogName || card.dataset.dogName || '', trigger, fromRoster, stayId: card.dataset.directoryStayId, dogId: card.dataset.directoryDogId, stayKey: card.dataset.directoryStayKey }
       : null;
     const modal = ensureStayDatesModal();
     const dogName = String(card.dataset.directoryDogName || card.dataset.dogName || 'this dog').trim();
     modal.querySelector('#v11113StayDatesTitle').textContent = pendingExtension ? 'Extend stay' : 'Edit Stay Dates';
     modal.querySelector('[data-v11113-extension]').hidden = !pendingExtension;
+    const price = modal.querySelector('[data-v11113-extension-price]');
+    price.hidden = !pendingExtension;
+    price.querySelector('details').open = false;
+    price.querySelector('[data-extension-sales-key]').value = '';
+    price.inert = false;
+    modal.querySelector('[data-v11113-extra-days]').disabled = false;
     modal.querySelector('[data-v11113-start-date]').closest('.v11113-stay-dates-fields').hidden = Boolean(pendingExtension);
     modal.querySelector('[data-v11113-stay-dates-copy]').textContent = pendingExtension
       ? `Add days to ${dogName}'s scheduled check-out.`
@@ -140,6 +259,7 @@
     modal.querySelector('[data-v11113-start-date]').value = startDate;
     modal.querySelector('[data-v11113-end-date]').value = endDate;
     modal.querySelector('[data-v11113-stay-dates-status]').textContent = '';
+    modal.querySelector('.v11113-stay-dates-actions [data-v11113-stay-dates-close]').textContent = 'Cancel';
     if (pendingExtension) {
       modal.querySelector('[data-v11113-extra-days]').value = '1';
       updateExtensionPreview(modal);
@@ -148,13 +268,18 @@
     saveButton.disabled = false;
     saveButton.textContent = pendingExtension ? 'Extend stay' : 'Save Dates';
     modal.hidden = false;
+    if (pendingExtension) void loadExtensionPrice(modal);
     setTimeout(() => modal.querySelector(pendingExtension ? '[data-v11113-extra-days]' : '[data-v11113-start-date]')?.focus(), 40);
   }
 
   function closeStayDatesModal() {
     const modal = document.getElementById('v11113StayDatesModal');
-    if (modal?.querySelector('[data-v11113-stay-dates-save]').disabled) return;
+    if (pendingExtension ? pendingExtension.saving : modal?.querySelector('[data-v11113-stay-dates-save]').disabled) return;
     if (modal) modal.hidden = true;
+    if (pendingExtension?.saved) {
+      window.location.href = pendingExtension.saved;
+      return;
+    }
     pendingExtension?.trigger.focus();
     pendingExtension = null;
     pendingStayDateCard = null;
@@ -163,11 +288,18 @@
   async function saveStayDates() {
     const card = pendingStayDateCard;
     const modal = ensureStayDatesModal();
+    const saveButton = modal.querySelector('[data-v11113-stay-dates-save]');
+    if (saveButton.disabled) return;
+    if (pendingExtension?.saved) {
+      pendingExtension.saving = true;
+      saveButton.disabled = true;
+      if (await finishExtensionPrice(modal)) window.location.href = pendingExtension.saved;
+      return;
+    }
     if (!card || typeof window.sendPayloadToAppsScript !== 'function') return;
     const startDate = String(modal.querySelector('[data-v11113-start-date]')?.value || '').trim();
     const endDate = pendingExtension ? updateExtensionPreview(modal) : String(modal.querySelector('[data-v11113-end-date]')?.value || '').trim();
     const status = modal.querySelector('[data-v11113-stay-dates-status]');
-    const saveButton = modal.querySelector('[data-v11113-stay-dates-save]');
     const dogName = String(card.dataset.directoryDogName || card.dataset.dogName || '').trim();
     const originalStartDate = String(card.dataset.directoryStartDate || card.dataset.startDate || '').trim();
     const originalEndDate = String(card.dataset.directoryEndDate || card.dataset.endDate || originalStartDate).trim();
@@ -216,6 +348,15 @@
       return;
     }
 
+    if (pendingExtension) {
+      pendingExtension.quote = updateExtensionPrice(modal,endDate);
+      if (saveButton.disabled) return;
+      pendingExtension.changeId = crypto.randomUUID();
+      pendingExtension.saving = true;
+      modal.querySelector('[data-v11113-extension-price]').inert = true;
+      modal.querySelector('[data-v11113-extra-days]').disabled = true;
+    }
+
     saveButton.disabled = true;
     saveButton.textContent = 'Saving…';
     status.textContent = 'Updating the stay and linked Care records…';
@@ -258,12 +399,9 @@
         } catch (_) {}
       }
       if (typeof window.invalidateWaffleClientCaches === 'function') {
-        await window.invalidateWaffleClientCaches(['directory', 'audit']);
+        try { await window.invalidateWaffleClientCaches(['directory', 'audit']); }
+        catch (error) { console.warn('Stay saved. The Care cache could not be refreshed.', error); }
       }
-      status.textContent = 'Saved ✓';
-      status.className = 'v11113-stay-dates-status is-success';
-      showFeedback('Saved ✓', 'Stay dates updated.', 'success');
-
       let nextStayKey = '';
       if (response?.booking?.stayKey) nextStayKey = String(response.booking.stayKey);
       if (!nextStayKey && typeof window.v110MakeStayKey === 'function') {
@@ -271,18 +409,29 @@
       }
       const nextStayId = String(response?.stayId || response?.booking?.stayId || stayId).trim();
       const fromRoster = pendingExtension?.fromRoster;
-      setTimeout(() => {
-        window.location.href = fromRoster ? 'directory.html' : nextStayId
-          ? `directory.html?stayId=${encodeURIComponent(nextStayId)}&stayKey=${encodeURIComponent(nextStayKey)}`
-          : nextStayKey
-          ? `directory.html?stayKey=${encodeURIComponent(nextStayKey)}`
-          : 'directory.html';
-      }, 550);
+      const destination = fromRoster ? 'directory.html' : nextStayId
+        ? `directory.html?stayId=${encodeURIComponent(nextStayId)}&stayKey=${encodeURIComponent(nextStayKey)}`
+        : nextStayKey ? `directory.html?stayKey=${encodeURIComponent(nextStayKey)}` : 'directory.html';
+      if (pendingExtension) {
+        pendingExtension.saved = destination;
+        if (pendingExtension.quote) status.textContent = 'Stay dates saved. Updating Sales…';
+        if (!await finishExtensionPrice(modal)) return;
+      }
+      status.textContent = 'Saved ✓';
+      status.className = 'v11113-stay-dates-status is-success';
+      showFeedback('Saved ✓', 'Stay dates updated.', 'success');
+      setTimeout(() => { window.location.href = destination; }, 550);
     } catch (error) {
       status.textContent = error?.message || String(error);
       status.className = 'v11113-stay-dates-status is-error';
       saveButton.disabled = false;
       saveButton.textContent = pendingExtension ? 'Extend stay' : 'Save Dates';
+      if (pendingExtension) {
+        pendingExtension.saving = false;
+        modal.querySelector('[data-v11113-extension-price]').inert = false;
+        modal.querySelector('[data-v11113-extra-days]').disabled = false;
+        updateExtensionPrice(modal,endDate);
+      }
     }
   }
 

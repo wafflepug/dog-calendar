@@ -166,6 +166,7 @@ test('a checked-in guest can extend the exact stay directly from Guests', async 
   await page.goto('https://palz-stay.test/directory.html');
   await setup(page);
   const card = page.locator('[data-directory-stay-id="stay-b"]');
+  await page.evaluate(() => { window.PALZ_SALES = { readExtensionSale: async () => null }; });
   await page.addScriptTag({ path: 'waffle-v11.1.13.js' });
   await page.addStyleTag({ path: 'waffle-v11.1.13.css' });
   await page.addStyleTag({ path: 'care-mobile-clarity.css' });

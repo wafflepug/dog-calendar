@@ -4113,3 +4113,11 @@ body[data-waffle-page="audit"] #auditTabPanel summary:focus-visible {
   body[data-waffle-page="audit"] #auditTabPanel .audit-result-count { white-space: normal; text-align: end; }
   body[data-waffle-page="audit"] #auditTabPanel .audit-entry-topline { align-items: flex-start; gap: 4px; }
 }
+
+[data-owner-tool-result] table { width: 100%; margin: 8px 0; border-collapse: collapse; }
+[data-owner-tool-result] th, [data-owner-tool-result] td {
+  padding: 6px 4px;
+  text-align: start;
+  border-bottom: 1px solid var(--wh75-line, #d5dee9);
+}
+[data-owner-tool-result] button + button { margin-inline-start: 6px; }

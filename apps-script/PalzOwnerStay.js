@@ -48,6 +48,64 @@ function palzOwnerStayIssue_(payload, id) {
   return {token:token,expires:expires};
 }
 
+function palzOwnerHandoverRequest_(id, next) {
+  var book = palzPrivateWorkbook_();
+  var sheet = book.getSheetByName('Owner_Handover_Requests');
+  var headers = ['Stay ID','Dog ID','Request JSON'];
+  if (!sheet && next) {
+    sheet = book.insertSheet('Owner_Handover_Requests');
+    sheet.appendRow(headers);
+  }
+  if (!sheet) return null;
+  if (JSON.stringify(sheet.getRange(1,1,1,3).getValues()[0]) !== JSON.stringify(headers)) throw new Error('Handover requests need review.');
+  var matches = sheet.getLastRow() > 1 ? sheet.getRange(2,1,sheet.getLastRow()-1,3).getValues()
+    .map(function(row,index) { return {row:row,index:index+2}; })
+    .filter(function(entry) { return entry.row[0] === id.stayId; }) : [];
+  if (matches.length > 1 || matches.some(function(entry) { return entry.row[1] !== id.dogId; })) throw new Error('Handover request identity needs review.');
+  if (!next) return matches.length ? JSON.parse(matches[0].row[2]) : null;
+  if (matches.length) sheet.getRange(matches[0].index,1,1,3).setValues([[id.stayId,id.dogId,JSON.stringify(next)]]);
+  else sheet.appendRow([id.stayId,id.dogId,JSON.stringify(next)]);
+  return next;
+}
+
+function palzOwnerHandoverState_(id, inventory) {
+  var booking = id.booking;
+  var operations = readStayOperationsV11226_({stayIds:[id.stayId]}, inventory ? {inventory:inventory} : {});
+  var now = Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyy-MM-dd');
+  return {
+    canEdit:now <= booking.endDate && !operations.some(function(op){return op.status === 'checked_out' || op.identityConflict;}),
+    canEditDropoff:now <= booking.startDate && !operations.some(function(op){return op.status === 'checked_in';})
+  };
+}
+
+function palzOwnerHandoverReview_(payload, id) {
+  var handover = sitterHandoverRead_(id), request = palzOwnerHandoverRequest_(id);
+  var availability = palzOwnerHandoverState_(id);
+  var sameDates = request && request.startDate === id.booking.startDate && request.endDate === id.booking.endDate;
+  var eligible = request && request.status === 'pending' && sameDates && availability.canEdit &&
+    (availability.canEditDropoff || request.times.dropoffTime === handover.times.dropoffTime);
+  var alreadyApplied = eligible && sitterHandoverTimesMatch_(request.times, handover.times);
+  var canApprove = Boolean(eligible && (request.baseRevision === handover.revision || alreadyApplied));
+
+  if (payload.operation !== 'handover_review') {
+    if (!request || request.id !== payload.requestId) throw new Error('This handover request changed. Review the latest request.');
+    var status = payload.operation === 'handover_approve' ? 'approved' : 'declined';
+    if (request.status === 'pending') {
+      if (status === 'approved') {
+        if (!canApprove) throw new Error('The stay or confirmed times changed. Ask the owner to submit an updated request.');
+        if (!alreadyApplied) handover = saveSitterHandover_({
+          stayId:id.stayId,dogId:id.dogId,stayKey:id.stayKey,expectedRevision:request.baseRevision,
+          dropoffTime:request.times.dropoffTime,pickupTime:request.times.pickupTime
+        }).record;
+      }
+      request.status = status;
+      palzOwnerHandoverRequest_(id,request);
+    } else if (request.status !== status) throw new Error('This handover request has already been reviewed.');
+    canApprove = false;
+  }
+  return {times:handover.times,request:request,canApprove:canApprove};
+}
+
 function palzOwnerStayRead_(payload) {
   if (!/^[a-f0-9]{64}$/.test(payload.token || '')) throw new Error('This stay link is unavailable.');
   var hash = palzOwnerStayHash_(payload.token);
@@ -57,17 +115,31 @@ function palzOwnerStayRead_(payload) {
   if (!booking || inventory.idCounts[row[0]] !== 1 || booking.dogId.toLowerCase() !== row[1]) throw new Error('This stay link is unavailable.');
   var id = careRoutineLogResolveStay_({stayId:row[0],dogId:row[1],stayKey:booking.stayKey},false);
   var handover = sitterHandoverRead_(id);
-  var operations = readStayOperationsV11226_({stayIds:[id.stayId]},{inventory:inventory});
-  var now = Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyy-MM-dd');
-  var canEdit = now <= booking.endDate && !operations.some(function(op){return op.status === 'checked_out' || op.identityConflict;});
-  var canEditDropoff = now <= booking.startDate && !operations.some(function(op){return op.status === 'checked_in';});
+  var availability = palzOwnerHandoverState_(id,inventory);
+  var request = palzOwnerHandoverRequest_(id);
   if (payload.operation === 'handover') {
-    if (!canEdit) throw new Error('This stay no longer accepts handover changes.');
-    handover = saveSitterHandover_({stayId:id.stayId,dogId:id.dogId,stayKey:id.stayKey,expectedRevision:payload.revision,
-      dropoffTime:canEditDropoff ? payload.dropoffTime : handover.times.dropoffTime,pickupTime:payload.pickupTime}).record;
+    if (!availability.canEdit) throw new Error('This stay no longer accepts handover changes.');
+    if (payload.startDate !== booking.startDate || payload.endDate !== booking.endDate || String(payload.revision || '') !== handover.revision) {
+      throw new Error('Handover times or stay dates changed. Reopen the link before sending.');
+    }
+    var times = sitterHandoverValidate_({
+      dropoffTime:availability.canEditDropoff ? (payload.dropoffTime || handover.times.dropoffTime) : handover.times.dropoffTime,
+      pickupTime:payload.pickupTime || handover.times.pickupTime
+    }, booking.startDate, booking.endDate, handover.times);
+    if (sitterHandoverTimesMatch_(handover.times,times)) throw new Error('Choose a different drop-off or pick-up time.');
+    var unchanged = request && request.status === 'pending' && request.baseRevision === handover.revision &&
+      request.startDate === booking.startDate && request.endDate === booking.endDate && sitterHandoverTimesMatch_(request.times,times);
+    if (!unchanged && String(payload.requestId || '') !== (request ? request.id : '')) {
+      throw new Error('Handover request changed. Reopen the link before sending.');
+    }
+    if (!unchanged) request = palzOwnerHandoverRequest_(id,{
+      id:Utilities.getUuid(),status:'pending',baseRevision:handover.revision,startDate:booking.startDate,endDate:booking.endDate,times:times
+    });
   }
   var intake = palzIntakeForOwnerStay_(row[5],id);
-  return {dogName:booking.dogName,startDate:booking.startDate,endDate:booking.endDate,times:handover.times,revision:handover.revision,canEdit:canEdit,canEditDropoff:canEditDropoff,
+  return {dogName:booking.dogName,startDate:booking.startDate,endDate:booking.endDate,times:handover.times,revision:handover.revision,
+    canEdit:availability.canEdit,canEditDropoff:availability.canEditDropoff,
+    handoverRequest:request ? {id:request.id,status:request.status,times:request.times} : null,
     update:JSON.parse(row[4] || '""'), photo:row.slice(6).map(function(chunk){return JSON.parse(chunk || '""');}).join(''),
     intakeToken:intake && String(intake.status || '').toLowerCase() !== 'complete' ? row[5] : '', intakeComplete:String(intake && intake.status || '').toLowerCase() === 'complete'};
 }
@@ -132,6 +204,7 @@ function palzOwnerStayResponse_(action, raw) {
     else if (action === 'palz_operator') {
       var id = careRoutineLogResolveStay_(payload,false);
       if (['issue','revoke','link_status'].indexOf(payload.operation) >= 0) result = palzOwnerStayIssue_(payload,id);
+      else if (['handover_review','handover_approve','handover_decline'].indexOf(payload.operation) >= 0) result = palzOwnerHandoverReview_(payload,id);
       else if (['recover_preview','recover_apply'].indexOf(payload.operation) >= 0) {
         if (payload.operation === 'recover_preview') delete payload.previousKey;
         result = palzCareRecovery_(payload,id);

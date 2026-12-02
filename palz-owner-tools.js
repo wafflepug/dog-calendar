@@ -80,7 +80,7 @@
     const tools = document.createElement('details');
     tools.className = 'palz-care-schedule';
     tools.dataset.palzOwnerTools = '';
-    tools.innerHTML = '<summary>Owner link and record recovery</summary><form><label>Owner access key<input type="password" name="key" autocomplete="current-password" required></label><label>Update to share <input type="text" name="update" maxlength="1000"></label><label>Photo to share<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label><label>Existing website intake link <input type="url" name="intake" placeholder="Optional"></label><button type="submit">Create 7-day link</button> <button type="button" data-owner-revoke>Revoke link</button> <button type="button" data-owner-recover>Find matching Care record</button></form><div data-owner-tool-result hidden></div><p role="status"></p>';
+    tools.innerHTML = '<summary>Owner link and record recovery</summary><form><label>Owner access key<input type="password" name="key" autocomplete="current-password" required></label><label>Update to share <input type="text" name="update" maxlength="1000"></label><label>Photo to share<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label><label>Existing website intake link <input type="url" name="intake" placeholder="Optional"></label><button type="submit">Create 7-day link</button> <button type="button" data-owner-revoke>Revoke link</button> <button type="button" data-owner-review-times>Review time request</button> <button type="button" data-owner-recover>Find matching Care record</button></form><div data-owner-tool-result hidden></div><p role="status"></p>';
     records.append(tools);
     const form = tools.querySelector('form'), output = tools.querySelector('[data-owner-tool-result]'), status = tools.querySelector('[role=status]');
     let busy = false;
@@ -129,6 +129,54 @@
       if (busy || !confirm('Revoke the private owner stay link?')) return;
       clear();
       if (await run('revoke')) status.textContent = 'Stay link revoked.';
+    };
+    function showTimeRequest(result) {
+      output.replaceChildren();
+      const request = result.request;
+      if (!request || request.status !== 'pending') {
+        output.hidden = true;
+        status.textContent = request ? `Last time request ${request.status}.` : 'No pending time request for this stay.';
+        return;
+      }
+
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th scope="col">Handover</th><th scope="col">Confirmed</th><th scope="col">Requested</th></tr></thead><tbody></tbody>';
+      for (const [label, key] of [['Drop-off', 'dropoffTime'], ['Pick-up', 'pickupTime']]) {
+        const row = table.tBodies[0].insertRow();
+        const heading = document.createElement('th');
+        heading.scope = 'row';
+        heading.textContent = label;
+        row.append(heading);
+        row.insertCell().textContent = result.times[key] || 'To confirm';
+        row.insertCell().textContent = request.times[key] || 'To confirm';
+      }
+      output.append(table);
+      for (const [operation, label] of [['handover_approve', 'Approve times'], ['handover_decline', 'Decline request']]) {
+        if (operation === 'handover_approve' && !result.canApprove) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.onclick = async () => {
+          const next = await run(operation, {requestId:request.id});
+          if (next && tools.open) {
+            showTimeRequest(next);
+            if (next.request?.status === 'approved') {
+              window.dispatchEvent(new CustomEvent('waffle:handover-approved', {detail:id}));
+            }
+            form.querySelector('[data-owner-review-times]').focus();
+          }
+        };
+        output.append(button);
+      }
+
+      status.textContent = result.canApprove ? '' : 'The stay or confirmed times changed. Ask the owner to send an updated request.';
+      output.hidden = false;
+    }
+    form.querySelector('[data-owner-review-times]').onclick = async () => {
+      if (busy) return;
+      clear();
+      const result = await run('handover_review');
+      if (result && tools.open) showTimeRequest(result);
     };
     form.querySelector('[data-owner-recover]').onclick = async () => {
       if (busy) return;

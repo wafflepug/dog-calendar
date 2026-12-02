@@ -28,8 +28,13 @@
     intake.hidden = !value.intakeToken;
     if (!intake.hidden) intake.href = 'palz-intake.html#'+new URLSearchParams({token:value.intakeToken});
     find('[data-owner-complete]').hidden = !value.intakeComplete;
-    form.elements.dropoffTime.value = value.times.dropoffTime;
-    form.elements.pickupTime.value = value.times.pickupTime;
+    const summary = times => `Drop-off ${times.dropoffTime || 'to confirm'} · Pick-up ${times.pickupTime || 'to confirm'}`;
+    find('[data-owner-confirmed]').textContent = 'Confirmed · '+summary(value.times);
+    const proposal = find('[data-owner-request]'), change = value.handoverRequest;
+    proposal.hidden = !change;
+    proposal.textContent = change ? `${{pending:'Awaiting approval',approved:'Request approved',declined:'Request declined'}[change.status]} · ${summary(change.times)}` : '';
+    form.elements.dropoffTime.value = value.canEditDropoff && change?.status === 'pending' ? change.times.dropoffTime : value.times.dropoffTime;
+    form.elements.pickupTime.value = change?.status === 'pending' ? change.times.pickupTime : value.times.pickupTime;
     form.elements.dropoffTime.disabled = !value.canEdit || !value.canEditDropoff;
     form.elements.pickupTime.disabled = !value.canEdit;
     form.querySelector('button').hidden = !value.canEdit;
@@ -41,8 +46,8 @@
     const button = event.submitter;
     button.disabled = true;
     try {
-      show(await request('handover',{revision:record.revision,dropoffTime:form.elements.dropoffTime.value,pickupTime:form.elements.pickupTime.value}));
-      status.textContent = 'Handover times confirmed.';
+      show(await request('handover',{revision:record.revision,startDate:record.startDate,endDate:record.endDate,requestId:record.handoverRequest?.id || '',dropoffTime:form.elements.dropoffTime.value,pickupTime:form.elements.pickupTime.value}));
+      status.textContent = 'Request sent for approval.';
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }
   };
