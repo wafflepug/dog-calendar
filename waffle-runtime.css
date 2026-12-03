@@ -4121,3 +4121,104 @@ body[data-waffle-page="audit"] #auditTabPanel summary:focus-visible {
   border-bottom: 1px solid var(--wh75-line, #d5dee9);
 }
 [data-owner-tool-result] button + button { margin-inline-start: 6px; }
+
+/* Shared guest-card layout across Staying, Arriving and Past. */
+body[data-waffle-page="directory"] #directoryTabPanel .directory-roster-dates {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-row: 5;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--wh75-line, #d5dee9);
+}
+.directory-roster-dates > span { display: grid; gap: 2px; }
+.directory-roster-dates strong { color: var(--wh75-text, #172033); }
+body[data-waffle-page="directory"] #directoryTabPanel .v11217-roster-actions {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: auto;
+}
+body[data-waffle-page="directory"] #directoryTabPanel .care-roster-primary-action {
+  display: flex;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+html body[data-waffle-page="directory"] #directoryTabPanel .care-roster-primary-action > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 10px;
+}
+html body #directoryTabPanel .care-roster-primary-action > [data-roster-view-stay] {
+  background: var(--wh75-accent-soft, #ede9fe);
+  color: var(--wh75-accent-ink, #4c1d95);
+  border-color: var(--wh75-ring, #ddd6fe);
+}
+
+/* Shared booking fields, source picker and action footer. */
+html body :is(#v108BoardingModal, #potentialStayModal, #customBookingModal) :is(.v108-form-grid, .meet-greet-fields, .meet-greet-schedule) {
+  gap: 12px;
+}
+html body :is(#v108BoardingModal, #potentialStayModal, #customBookingModal) :is(.v108-form-grid, .meet-greet-fields) label {
+  align-content: start;
+  min-width: 0;
+}
+html body :is(#v108BoardingModal, #potentialStayModal, #customBookingModal) :is(.v108-form-grid, .meet-greet-fields) :is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid var(--wh75-line, #d5dee9) !important;
+  border-radius: 10px !important;
+  background: var(--v10-card-soft, #f8fafc) !important;
+  color: var(--wh75-text, #172033) !important;
+  font: inherit;
+  font-size: 16px !important;
+}
+html body :is(#v108BoardingModal, #potentialStayModal, #customBookingModal) :is(.v108-form-grid, .meet-greet-fields) :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--wh75-accent-ink, #5b21b6);
+  outline-offset: 2px;
+}
+html body :is(#v108BoardingModal, #potentialStayModal, #customBookingModal) .v1112-source-circle {
+  width: min(56px, 100%) !important;
+  height: auto !important;
+  aspect-ratio: 1;
+}
+html body :is(#v108BoardingModal .v108-modal-actions, #potentialStayModal #potentialActionControls, #customBookingModal:not([data-meet-greet-mode="view"]) .meet-greet-actions) {
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+html body :is(#v108BoardingModal .v108-modal-actions, #potentialStayModal #potentialActionControls, #customBookingModal .meet-greet-actions) > button {
+  width: auto;
+  min-height: 44px;
+  max-width: 100%;
+  margin-block: 0;
+  padding: 9px 13px !important;
+  border-radius: 10px !important;
+  font-size: 14px !important;
+  line-height: 1.25;
+}
+html body :is(#v108BoardingModal [data-v108-save-board], #potentialStayModal #savePotentialBtn,
+  #potentialStayModal #confirmStayBtn, #customBookingModal #saveModalBtn) {
+  background: var(--wh75-accent-ink, #5b21b6) !important;
+  color: var(--wh75-shell, #fff) !important;
+  border-color: var(--wh75-accent-ink, #5b21b6) !important;
+}
+html body :is(#v108BoardingModal [data-v108-close]:not(.v108-modal-head button), #potentialStayModal #closePotentialModalBtn, #customBookingModal #closeModalBtn) {
+  background: var(--v10-card-soft, #f8fafc) !important;
+  color: var(--wh75-text, #172033) !important;
+  border: 1px solid var(--wh75-line, #d5dee9) !important;
+}
+@media (max-width: 410px) {
+  html body #customBookingModal .meet-greet-schedule { grid-template-columns: minmax(0, 1fr); }
+}

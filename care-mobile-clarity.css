@@ -1230,14 +1230,14 @@ body[data-waffle-page="directory"]{--care-primary-fill:var(--wh75-accent-strong,
 body[data-waffle-page="directory"].dark-theme{--care-primary-fill:var(--wh75-accent,#c084fc);--care-primary-ink:#0f172a;--care-primary-hover:var(--wh75-accent-strong,#a855f7)}
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v110-operation-actions [data-v110-checkin],
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v110-operation-actions [data-v110-checkout]:not([data-v11217-early-checkout]),
-body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v11217-roster-actions>[data-v11217-roster-checkin],
+body[data-waffle-page="directory"] #directoryTabPanel .directory-card .care-roster-primary-action > [data-v11217-roster-checkin],
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v11217-roster-actions [data-v11217-roster-checkout],
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .directory-care-brief-action.is-primary{
  border-color:var(--care-primary-fill)!important;background:var(--care-primary-fill)!important;color:var(--care-primary-ink)!important;box-shadow:none;
 }
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v110-operation-actions [data-v110-checkin]:hover,
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v110-operation-actions [data-v110-checkout]:not([data-v11217-early-checkout]):hover,
-body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v11217-roster-actions>[data-v11217-roster-checkin]:hover,
+body[data-waffle-page="directory"] #directoryTabPanel .directory-card .care-roster-primary-action > [data-v11217-roster-checkin]:hover,
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v11217-roster-actions [data-v11217-roster-checkout]:hover,
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .directory-care-brief-action.is-primary:hover{
  border-color:var(--care-primary-hover)!important;background:var(--care-primary-hover)!important;color:var(--care-primary-ink)!important;
@@ -1900,18 +1900,18 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active :is(.direct
 }
 
 /* When both stay actions are shown, make Check In the clear first action. */
-body[data-waffle-page="directory"] #directoryTabPanel .v11217-roster-actions:has(> [data-v11217-roster-checkin]):has(> [data-v11217-roster-checkout]) > [data-v11217-roster-checkout] {
+body[data-waffle-page="directory"] #directoryTabPanel .v11217-roster-actions:has([data-v11217-roster-checkin]) .care-roster-handover-actions > [data-v11217-roster-checkout] {
   border-color: var(--wh-border, #cbd5e1) !important;
   background: var(--wh-surface, #fff) !important;
   color: var(--wh-text-muted, #526174) !important;
   box-shadow: none !important;
 }
-body[data-waffle-page="directory"] #directoryTabPanel .v11217-roster-actions:has(> [data-v11217-roster-checkin]):has(> [data-v11217-roster-checkout]) > [data-v11217-roster-checkout]:hover {
+body[data-waffle-page="directory"] #directoryTabPanel .v11217-roster-actions:has([data-v11217-roster-checkin]) .care-roster-handover-actions > [data-v11217-roster-checkout]:hover {
   border-color: var(--wh-border, #94a3b8) !important;
   background: var(--wh-surface-muted, #f1f5f9) !important;
   color: var(--wh-text, #172033) !important;
 }
-body.dark-theme[data-waffle-page="directory"] #directoryTabPanel .v11217-roster-actions:has(> [data-v11217-roster-checkin]):has(> [data-v11217-roster-checkout]) > [data-v11217-roster-checkout] {
+body.dark-theme[data-waffle-page="directory"] #directoryTabPanel .v11217-roster-actions:has([data-v11217-roster-checkin]) .care-roster-handover-actions > [data-v11217-roster-checkout] {
   border-color: var(--wh-border, #475569) !important;
   background: var(--wh-surface, #1e293b) !important;
   color: var(--wh-text-muted, #cbd5e1) !important;

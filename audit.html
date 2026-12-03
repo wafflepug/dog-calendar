@@ -14,7 +14,7 @@
     <title>Palz Stay — Audit Log</title>
 <link rel="stylesheet" href="palz-loading.css?rev=2026.11.18.05">
 <script src="palz-loading.js?rev=2026.11.18.04"></script>
-<link rel="stylesheet" href="waffle-runtime.css?v=2026.08.28.01&amp;rev=2026.11.26.03">
+<link rel="stylesheet" href="waffle-runtime.css?v=2026.08.28.01&amp;rev=2026.12.03.01">
     </head>
 <body data-waffle-page="audit">
 <div id="palzLoadingScreen" role="status" aria-live="polite" aria-label="Loading Palz Stay">
@@ -454,12 +454,18 @@
     <div class="modal-content-panel">
         <h3 id="modalTitle">Meet &amp; Greet</h3>
         <div class="meet-greet-fields">
-            <label for="modalDogName">Pet name <input type="text" id="modalDogName" placeholder="e.g. Buster" required></label>
             <div class="meet-greet-schedule">
-                <label for="modalBookingDate">Date <input type="date" id="modalBookingDate" class="v10-modal-input" required></label>
-                <label for="modalBookingTime">Time <input type="text" id="modalBookingTime" placeholder="HH:MM" value="10:00" required></label>
+                <label for="modalDogName">Pet name *<input type="text" id="modalDogName" placeholder="e.g. Rocky" required></label>
+                <label for="modalBreed">Breed (optional) <input type="text" id="modalBreed" placeholder="e.g. Pug"></label>
             </div>
-            <label for="modalBreed">Breed (optional) <input type="text" id="modalBreed" placeholder="e.g. Pug"></label>
+            <div class="meet-greet-schedule">
+                <label for="modalBookingDate">Date *<input type="date" id="modalBookingDate" class="v10-modal-input" required></label>
+                <label for="modalBookingTime">Time *<input type="text" id="modalBookingTime" placeholder="HH:MM" value="10:00" required></label>
+            </div>
+            <div class="meet-greet-schedule">
+                <label for="modalMeetOwnerName">Owner name *<input type="text" id="modalMeetOwnerName" placeholder="e.g. Sarah Smith" autocomplete="name" required></label>
+                <label for="modalMeetPhone">Contact number *<input type="tel" id="modalMeetPhone" placeholder="e.g. 0412 345 678" autocomplete="tel" required></label>
+            </div>
         </div>
         <div class="modal-actions meet-greet-actions">
             <button type="button" id="deleteModalBtn" style="display: none;">Delete</button>
@@ -486,9 +492,9 @@
         </div>
         <div class="v108-modal-actions" id="potentialActionControls">
             <button id="potentialIntakeLinkBtn" type="button" style="display:none">Copy Intake Link</button>
-            <button id="savePotentialBtn" type="button" class="primary">Submit Potential</button>
-            <button id="confirmStayBtn" type="button" class="primary" style="display:none">Confirm Stay</button>
             <button id="closePotentialModalBtn" type="button">Cancel</button>
+            <button id="savePotentialBtn" type="button" class="primary">Save potential stay</button>
+            <button id="confirmStayBtn" type="button" class="primary" style="display:none">Confirm Stay</button>
             <button id="deletePotentialBtn" type="button" style="display:none">Cancel potential stay</button>
         </div>
     </div>
@@ -530,6 +536,6 @@
     body.dark-theme .modal-content-panel input { background: #334155; border-color: #475569; color: white; }
 </style>
 
-<script src="waffle-bootstrap.js?v=2026.08.28.01&amp;rev=2026.11.26.03"></script>
+<script src="waffle-bootstrap.js?v=2026.08.28.01&amp;rev=2026.12.03.01"></script>
     </html>
 

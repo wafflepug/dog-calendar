@@ -55,7 +55,7 @@ test('Care guest cards show identity, dates, status and urgent flags without ove
   const tile = card.locator(':scope > .directory-guest-tile-open');
   await expect(tile.locator('.directory-guest-tile-name')).toHaveText(bookings[0].dogName);
   await expect(tile.locator('.directory-dog-id')).toHaveText('Dog ID #00052');
-  await expect(tile.locator('.directory-roster-context')).toContainText('Check-in 16 Oct · Check-out 18 Oct');
+  await expect(tile.locator('.directory-roster-dates strong')).toHaveText(['16 Oct', '18 Oct']);
   await expect(tile.locator('[data-v1118-status-chip]')).toHaveText('AT HOME');
   await expect(tile.locator('.directory-roster-status')).toBeHidden();
   await expect(tile.locator('.v1117-care-source-label')).toHaveText('MadPaws');
@@ -67,7 +67,7 @@ test('Care guest cards show identity, dates, status and urgent flags without ove
       await page.evaluate(mode => document.body.classList.toggle('dark-theme', mode === 'dark'), theme);
       const report = await tile.evaluate(node => {
         const rect = el => el.getBoundingClientRect().toJSON();
-        const selectors = ['.directory-roster-copy', '[data-v1118-status-chip]', '.v1118-care-signals', '.v1117-care-source-badge'];
+        const selectors = ['.directory-guest-tile-name', '.directory-roster-dates', '.directory-dog-id', '[data-v1118-status-chip]', '.v1118-care-signals', '.v1117-care-source-badge'];
         const boxes = selectors.map(selector => ({ selector, box: rect(node.querySelector(selector)) }));
         const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
         const overlaps = [];
@@ -86,10 +86,8 @@ test('Care guest cards show identity, dates, status and urgent flags without ove
       for (const label of ['Medication', 'Food allergy', 'Escape risk', 'Intake missing']) await expect(tile.locator('.v1118-care-signal', { hasText: label })).toBeVisible();
       const primary = card.locator('[data-v11217-roster-checkin]');
       await expect(primary).toBeVisible();
-      await expect(card.locator('[data-v11217-roster-actions] > button')).toHaveCount(1);
-      const more = card.locator('.v11217-roster-more-actions');
-      await expect(more.locator('summary')).toHaveText('More actions');
-      await expect(more.locator('[data-v11217-early-checkout]')).toBeHidden();
+      await expect(card.locator('.care-roster-primary-action > button')).toHaveCount(1);
+      await expect(card.locator('.care-roster-handover-actions [data-v11217-early-checkout]')).toHaveCount(0);
       const actionBounds = await primary.boundingBox();
       expect(actionBounds.height).toBeGreaterThanOrEqual(44);
       expect(actionBounds.x + actionBounds.width).toBeLessThanOrEqual(width + 1);
@@ -100,15 +98,10 @@ test('Care guest cards show identity, dates, status and urgent flags without ove
   const profileReadsBeforeActions = reads.filter(payload => payload.action === 'get_guest_profile').length;
   await tile.focus();
   await expect(tile).toHaveCSS('outline-style', 'solid');
-  const moreSummary = card.locator('.v11217-roster-more-actions > summary');
-  await moreSummary.focus();
-  await expect(moreSummary).toHaveCSS('outline-style', 'solid');
-  await page.keyboard.press('Enter');
-  await expect(card.locator('[data-v11217-roster-actions] [data-v11217-early-checkout]')).toBeVisible();
   const sameDay = page.locator('#directory-grid > .directory-card[data-directory-dog-id="' + sameDayDogId + '"]');
-  await expect(sameDay.locator(':scope > .directory-guest-tile-open .directory-roster-context')).toHaveText('Same-day care · 17 Oct');
-  await expect(sameDay.locator(':scope > .directory-guest-tile-open .directory-roster-owner')).toHaveText('Owner: Sam Owner');
-  await expect(sameDay.locator('[data-v11217-roster-actions] > button')).toHaveCount(2);
+  await expect(sameDay.locator('.directory-roster-dates strong')).toHaveText(['17 Oct', '17 Oct']);
+  await expect(sameDay.locator('.directory-roster-owner')).toHaveText(['Same-day care', 'Owner: Sam Owner']);
+  await expect(sameDay.locator('.care-roster-primary-action [data-v11217-roster-checkin]')).toBeVisible();
   await expect(sameDay.locator('[data-v11217-roster-checkin]')).toBeVisible();
   await expect(sameDay.locator('.v11217-roster-more-actions')).toHaveCount(0);
   await expect(sameDay.locator('[data-v11217-roster-checkout]')).toBeVisible();

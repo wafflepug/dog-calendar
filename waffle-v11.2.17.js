@@ -327,10 +327,6 @@
       !!p.startDate && !!p.endDate && p.startDate <= today && p.endDate >= today;
     let actions = card?.querySelector?.('[data-v11217-roster-actions]');
     const ownerTel = p.stayId && p.stayKey && p.dogId ? safeOwnerTel(p.phone) : '';
-    if (!isStaying && !ownerTel) {
-      actions?.remove();
-      return;
-    }
 
     // Historical and future cards can show already-loaded owner contact, but
     // only current stays enter the operational eligibility/lookup path.
@@ -346,10 +342,6 @@
     const canCheckout = !checkedOut && !colliding && !early &&
       (checkedIn || state?.code === 'date_active') && p.endDate <= today;
     const signature = JSON.stringify([p.stayId, p.stayKey, p.dogId, p.dogName, p.ownerName, p.phone, p.startDate, p.endDate, card.dataset.directoryDogNumber, canCheckIn, canCheckout, early, canSetEstimate, state?.code]);
-    if (!canCheckIn && !canCheckout && !early && !ownerTel && !canSetEstimate) {
-      actions?.remove();
-      return;
-    }
     if (!actions) {
       actions = document.createElement('div');
       actions.className = 'v11217-roster-actions';
@@ -358,19 +350,21 @@
     }
     if (actions.dataset.renderSignature === signature) return;
     actions.dataset.renderSignature = signature;
-    const checkInMarkup = canCheckIn ? `<button type="button" class="v110-checkin-button" data-v11217-roster-checkin aria-label="${esc(accessibleStayActionLabel('Check-in', card, p))}">🛬 Check-in</button>` : '';
-    const checkOutMarkup = canCheckout ? `<button type="button" class="v110-checkout-button" data-v11217-roster-checkout aria-label="${esc(accessibleStayActionLabel('Check-out', card, p))}">👋 Check-out</button>` : '';
-    const earlyButtonMarkup = early ? '<button type="button" class="v11217-early-checkout-button" data-v11217-early-checkout>⏱️ Early check-out</button>' : '';
+    const icon = name => window.PALZ_ICONS?.svg(name) || '';
+    const checkInMarkup = canCheckIn ? `<button type="button" class="v110-checkin-button" data-v11217-roster-checkin aria-label="${esc(accessibleStayActionLabel('Check-in', card, p))}">${icon('checkin')} Check-in</button>` : '';
+    const checkOutMarkup = canCheckout ? `<button type="button" class="v110-checkout-button" data-v11217-roster-checkout aria-label="${esc(accessibleStayActionLabel('Check-out', card, p))}">${icon('checkout')} Check-out</button>` : '';
+    const earlyButtonMarkup = early ? `<button type="button" class="v11217-early-checkout-button" data-v11217-early-checkout>${icon('clock')} Early check-out</button>` : '';
     const contactNumber = window.formatWaffleContactPhone ? window.formatWaffleContactPhone(p.phone) : String(p.phone || '').trim();
     const ownerCall = ownerTel ? `<a class="care-roster-direct-call" data-v11217-roster-owner-call href="tel:${esc(ownerTel)}" aria-label="Call ${esc(p.ownerName || 'owner')} about ${esc(p.dogName || 'this dog')} · ${esc(contactNumber)}"><span>Call Owner</span></a>` : '';
     const ownerDetail = ownerTel ? `<span class="care-roster-contact-detail">${esc(p.ownerName || 'Owner')} · ${esc(contactNumber)}</span>` : '';
     const estimate = canSetEstimate ? '<button type="button" class="care-roster-checkout-estimate" data-roster-checkout-estimate>Set check-out time</button>' : '';
     const extend = canSetEstimate ? `<button type="button" class="v11113-extend-stay-button" data-v11113-extend-stay data-v11113-roster-extend aria-label="${esc(accessibleStayActionLabel('Extend stay for', card, p))}">Extend stay</button>` : '';
-    const handoverActions = `<div class="care-roster-handover-actions">${ownerCall}${estimate}${checkOutMarkup}${earlyButtonMarkup}${extend}</div>`;
-    const contact = ownerCall ? `<div class="care-roster-contact">${ownerCall}${ownerDetail}</div>` : '';
-    actions.innerHTML = estimate
-      ? `${handoverActions}${ownerDetail}`
-      : `${checkInMarkup}${checkOutMarkup}${earlyButtonMarkup}${contact}`;
+    const checkInFirst = canCheckIn && (!canCheckout || p.startDate === today);
+    const primaryAction = (checkInFirst ? checkInMarkup : checkOutMarkup) || `<button type="button" data-roster-view-stay aria-label="${esc(accessibleStayActionLabel('View stay for', card, p))}">${icon('document')} View stay</button>`;
+    const secondaryActions = (checkInFirst ? checkOutMarkup : checkInMarkup) + ownerCall + estimate + earlyButtonMarkup + extend;
+    actions.innerHTML = `<div class="care-roster-primary-action">${primaryAction}</div>
+      ${secondaryActions ? `<div class="care-roster-handover-actions">${secondaryActions}</div>` : ''}${ownerDetail}`;
+    actions.querySelector('[data-roster-view-stay]')?.addEventListener('click', () => tile.click());
     const earlyButton = actions.querySelector('[data-v11217-early-checkout]');
     if (earlyButton) earlyButton.setAttribute('aria-label', accessibleStayActionLabel('Record early checkout for', card, p));
     const ownerLink = actions.querySelector('[data-v11217-roster-owner-call]');

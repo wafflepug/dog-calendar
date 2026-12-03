@@ -7247,7 +7247,7 @@ registerWaffleServiceWorker();
         document.getElementById('deletePotentialBtn').style.display = "none";
         document.getElementById('confirmStayBtn').style.display = "none";
         document.getElementById('potentialIntakeLinkBtn').style.display = "none";
-        document.getElementById('savePotentialBtn').innerText = "Submit Potential";
+        document.getElementById('savePotentialBtn').innerText = "Save potential stay";
         document.getElementById('savePotentialBtn').className = 'primary';
 
         showPotentialStayModal();
@@ -18656,9 +18656,13 @@ registerWaffleServiceWorker();
                                                     ${rosterIcon ? `<span data-care-roster-stay-icon="${rosterIcon}" title="${rosterIconLabel}" aria-hidden="true">${window.PALZ_ICONS?.svg(rosterIcon) || (rosterIcon === 'checkout' ? '↗' : '↪')}</span>` : ''}
                                                 </span>
                                                 ${dogNumber ? `<span class="directory-dog-id">${species === 'cat' ? 'Pet ID' : 'Dog ID'} ${escapeDashboardHtml(dogNumber)}</span>` : ''}
-                                                <span class="directory-roster-context">${escapeDashboardHtml(rosterContext)}</span>
+                                                ${startParsed === endParsed ? `<span class="directory-roster-owner">Same-day care</span>` : ''}
                                                 ${startParsed >= localTodayStr && cleanOwnerName && !/^(n\/a|unknown)$/i.test(cleanOwnerName) ? `<span class="directory-roster-owner">Owner: ${escapeDashboardHtml(cleanOwnerName)}</span>` : ''}
                                             </span>
+                                                <span class="directory-roster-context directory-roster-dates">
+                                                    <span><span>Check-in</span><strong>${escapeDashboardHtml(formatStayDateShort(startParsed))}</strong></span>
+                                                    <span><span>Check-out</span><strong>${escapeDashboardHtml(formatStayDateShort(pastStay?.checkedOut && pastStay.checkoutDate ? pastStay.checkoutDate : endParsed))}</strong></span>
+                                                </span>
                                             ${rosterIcon ? '' : `<span class="directory-roster-status${pastStay || hasBeenPickedUp ? ' is-past' : ''}">${rosterStatus}</span>`}
                                         </button>
 

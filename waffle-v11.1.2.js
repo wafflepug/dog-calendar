@@ -89,7 +89,7 @@ function v1112EnsureMeetGreetSource(root = document) {
     field.className = 'v1112-meet-source-field';
     field.appendChild(select);
 
-    const footer = container.querySelector('.modal-actions, .v108-modal-actions, [class*="actions"]');
+    const footer = container.querySelector('.meet-greet-actions');
     const textarea = container.querySelector('textarea');
     if (footer?.parentElement) footer.parentElement.insertBefore(field, footer);
     else if (textarea?.parentElement) textarea.parentElement.insertAdjacentElement('afterend', field);
