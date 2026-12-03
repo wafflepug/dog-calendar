@@ -1724,7 +1724,7 @@ async function runTodayQueueStayAction(button) {
         if (typeof v110SaveOperationalStatus !== 'function') throw new Error('Stay operations are unavailable. Open Care and review this stay before trying again.');
         button.textContent = status === 'checked_in' ? 'Checking in…' : 'Checking out…';
         if (feedback) { feedback.hidden = true; feedback.textContent = ''; }
-        const response = await v110SaveOperationalStatus(payload, status, current);
+        const response = await v110SaveOperationalStatus(payload, status, current, () => { button.textContent = "Confirming…"; });
         if (response?.queued) throw new Error('Stay operations cannot be queued offline. Nothing was saved.');
         actionLocks.delete(lockKey);
         const refreshedEvents = globalCalendar?.getEvents?.() || (typeof v110LatestCalendarEvents !== 'undefined' ? v110LatestCalendarEvents : []) || liveEvents;
@@ -7227,6 +7227,16 @@ registerWaffleServiceWorker();
         }
     });
 
+    function refreshPotentialOverlap() {
+        const modal = document.getElementById('potentialStayModal');
+        if (!modal || modal.hidden) return;
+        window.WAFFLE_PHASE4_CORE?.renderBookingOverlap?.(
+            document.getElementById('potStartDate').value, document.getElementById('potEndDate').value,
+            document.getElementById('potDogName').value, modal.querySelector('[data-potential-overlap]'));
+    }
+    document.addEventListener('input', event => {
+        if (event.target.matches('#potStartDate,#potEndDate,#potDogName')) refreshPotentialOverlap();
+    });
     function openNewPotentialModal() {
         document.getElementById('potentialStayModal')?.resetValidation?.();
         activeEditingPotentialId = null;
@@ -17740,6 +17750,7 @@ registerWaffleServiceWorker();
     }
 
     function showPotentialStayModal() {
+        queueMicrotask(refreshPotentialOverlap);
         const modal = document.getElementById('potentialStayModal');
         modal.querySelector('[data-potential-intake-result]')?.remove();
         document.getElementById('potentialIntakeLinkBtn').disabled = false;

@@ -278,7 +278,7 @@ async function v110EnsureOperationCapability(){
   v110OperationCapabilityPending=pending;return pending.promise;
 }
 
-async function v110SaveOperationalStatus(payload,status,target){
+async function v110SaveOperationalStatus(payload,status,target,onConfirming){
   if(!['checked_in','checked_out'].includes(status))throw new Error('Unsupported stay operational status.');
   v110CollectCareCheckoutEvidence();
   v110CheckoutGuard(payload);
@@ -293,6 +293,7 @@ async function v110SaveOperationalStatus(payload,status,target){
     // A lost acknowledgement can arrive while Sheets is still committing the write.
     // Only reconcile the requested identity. Never replay the mutation automatically.
     if(!payload.stayId||!/did not respond|could not reach|timeout|timed out|network|failed to fetch/i.test(String(error?.message||error)))throw error;
+    onConfirming?.();
     for (const delay of [0, 800, 1800]) {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
       try {
@@ -420,7 +421,7 @@ function v110EnsureCareOperationBar(card){
 }
 
 function v110LeavingEvents(){const today=getLocalTodayDateString();return(Array.isArray(v110LatestCalendarEvents)?v110LatestCalendarEvents:[]).filter(e=>{const p=e?.extendedProps||{};if(p.isPotential===true||p.isMeetGreet===true)return false;return v10EventRawDates(e).end===today&&!v110IsCheckedOutEvent(e);});}
-function v110EnsureLeavingModal(){let m=document.getElementById('v110LeavingModal');if(m)return m;m=document.createElement('div');m.id='v110LeavingModal';m.className='v108-modal v110-leaving-modal';m.hidden=true;m.innerHTML=`<div class="v108-modal-card v110-leaving-card"><div class="v108-modal-head"><div><small>DEPARTURES</small><h3>👋 Leaving Today</h3><p>Review each pet and check them out when collected.</p></div><button type="button" data-v110-leaving-close aria-label="Close">×</button></div><div class="v110-leaving-list" data-v110-leaving-list></div></div>`;document.body.appendChild(m);m.addEventListener('click',async e=>{if(e.target===m||e.target.closest('[data-v110-leaving-close]')){m.hidden=true;return;}const b=e.target.closest('[data-v110-leaving-checkout]');if(!b)return;const ev=v110LeavingEvents()[Number(b.dataset.v110LeavingCheckout)];if(!ev)return;const p=ev.extendedProps||{},d=v10EventRawDates(ev),dog=String(p.dogName||ev.title||'Guest'),payload={stayId:p.stayId||'',stayKey:v110StayKeyForEvent(ev),dogName:dog,breed:p.breed||'',startDate:d.start,endDate:d.end,ownerName:p.ownerName||p.owner||'',phone:p.phone||''},row=b.parentElement;const attempt=async()=>{const current=v110LeavingEvents().find(item=>String(item.extendedProps?.stayId||'').toLowerCase()===String(payload.stayId||'').toLowerCase()&&v110StayKeyForEvent(item)===payload.stayKey);if(!current){v110ShowActionFeedback(row,'This booking is no longer in the current Leaving list. Refresh before taking another action.');return;}b.disabled=true;b.textContent='⏳ Checking out…';try{await v110SaveOperationalStatus(payload,'checked_out',ev);await v110RenderLeavingModal();renderV10OperationsHome(globalCalendar?.getEvents()?.slice()||v110LatestCalendarEvents);}catch(err){v110ShowActionFeedback(row,v110ActionErrorMessage('Check-out',err),v110ErrorCanRetry(err)?attempt:null);}finally{if(b.isConnected){b.disabled=false;b.textContent='👋 Check-out';}}};await attempt();});return m;}
+function v110EnsureLeavingModal(){let m=document.getElementById('v110LeavingModal');if(m)return m;m=document.createElement('div');m.id='v110LeavingModal';m.className='v108-modal v110-leaving-modal';m.hidden=true;m.innerHTML=`<div class="v108-modal-card v110-leaving-card"><div class="v108-modal-head"><div><small>DEPARTURES</small><h3>👋 Leaving Today</h3><p>Review each pet and check them out when collected.</p></div><button type="button" data-v110-leaving-close aria-label="Close">×</button></div><div class="v110-leaving-list" data-v110-leaving-list></div></div>`;document.body.appendChild(m);m.addEventListener('click',async e=>{if(e.target===m||e.target.closest('[data-v110-leaving-close]')){m.hidden=true;return;}const b=e.target.closest('[data-v110-leaving-checkout]');if(!b)return;const ev=v110LeavingEvents()[Number(b.dataset.v110LeavingCheckout)];if(!ev)return;const p=ev.extendedProps||{},d=v10EventRawDates(ev),dog=String(p.dogName||ev.title||'Guest'),payload={stayId:p.stayId||'',stayKey:v110StayKeyForEvent(ev),dogName:dog,breed:p.breed||'',startDate:d.start,endDate:d.end,ownerName:p.ownerName||p.owner||'',phone:p.phone||''},row=b.parentElement;const attempt=async()=>{const current=v110LeavingEvents().find(item=>String(item.extendedProps?.stayId||'').toLowerCase()===String(payload.stayId||'').toLowerCase()&&v110StayKeyForEvent(item)===payload.stayKey);if(!current){v110ShowActionFeedback(row,'This booking is no longer in the current Leaving list. Refresh before taking another action.');return;}b.disabled=true;b.textContent='⏳ Checking out…';try{await v110SaveOperationalStatus(payload,'checked_out',ev,()=>{if(b.isConnected)b.textContent='Confirming…';});await v110RenderLeavingModal();renderV10OperationsHome(globalCalendar?.getEvents()?.slice()||v110LatestCalendarEvents);}catch(err){v110ShowActionFeedback(row,v110ActionErrorMessage('Check-out',err),v110ErrorCanRetry(err)?attempt:null);}finally{if(b.isConnected){b.disabled=false;b.textContent='👋 Check-out';}}};await attempt();});return m;}
 async function v110PhotoForStay(stayKey,event){
   try{
     const key=String(stayKey||'').trim();
@@ -610,7 +611,7 @@ async function v110RunOperationalAction(card,button,payload,status){
     if(!activeButton?.isConnected){v110ShowActionFeedback(card,`${label} is no longer available for this stay. Refresh Care and review its current status.`);return;}
     v110ActiveOperationalActions.add(lock);activeButton.disabled=true;activeButton.textContent=status==='checked_in'?'⏳ Checking in…':'⏳ Checking out…';
     try{
-      await v110SaveOperationalStatus(payload,status,card);
+      await v110SaveOperationalStatus(payload,status,card,()=>{if(activeButton.isConnected)activeButton.textContent='Confirming…';});
       if(!sameTarget())return;
       if(status==='checked_out'&&typeof v1086MoveCheckedOutStayToPast==='function')v1086MoveCheckedOutStayToPast(card,payload);
       else v110EnsureCareOperationBar(card);

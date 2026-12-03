@@ -743,3 +743,24 @@ test('Palz Stay intake requires each current owner answer and accepts explicit n
   }
   assert.throws(() => h.context.assertPalzIntakeAnswers_({ ...answers, accuracyConfirmed: false }), /confirm the declaration/);
 });
+
+test('returning intake reuses prior answers only for the verified dog and same owner', () => {
+  const priorBooking = [new Date(), 'Cino', 'Jack Russell', '2026-01-01', '2026-01-02', 'Owner One', '0400000000', '', '', '', '', 'Boarding', dogIdA, '00062', stayIdB];
+  const h = fixture({ extraBookings:[priorBooking] });
+  const prior = Array(h.context.INTAKE_HEADERS_.length).fill('');
+  Object.assign(prior, {2:'2026-01-01T02:00:00Z', 3:'Complete', 9:'2026-01-01', 10:'2026-01-02', 11:'Owner One', 12:'+61400000000',
+    13:JSON.stringify({feedingTimes:'6 pm', pickupTime:'18:00', pickUpTime:'18:00', signatureName:'Owner One', termsAccepted:true, intakeAdditionalRemarks:'Use the blue bowl'}),
+    14:'pdf-id', 16:'signature-id', 18:stayIdB, 19:dogIdA});
+  const current = {...record({stayId:stayIdA,dogId:dogIdA}),status:'Awaiting Owner',answers:{}};
+  const bookingRows = h.bookings.getDataRange().getValues();
+  const resolved = h.context.resolveIntakeBookingForRecord_(h.bookings, bookingRows, current);
+  const review = h.context.returningIntakeAnswers_([prior],current,bookingRows,resolved,h.bookings);
+  assert.equal(review.answers.feedingTimes, '6 pm');
+  assert.equal(review.answers.additionalInstructions, 'Use the blue bowl');
+  assert.equal(review.answers.pickUpTime, undefined);
+  assert.equal(review.answers.signatureName, undefined);
+  assert.equal(review.answers.termsAccepted, undefined);
+  assert.equal(h.context.returningIntakeAnswers_([prior],current,bookingRows,{...resolved,booking:{...resolved.booking,phone:'0411111111'}},h.bookings),null);
+  assert.equal(h.context.returningIntakeAnswers_([prior],current,bookingRows,{...resolved,booking:{...resolved.booking,ownerName:'New Owner'}},h.bookings),null);
+  assert.equal(h.context.returningIntakeAnswers_([prior,prior],current,bookingRows,resolved,h.bookings),null);
+});

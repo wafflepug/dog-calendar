@@ -72,10 +72,21 @@
       </li>`).join('')}</ol>`;
   }
 
+  function renderStayChanges(host, changes) {
+    const section = host.closest('[data-care-routine-log]')?.querySelector('[data-care-stay-changes]');
+    if (!section) return;
+    const rows = Array.isArray(changes) ? changes.filter(entry => Array.isArray(entry.changes) && entry.changes.length) : [];
+    section.hidden = !rows.length;
+    section.querySelector('ol').innerHTML = rows.map(entry =>
+      `<li><strong>${esc(entry.action)}</strong><small>${esc(formatTime(entry.timestamp))} · ${esc(entry.actor || entry.source || 'Staff')}</small>
+        <dl>${entry.changes.map(change => `<div><dt>${esc(change.label)}</dt><dd><del>${esc(change.before || 'Not set')}</del> → <ins>${esc(change.after || 'Not set')}</ins></dd></div>`).join('')}</dl></li>`
+    ).join('');
+  }
+
   async function readEvents(identity, card, host, status) {
     if (!identityStillMatches(card, identity)) return null;
     if (typeof window.queryAppsScript !== 'function') throw new Error('Care activity service is not available yet.');
-    const response = await window.queryAppsScript({ action: 'get_care_routine_log', stayId: identity.stayId, dogId: identity.dogId, stayKey: identity.stayKey }, { maxAttempts: 1, timeoutMs: 25000 });
+    const response = await window.queryAppsScript({ action: 'get_care_routine_log', stayId: identity.stayId, dogId: identity.dogId, stayKey: identity.stayKey, includeStayChanges: true }, { maxAttempts: 1, timeoutMs: 25000 });
     if (!identityStillMatches(card, identity)) return null;
     if (response?.result !== 'success' || response?.careRoutineLogVersion !== 1 || !Array.isArray(response.events)) {
       throw new Error(response?.error || 'Saved activity is not available yet. Try again later.');
@@ -83,6 +94,7 @@
     if (!response.events.every(event => validEvent(event, identity))) throw new Error('Saved activity did not match this exact stay. Nothing was shown.');
     const events = response.events.sort((a, b) => String(b.recordedAt).localeCompare(String(a.recordedAt))).slice(0, 50);
     renderEvents(host, events);
+    renderStayChanges(host, response.stayChanges);
     if (status) status.textContent = `Showing ${events.length} saved ${events.length === 1 ? 'entry' : 'entries'} for this stay.`;
     return events;
   }
@@ -113,7 +125,7 @@
         </summary>
         <div class="care-routine-body">
           <p class="care-routine-status" data-care-routine-status role="status" aria-live="polite">Activity loads when you open this section.</p>
-          <div data-care-routine-events></div>
+          <div data-care-routine-events></div><details class="care-stay-changes" data-care-stay-changes hidden><summary>Changes to this stay</summary><ol></ol></details>
           <form data-care-routine-form>
             <fieldset>
               <legend>Record a completed activity</legend>

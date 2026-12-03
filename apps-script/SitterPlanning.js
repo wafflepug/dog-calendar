@@ -83,11 +83,12 @@ function sitterHandoverTimesMatch_(first, second) {
   return first.dropoffTime === second.dropoffTime && first.pickupTime === second.pickupTime;
 }
 
-function writeSitterHandover_(identity, previous, times) {
+function writeSitterHandover_(identity, previous, times, actor) {
   var sheet = sitterHandoverSheet_(true);
   var revision = Utilities.getUuid();
   sheet.getRange(previous.row || sheet.getLastRow() + 1, 1, 1, 4)
     .setValues([[identity.stayId, identity.dogId, JSON.stringify(times), revision]]);
+  recordStayReviewChange_(identity.stayId, identity.dogId, identity.booking?.dogName, "Handover times", previous.times, times, {dropoffTime:"Drop-off time",pickupTime:"Pick-up time"}, actor ? "Owner intake" : "Handover", actor);
   return {stayId:identity.stayId, dogId:identity.dogId, times:times, revision:revision};
 }
 
@@ -103,7 +104,7 @@ function saveIntakeHandoverTimes_(identity, answers) {
     pickupTime: pickup || previous.times.pickupTime
   };
   if (!sitterHandoverTimesMatch_(previous.times, times)) {
-    writeSitterHandover_(identity, previous, times);
+    writeSitterHandover_(identity, previous, times, "Owner");
   }
 }
 

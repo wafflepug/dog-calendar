@@ -648,7 +648,7 @@
       render();
       status(action === 'refund' ? 'Refund recorded.' : action === 'payment' ? (edit ? 'Payment updated.' : 'Payment recorded.') : markPaid ? 'Price saved and payment recorded.' : expensesOnly ? 'Expenses saved.' : zeroPrice ? 'Price reset to $0.00.' : 'Price saved.');
       updateLinks();
-    } catch (error) { status(error.message || 'Sales record could not be saved.'); }
+    } catch (error) { status('Retry · ' + (error.message || 'Sales record could not be saved.')); }
     finally { if (submit) submit.disabled = false; }
   }
 

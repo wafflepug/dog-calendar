@@ -349,7 +349,7 @@
       const time = input.value;
       input.disabled = save.disabled = cancel.disabled = true;
       timeControl.sync();
-      status.textContent = 'Saving...';
+      status.textContent = 'Saving…';
       try {
         const result = await write({action:'save_sitter_handover', ...identity,
           dropoffTime:record.times.dropoffTime, pickupTime:time, expectedRevision:record.revision});

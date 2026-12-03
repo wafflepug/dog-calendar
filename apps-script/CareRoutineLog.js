@@ -76,6 +76,19 @@ function careRoutineLogRecordFromRow_(row) {
   return {eventId:String(row[0] || '').toLowerCase(), stayId:String(row[1] || '').toLowerCase(), dogId:String(row[2] || '').toLowerCase(), stayKey:String(row[3] || ''), type:String(row[4] || ''), note:note, recordedAt:row[6] instanceof Date ? row[6].toISOString() : String(row[6] || '')};
 }
 
+function readStayReviewChanges_(identity) {
+  var sheet = getTargetSheet_().getParent().getSheetByName("Audit_Log");
+  if (!sheet) return [];
+  var reference = identity.stayId + "|" + identity.dogId;
+  return readAuditLogRecords_(500).filter(function(row) {
+    return row.category === "Stay changes" && row.reference === reference;
+  }).slice(0, 30).map(function(row) {
+    var payload;
+    try { payload = JSON.parse(row.afterJson || "{}"); } catch (_) { payload = {}; }
+    return { timestamp:row.timestamp, actor:row.actor, source:row.source, action:row.action, changes:payload.changes || [] };
+  });
+}
+
 function getCareRoutineLog_(data) {
   var identity = careRoutineLogResolveStay_(data || {}, false);
   var sheet = careRoutineLogSheetReadOnly_();
@@ -89,7 +102,9 @@ function getCareRoutineLog_(data) {
     });
   }
   events.sort(function(a, b) { return String(b.recordedAt).localeCompare(String(a.recordedAt)); });
-  return {result:'success', events:events.slice(0, 50), careRoutineLogVersion:CARE_ROUTINE_LOG_VERSION_};
+  var response = {result:'success', events:events.slice(0, 50), careRoutineLogVersion:CARE_ROUTINE_LOG_VERSION_};
+  if (data?.includeStayChanges === true) response.stayChanges = readStayReviewChanges_(identity);
+  return response;
 }
 
 function recordCareRoutineEvent_(data) {

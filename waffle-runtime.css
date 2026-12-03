@@ -3837,7 +3837,7 @@ body:has(#v10QuickAddSheet:not([hidden])) :is(#v10QuickAddButton, #aw37launch, #
 /* Book Again keeps the new dates and saved details together. */
 #p4Modal[data-p4-dates-only] :is(.p4-tabs, .p4-head p, #p4SavePotential,
   #p4EnquiryTools, #p4PanelBooking .p4-section:has(> #p4EnquiryTools),
-  #p4PanelBooking .p4-grid > :not(label:has(#p4Start, #p4End), #p4BookingContext, .p4-care-body label),
+  #p4PanelBooking .p4-grid > :not(label:has(#p4Start, #p4End), #p4BookingContext, #p4BookingOverlap, .p4-care-body label),
   #p4PlanDisclosure) {
   display: none !important;
 }
@@ -4253,3 +4253,23 @@ html body :is(#v108BoardingModal [data-v108-close]:not(.v108-modal-head button),
 
 #v11217GuidedCheckout [data-palz-belongings-preview] { margin: 0 0 4px; font-size: 13px; overflow-wrap: anywhere; }
 #v11217GuidedCheckout .v11217-guided-evidence:has(details[open]) [data-palz-belongings-preview] { display: none; }
+
+.palz-booking-overlap, .care-stay-changes {
+  padding: 9px 12px;
+  border: 1px solid var(--wh75-line, #d5dee9);
+  border-radius: 10px;
+  background: var(--wh75-shell-2, #f8fafc);
+  color: var(--wh75-text, #172033);
+  overflow-wrap: anywhere;
+}
+.palz-booking-overlap { grid-column: 1 / -1; margin: 6px 0; font-size: 13px; }
+.palz-booking-overlap[data-band="amber"] { border-inline-start: 3px solid #d97706; }
+.palz-booking-overlap[data-band="red"] { border-inline-start: 3px solid #dc2626; }
+.care-stay-changes summary { min-height: 36px; align-content: center; font-weight: 750; cursor: pointer; }
+.care-stay-changes ol { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.care-stay-changes li { display: grid; gap: 4px; border-top: 1px solid var(--wh75-line, #d5dee9); padding: 8px 0; }
+.care-stay-changes small, .care-stay-changes del { color: var(--wh75-muted, #526174); }
+.care-stay-changes dl, .care-stay-changes dd { margin: 0; }
+.care-stay-changes dt { font-weight: 700; }
+.care-stay-changes ins { text-decoration: none; font-weight: 650; }
+#p4SaveStatus:empty { display: none; }

@@ -28,7 +28,37 @@ function meet(r){return String(r?.bookingType||'').toLowerCase()==='meet & greet
 function countDogs(name){const p=String(name||'').split(/&|\s+and\s+/i).map(x=>x.trim()).filter(Boolean);return Math.max(1,p.length)}
 function settings(){const preferred=Math.max(1,Number(localStorage.getItem(PREF)||3)),absolute=Math.max(preferred,Number(localStorage.getItem(ABS)||4));return{preferred,absolute}}
 function saveSettings(preferred,absolute){preferred=Math.max(1,Number(preferred||3));absolute=Math.max(preferred,Number(absolute||4));localStorage.setItem(PREF,String(preferred));localStorage.setItem(ABS,String(absolute));return{preferred,absolute}}
-function capacity(start,end,dog,count){if(!start||!end||end<start)return null;const s=settings(),counts={},names={};rows().filter(confirmed).forEach(r=>{for(let d=r.startDate;d&&d<=r.endDate;d=addDays(d,1)){counts[d]=(counts[d]||0)+countDogs(r.dogName);(names[d]||=[]).push(r.dogName)}});const add=Math.max(1,Number(count||countDogs(dog)||1)),days=[];for(let d=start;d&&d<=end;d=addDays(d,1)){const current=counts[d]||0,proposed=current+add,band=proposed>s.absolute?'red':proposed>s.preferred?'amber':'green';days.push({date:d,current,proposed,band,overlaps:names[d]||[]})}const peak=Math.max(0,...days.map(x=>x.proposed)),band=days.some(x=>x.band==='red')?'red':days.some(x=>x.band==='amber')?'amber':'green';return{settings:s,days,peak,band,label:band==='red'?'Over capacity — review before accepting':band==='amber'?'Busy — review overlaps':'Good fit'}}
+function capacity(start,end,dog,count){if(!start||!end||end<start)return null;const s=settings(),counts={},names={};rows().filter(confirmed).forEach(r=>{for(let d=r.startDate>start?r.startDate:start;d&&d<=r.endDate&&d<=end;d=addDays(d,1)){counts[d]=(counts[d]||0)+countDogs(r.dogName);(names[d]||=[]).push(r.dogName)}});const add=Math.max(1,Number(count||countDogs(dog)||1)),days=[];for(let d=start;d&&d<=end;d=addDays(d,1)){const current=counts[d]||0,proposed=current+add,band=proposed>s.absolute?'red':proposed>s.preferred?'amber':'green';days.push({date:d,current,proposed,band,overlaps:names[d]||[]})}const peak=Math.max(0,...days.map(x=>x.proposed)),band=days.some(x=>x.band==='red')?'red':days.some(x=>x.band==='amber')?'amber':'green';return{settings:s,days,peak,band,label:band==='red'?'Over capacity — review before accepting':band==='amber'?'Busy — review overlaps':'Good fit'}}
+function renderBookingOverlap(start, end, dog, host, excludeStayId) {
+  if (!host) return;
+  host.hidden = !start || !end || end < start;
+  if (host.hidden) return;
+  const changes = new Map([[start, 0]]);
+  const addChange = (date, count) => changes.set(date, (changes.get(date) || 0) + count);
+  rows().filter(confirmed).forEach(stay => {
+    if (excludeStayId && stay.stayId === excludeStayId || stay.startDate > end || stay.endDate < start) return;
+    const count = countDogs(stay.dogName);
+    addChange(stay.startDate > start ? stay.startDate : start, count);
+    if (stay.endDate < end) addChange(addDays(stay.endDate, 1), -count);
+  });
+  let current = 0, peak = 0, peakDay = start;
+  const periods = [], boundaries = [...changes.keys()].sort();
+  boundaries.forEach((date, index) => {
+    current += changes.get(date);
+    if (current > peak) { peak = current; peakDay = date; }
+    if (current <= 0) return;
+    const until = boundaries[index + 1] ? addDays(boundaries[index + 1], -1) : end;
+    const prior = periods.at(-1);
+    if (prior && addDays(prior.end, 1) === date) prior.end = until;
+    else periods.push({start:date,end:until});
+  });
+  const total = peak + countDogs(dog), limits = settings();
+  host.dataset.band = total > limits.absolute ? 'red' : total > limits.preferred ? 'amber' : 'green';
+  const dates = periods.slice(0, 5).map(period => period.start === period.end ? fmt(period.start) : fmt(period.start) + '–' + fmt(period.end));
+  const overlap = dates.length ? 'Overlaps ' + dates.join(', ') + (periods.length > dates.length ? ' +' + (periods.length - dates.length) + ' more.' : '.') : 'No confirmed overlaps.';
+  const warning = host.dataset.band === 'red' ? ' Over capacity.' : host.dataset.band === 'amber' ? ' Above preferred capacity.' : '';
+  host.textContent = `Busiest day ${fmt(peakDay)} · ${total} ${total === 1 ? 'pet' : 'pets'} with this booking. ${overlap}${warning}`;
+}
 function duplicate(dog,start,end){const n=norm(dog);return rows().find(r=>r.normalizedDog===n&&r.startDate===start&&r.endDate===end)||null}
 function visits(dog,dogId=''){const n=norm(dog);return rows().filter(r=>confirmed(r)&&(dogId?String(r.dogId||'')===String(dogId):r.normalizedDog===n)).sort((a,b)=>b.endDate.localeCompare(a.endDate))}
 function latest(dog,dogId=''){return visits(dog,dogId)[0]||(!dogId?rows().filter(r=>r.normalizedDog===norm(dog)).sort((a,b)=>b.endDate.localeCompare(a.endDate))[0]:null)||null}
@@ -56,6 +86,6 @@ function open(tab,origin){const m=modal(),wasOpen=!m.hidden;if(!wasOpen)opener=o
 function close(){const m=document.getElementById('p4Modal');if(!m||m.hidden)return;m.hidden=true;window.dispatchEvent(new Event('waffle:phase4-close'));const target=opener;opener=null;if(visible(target)&&!target.disabled&&target.getAttribute('aria-disabled')!=='true')focus(target);else{const body=document.body;if(!body)return;const hadTabindex=body.hasAttribute('tabindex'),oldTabindex=body.getAttribute('tabindex');body.setAttribute('tabindex','-1');focus(body);if(hadTabindex)body.setAttribute('tabindex',oldTabindex);else body.removeAttribute('tabindex')}}
 function home(){if(page()!=='calendar')return null;let h=document.getElementById('p4Home');if(h)return h;h=document.createElement('div');h.id='p4Home';h.className='p4-home';const stats=document.querySelector('.v10-operations-home .v10-stat-grid');stats?.insertAdjacentElement('afterend',h);h.addEventListener('click',e=>{const b=e.target.closest('[data-p4-open]');if(b)open(b.dataset.p4Open)});return h}
 function start(){if(page()==='sales-master')return;style();modal();launcher();home();document.addEventListener('keydown',e=>{const m=document.getElementById('p4Modal');if(!m||m.hidden)return;const activeDialog=document.activeElement?.closest('[role="dialog"][aria-modal="true"]');if(activeDialog&&activeDialog!==m.querySelector('[role="dialog"]'))return;if(e.key==='Escape'){e.preventDefault();close();return}if(e.key!=='Tab')return;const dialog=m.querySelector('[role="dialog"]'),items=tabbables(dialog);if(!items.length){e.preventDefault();focus(dialog);return}const first=items[0],last=items[items.length-1],current=document.activeElement;if(!dialog.contains(current)){e.preventDefault();focus(e.shiftKey?last:first)}else if(e.shiftKey&&current===first){e.preventDefault();focus(last)}else if(!e.shiftKey&&current===last){e.preventDefault();focus(first)}})}
-window.WAFFLE_PHASE4_CORE=Object.freeze({version:VERSION,esc,page,norm,today,addDays,fmt,parseRange,rows,confirmed,meet,countDogs,capacity,settings,saveSettings,duplicate,visits,latest,read,write,parseBooking,toast,renderDecision,modal,open,close,switchTab,home});
+window.WAFFLE_PHASE4_CORE=Object.freeze({version:VERSION,esc,page,norm,today,addDays,fmt,parseRange,rows,confirmed,meet,countDogs,capacity,renderBookingOverlap,settings,saveSettings,duplicate,visits,latest,read,write,parseBooking,toast,renderDecision,modal,open,close,switchTab,home});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

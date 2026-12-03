@@ -99,7 +99,7 @@
             <p data-extension-balance aria-live="polite"></p>
             <button type="button" data-extension-dates-only hidden>Continue with dates only</button>
           </section>
-          <div class="v11113-stay-dates-status" data-v11113-stay-dates-status aria-live="polite"></div>
+          <p class="palz-booking-overlap" data-booking-overlap role="status" hidden></p><div class="v11113-stay-dates-status" data-v11113-stay-dates-status aria-live="polite"></div>
         </div>
         <div class="v11113-stay-dates-actions">
           <button type="button" data-v11113-stay-dates-close>Cancel</button>
@@ -153,6 +153,10 @@
     preview.textContent = date ? 'New check-out date · ' + new Intl.DateTimeFormat('en-AU', {
       day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
     }).format(new Date(date + 'T00:00:00Z')) : '';
+    const core = window.WAFFLE_PHASE4_CORE;
+    const firstAddedDate = pendingExtension && core?.addDays(pendingExtension.endDate, 1);
+    core?.renderBookingOverlap?.(firstAddedDate, date, pendingExtension?.dogName,
+      modal.querySelector('[data-booking-overlap]'), pendingExtension?.stayId);
     updateExtensionPrice(modal, date);
     return date;
   }
@@ -259,6 +263,7 @@
     modal.querySelector('[data-v11113-start-date]').value = startDate;
     modal.querySelector('[data-v11113-end-date]').value = endDate;
     modal.querySelector('[data-v11113-stay-dates-status]').textContent = '';
+    modal.querySelector('[data-booking-overlap]').hidden = true;
     modal.querySelector('.v11113-stay-dates-actions [data-v11113-stay-dates-close]').textContent = 'Cancel';
     if (pendingExtension) {
       modal.querySelector('[data-v11113-extra-days]').value = '1';

@@ -4319,6 +4319,7 @@ function getV108DogHistory_(data) {
     if (completed) completedStayByKey[stay.stayKey] = stay;
   });
   var latestCompletedCare = null;
+  var comparedCareFields = { feedingTimes:"Feeding times", foodAmount:"Food amount", foodBrandType:"Food", foodAllergies:"Food allergies", medicationInstructions:"Medication", walksPerDay:"Walks per day", sleepLocation:"Sleep location" };
   function hasHistoryCareValues(values, riskFlagsOnly) {
     return Object.keys(values || {}).some(function(key) {
       var value = values[key];
@@ -4331,6 +4332,15 @@ function getV108DogHistory_(data) {
     if (!completedStay) continue;
     var completedProfile = completedRecord.intakeAttributes || {}, completedFlags = completedRecord.riskFlags || {};
     if (!hasHistoryCareValues(completedProfile, false) && !hasHistoryCareValues(completedFlags, true)) continue;
+    if (latestCompletedCare) {
+      latestCompletedCare.changedFields = Object.keys(comparedCareFields).filter(function(field) {
+        return String(latestCompletedCare.intakeAttributes[field] || "").trim() !== String(completedProfile[field] || "").trim();
+      }).map(function(field) { return comparedCareFields[field]; });
+      if (["foodAllergy","medicated","escapeRisk","separationAnxiety","weightManagement"].some(function(flag) {
+        return (latestCompletedCare.riskFlags[flag] === true) !== (completedFlags[flag] === true);
+      })) latestCompletedCare.changedFields.push("Safety alerts");
+      break;
+    }
     latestCompletedCare = {
       sourceStayId: completedStay.stayId || "", sourceDogId: completedStay.dogId || "",
       sourceStayKey: completedStay.stayKey, sourceStartDate: completedStay.startDate,
@@ -4339,7 +4349,7 @@ function getV108DogHistory_(data) {
       intakeAttributes: completedProfile, intakeAttributesSource: completedRecord.intakeAttributesSource || "",
       riskFlags: completedFlags
     };
-    break;
+
   }
   return {
     dogName: dogName,
@@ -4643,6 +4653,8 @@ function updateV108BoardingDates_(data) {
     });
   }
   var after=auditBookingSnapshotFromSheetRow_(sheet,row);
+  recordStayReviewChange_(stayId, v108DogIdentityAt_(rows, row - 1).dogId, before.dogName, "Stay dates", before, after,
+    {startDate:"Check-in date",endDate:"Check-out date"}, data.source);
   logAuditEvent_({category:"Boarding",action:"Booking Dates Moved",dogName:after.dogName,bookingType:after.bookingType,reference:sheet.getName()+"!A"+row,summary:after.dogName+" moved to "+start+" – "+end+" from the calendar.",changedFields:["Start Date","End Date"],before:before,after:after,source:"Calendar Drag"});
   return {result:"success",action:"update_boarding_dates",row:row,stayId:stayId,booking:after,previousEndDate:before.endDate};
 }
@@ -5906,7 +5918,8 @@ function processSheetAction_(data) {
               existingBelongingsRow
             );
 
-      var belongingsRow = upsertBelongingsRecord_(belongingsSheet, data);
+      var careWrite = {};
+      var belongingsRow = upsertBelongingsRecord_(belongingsSheet, data, careWrite);
       var belongingsAfter = auditBelongingsSnapshotFromRow_(
         belongingsSheet,
         belongingsRow
@@ -5917,6 +5930,15 @@ function processSheetAction_(data) {
         belongingsAfter
       );
 
+      if (careWrite.identity && (data.intakeAttributes || data.riskFlags)) {
+        var careLabels = {feedingTimes:"Feeding times",foodAmount:"Food amount",foodAllergies:"Food allergies",
+          medicationInstructions:"Medication",walksPerDay:"Walks per day",sleepLocation:"Sleep location",
+          foodAllergy:"Food allergy alert",escapeRisk:"Escape risk",separationAnxiety:"Separation anxiety",
+          medicated:"Medication alert",weightManagement:"Weight management alert"};
+        var careBefore = Object.assign({}, belongingsBefore?.intakeAttributes, belongingsBefore?.riskFlags);
+        var careAfter = Object.assign({}, belongingsAfter?.intakeAttributes, belongingsAfter?.riskFlags);
+        recordStayReviewChange_(careWrite.identity.stayId, careWrite.identity.dogId, data.dogName, "Care details", careBefore, careAfter, careLabels, "Web App");
+      }
       if (belongingsChanges.length > 0) {
         logAuditEvent_({
           category: "Belongings",
@@ -6317,6 +6339,17 @@ function auditEventId_() {
   return Utilities.getUuid();
 }
 
+
+function recordStayReviewChange_(stayId, dogId, dogName, action, before, after, labels, source, actor) {
+  if (!stayId || !dogId) return;
+  var changes = Object.keys(labels).map(function(field) {
+    return {label:labels[field], before:String((before || {})[field] ?? ""), after:String((after || {})[field] ?? "")};
+  }).filter(function(change) { return change.before !== change.after; });
+  if (!changes.length) return;
+  logAuditEvent_({category:"Stay changes",action:action,reference:String(stayId).toLowerCase()+"|"+String(dogId).toLowerCase(),
+    dogName:dogName, changedFields:changes.map(function(change) { return change.label; }),
+    after:{changes:changes}, source:source, actor:actor});
+}
 
 function logAuditEvent_(entry) {
   entry = entry && typeof entry === "object" ? entry : {};
@@ -11859,13 +11892,14 @@ function findIntakeRecordForBooking_(sheet, mainSheet, stayId, dogId) {
 }
 
 
-function findIntakeRecordByToken_(sheet, token) {
+function findIntakeRecordByToken_(sheet, token, lookup) {
   token = String(token || "").trim();
   if (!token || sheet.getLastRow() < 2) return null;
 
   var values = sheet
     .getRange(2, 1, sheet.getLastRow() - 1, INTAKE_HEADERS_.length)
     .getValues();
+  if (lookup) lookup.rows = values;
 
   for (var i = 0; i < values.length; i++) {
     if (String(values[i][4] || "").trim() === token) {
@@ -12834,6 +12868,41 @@ function verifyWaffleHouseDigitalIntakeDirectoryStatus() {
 }
 
 
+function returningIntakeAnswers_(intakeRows, current, bookingRows, resolved, mainSheet) {
+  if (current.status === "Complete" || !current.stayId || !current.dogId ||
+      !Array.isArray(intakeRows) || Object.keys(current.answers || {}).length) return null;
+  var booking = resolved.booking;
+  if (String(booking.stayId || "") !== current.stayId ||
+      String(v108DogIdentityAt_(bookingRows, resolved.row - 1).dogId || "") !== current.dogId) return null;
+  var phoneKey = function(value) { return String(value || "").replace(/\D/g, "").replace(/^61(?=\d{9}$)/, "0"); };
+  var ownerKey = function(value) { return String(value || "").trim().toLowerCase(); };
+  var phone = phoneKey(booking.phone), owner = ownerKey(booking.ownerName);
+  if (phone.length < 8 || !owner) return null;
+  var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+  var candidates = intakeRows.filter(function(row) { return row[3] === "Complete" && String(row[19] || "").trim() === current.dogId; }).map(function(row) { return intakeRowToObject_(row); }).filter(function(prior) {
+    return prior.status === "Complete" && prior.pdfFileId && prior.signatureFileId && prior.submittedAt &&
+      prior.dogId === current.dogId && prior.stayId && prior.stayId !== current.stayId &&
+      prior.endDate && prior.endDate < today && prior.endDate < booking.startDate &&
+      ownerKey(prior.ownerName) === owner && phoneKey(prior.mobile) === phone;
+  }).sort(function(a, b) { return b.endDate.localeCompare(a.endDate) || b.submittedAt.localeCompare(a.submittedAt); });
+  var prior = candidates[0];
+  if (!prior || candidates.filter(function(candidate) { return candidate.stayId === prior.stayId; }).length !== 1) return null;
+  var priorRow;
+  try { priorRow = intakeBookingRowByStableIds_(mainSheet, prior.stayId, prior.dogId, bookingRows); }
+  catch (_) { return null; }
+  var live = bookingRows[priorRow - 1];
+  if (!live || !/^(confirmed )?boarding$/i.test(String(live[11] || "")) ||
+      ownerKey(live[5]) !== owner || phoneKey(live[6]) !== phone ||
+      normalizeDateValue_(live[4] || live[3]) !== prior.endDate) return null;
+  var answers = {};
+  Object.keys(prior.answers || {}).forEach(function(field) {
+    if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(field) || /^(bookingPeriod|dogName|breed|ownerName|mobile|declarationDogName|signatureName|declarationDate|termsAccepted|accuracyConfirmed|dropOffTime|pickUpTime|dropoffTime|pickupTime|transportPermission|additionalInstructions)$/.test(field)) return;
+    answers[field] = prior.answers[field];
+  });
+  if (prior.answers && prior.answers.intakeAdditionalRemarks) answers.additionalInstructions = prior.answers.intakeAdditionalRemarks;
+  return { answers: answers, lastStayEnded: prior.endDate };
+}
+
 function getIntakePrefill_(token) {
   var prefillStartedAt = Date.now();
   var diagnostics = {
@@ -12858,7 +12927,8 @@ function getIntakePrefill_(token) {
   diagnostics.intakeSheetSetupCount++;
   diagnostics.intakeSheetSetupInclusiveMs += Math.max(0, Date.now() - intakeSheetStartedAt);
   var tokenLookupStartedAt = Date.now();
-  var record = findIntakeRecordByToken_(intakeSheet, token);
+  var lookup = {};
+  var record = findIntakeRecordByToken_(intakeSheet, token, lookup);
   diagnostics.intakeTokenLookupCount++;
   diagnostics.intakeTokenLookupInclusiveMs += Math.max(0, Date.now() - tokenLookupStartedAt);
 
@@ -12888,6 +12958,7 @@ function getIntakePrefill_(token) {
     booking: booking,
     identityResolution: resolved.method,
     savedAnswers: record.answers || {},
+    returningReview: returningIntakeAnswers_(lookup.rows, record, rows, resolved, mainSheet),
     diagnostics: diagnostics
   };
 }
@@ -13717,11 +13788,13 @@ function processIntakeSubmissionLocked_(prepared) {
   var bookingAfter;
   var oldStayKey;
   var newStayKey;
+  var previousCareAnswers;
 
   // Apply the booking row while serialized; all later profile/PDF work remains under
   // the durable Pending receipt, so an interruption can never replay side effects.
   intakeSubmissionWithScriptLock_(function() {
-    var currentIntake = findIntakeRecordByToken_(getIntakeSheet_(), token);
+    var previousLookup = {};
+    var currentIntake = findIntakeRecordByToken_(getIntakeSheet_(), token, previousLookup);
     if (!currentIntake) throw new Error("The intake token could not be revalidated. Submission remains pending for manual review.");
     var currentRows = mainSheet.getDataRange().getValues();
     var current = intakeSubmissionCurrentIdentity_(mainSheet, currentRows, currentIntake);
@@ -13729,6 +13802,7 @@ function processIntakeSubmissionLocked_(prepared) {
       throw new Error("The exact booking identity changed before save. Submission remains pending for manual review.");
     }
     bookingBefore = auditBookingSnapshotFromSheetRow_(mainSheet, bookingRow);
+    previousCareAnswers = returningIntakeAnswers_(previousLookup.rows, currentIntake, currentRows, {booking:current.booking,row:current.bookingRow}, mainSheet)?.answers;
     var newDogName = String(answers.dogName || bookingBefore.dogName).trim();
     var newBreed = String(answers.breed || bookingBefore.breed).trim();
     var newOwner = String(answers.ownerName || bookingBefore.ownerName).trim();
@@ -13853,6 +13927,9 @@ function processIntakeSubmissionLocked_(prepared) {
     source: "External Intake Form"
   });
   touchWaffleDataVersion_("directory");
+  if (previousCareAnswers) recordStayReviewChange_(mutationStayId, identity.dogId, bookingAfter.dogName, "Owner care update",
+    previousCareAnswers, answers, {feedingTimes:"Feeding times",foodAmount:"Food amount",foodAllergies:"Food allergies",medicationInstructions:"Medication",walksPerDay:"Walks per day",sleepLocation:"Sleep location"},
+    "Owner intake", "Owner");
   notifyPushIntakeCompleted_(newStayKey, bookingAfter.dogName);
   return intakeSubmissionResultFromReceipt_(completedReceipt);
 }
@@ -15126,9 +15203,10 @@ function readBelongingsRiskFlagsFromRow_(sheet, row) {
 }
 
 
-function upsertBelongingsRecord_(sheet, data) {
+function upsertBelongingsRecord_(sheet, data, writeProof) {
   var stayKey = String(data.stayKey || "").trim();
   var provenCareIdentity = resolveCareRecordIdentityForWrite_(sheet, data);
+  if (writeProof) writeProof.identity = provenCareIdentity.identity;
   var row = findBelongingsRow_(sheet, stayKey);
   var existingItems =
     normalizeBelongingsItems_(

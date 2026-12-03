@@ -744,7 +744,11 @@
       }
       if (typeof window.v110SaveOperationalStatus !== 'function') throw new Error('Stay operations service is unavailable.');
       const savePayload = status === 'checked_out' && checkoutNote ? { ...payload, note: checkoutNote } : payload;
-      const response = await window.v110SaveOperationalStatus(savePayload, status, card);
+      const response = await window.v110SaveOperationalStatus(savePayload, status, card, () => {
+        if (activeButton?.isConnected) activeButton.textContent = 'Confirming…';
+        const checkoutConfirm = document.querySelector('#v11217GuidedCheckout:not([hidden]) [data-v11217-guided-confirm]');
+        if (status === 'checked_out' && checkoutConfirm) checkoutConfirm.textContent = 'Confirming…';
+      });
       if (response?.queued) throw new Error('Stay operations cannot be queued offline. Nothing was saved.');
       if (!payload.stayId && savePayload.stayId) payload.stayId = savePayload.stayId;
       if (!identityMatchesCard(card, payload, originalStayId)) return status === 'checked_out'
