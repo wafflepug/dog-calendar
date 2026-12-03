@@ -816,8 +816,10 @@
     modal.innerHTML = `<section class="v11217-modal-card">
       <header class="v11217-modal-head"><div><small>DEPARTURE</small><h3 id="v11217GuidedCheckoutTitle" tabindex="-1">Check-out</h3><p id="v11217GuidedCheckoutDescription">Review this stay before confirming departure.</p></div><button type="button" class="v11217-modal-close" data-v11217-guided-close aria-label="Close check-out">×</button></header>
       <div class="v11217-modal-body"><div class="v11217-modal-dog"><strong data-v11217-guided-dog></strong><span data-v11217-guided-dogid></span><div class="v11217-guided-dates"><span><small>Booked stay</small><span data-v11217-guided-dates></span></span><span><small data-v11217-guided-checkout-caption>Check-out today</small><span data-v11217-guided-checkout-today></span></span></div></div>
+      <section class="palz-departure-summary" aria-label="Departure summary"><div class="palz-departure-pickup"><strong>Pick-up time</strong><span data-palz-departure-pickup role="status"></span></div>
       <div class="v11217-guided-owner" data-v11217-guided-owner hidden><span data-v11217-guided-owner-name></span><a data-v11217-guided-owner-call hidden>Call owner</a></div><details class="v11217-guided-handover" data-v11217-guided-handover hidden><summary>Saved handover note<span data-v11217-guided-handover-preview hidden></span></summary><div data-v11217-guided-handover-note></div></details>
-      <div class="v11217-guided-checklist"><section class="v11217-guided-evidence" data-v11217-guided-belongings-section><strong>Belongings</strong><details data-v11217-guided-belongings-details><summary data-v11217-guided-belongings-summary></summary><div data-v11217-guided-belongings></div></details><div class="v11217-guided-unknown" data-v11217-guided-belongings-unknown hidden>Not available in this summary</div></section><section class="v11217-guided-evidence" data-v11217-guided-medication-section><strong>Medication</strong><div data-v11217-guided-medication></div><div class="v11217-guided-unknown" data-v11217-guided-medication-unknown hidden>Not available in this summary</div></section></div>
+      <div class="v11217-guided-checklist"><section class="v11217-guided-evidence" data-v11217-guided-belongings-section><strong>Belongings</strong><p data-palz-belongings-preview hidden></p><details data-v11217-guided-belongings-details><summary data-v11217-guided-belongings-summary></summary><div data-v11217-guided-belongings></div></details><div class="v11217-guided-unknown" data-v11217-guided-belongings-unknown hidden>Not available in this summary</div></section><section class="v11217-guided-evidence" data-v11217-guided-medication-section><strong>Medication</strong><div data-v11217-guided-medication></div><div class="v11217-guided-unknown" data-v11217-guided-medication-unknown hidden>Not available in this summary</div></section></div>
+      </section>
       <div class="v11217-guided-missing" data-v11217-guided-missing hidden><span data-v11217-guided-missing-message>Review saved care before handover.</span><button type="button" data-v11217-guided-review-care>Review missing details</button></div>
       <div class="v11217-field"><label for="v11217GuidedCheckoutNote">Departure note (optional)</label><textarea id="v11217GuidedCheckoutNote" data-v11217-guided-note rows="2" maxlength="1000" placeholder="Optional handover details…"></textarea></div>
       <div class="v11217-action-feedback" data-v11217-guided-feedback role="alert" aria-live="assertive" hidden></div></div>
@@ -883,6 +885,26 @@
     return digits.length >= 7 && digits.length <= 15 && /^\+?\d+$/.test(normalized) ? normalized : '';
   }
   let guidedTrigger = null;
+  async function showDeparturePickup(modal, payload, attempt) {
+    const pickup = modal.querySelector('[data-palz-departure-pickup]');
+    const read = window.PALZ_SITTER_PLANNING?.pickupTimeForStay;
+    pickup.textContent = 'Time unavailable';
+    if (!read || !payload.dogId || !payload.stayId || !payload.stayKey) return;
+    pickup.textContent = 'Checking saved time…';
+    const isCurrent = () => !modal.hidden && guidedCheckoutAttempt === attempt && sameGuidedStay(payload, guidedCheckoutPayload);
+    try {
+      const time = await read({stayId:payload.stayId, dogId:payload.dogId, stayKey:payload.stayKey});
+      if (!isCurrent()) return;
+      const result = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
+      pickup.textContent = time ? 'Time unavailable' : 'Time not set';
+      if (!result) return;
+      const hour = Number(result[1]);
+      pickup.textContent = `${hour % 12 || 12}:${result[2]} ${hour >= 12 ? 'pm' : 'am'}`;
+      if (payload.endDate !== todayKey()) pickup.textContent += ' · ' + formatDate(payload.endDate);
+    } catch (_) {
+      if (isCurrent()) pickup.textContent = 'Time unavailable';
+    }
+  }
   function openGuidedCheckout(card, trigger, attempt, payload) {
     if (guidedCheckoutBusy) return;
     const modal = ensureGuidedCheckout();
@@ -967,6 +989,7 @@
     modal.querySelector('[data-v11217-guided-confirm]').textContent = 'Confirm check-out';
     modal.querySelectorAll('[data-v11217-guided-close]').forEach(button => { button.disabled = false; });
     modal.hidden = false;
+    void showDeparturePickup(modal, payload, attempt);
     sizeGuidedNote(modal);
     title.focus();
   }
@@ -981,6 +1004,11 @@
       details.open = direct;
       summary.hidden = direct && evidence.listItems.length > 0;
       details.hidden = !evidence;
+      const preview = modal.querySelector('[data-palz-belongings-preview]');
+      const items = evidence?.listItems || [];
+      const shortList = items.length > 1 && items.length <= 3 ? items.join(' · ') : '';
+      preview.hidden = !shortList || shortList.length > 120 || remainUnknown;
+      preview.textContent = preview.hidden ? '' : shortList;
       if (evidence) summary.textContent = evidence.listItems.length
         ? `${evidence.listItems.length} ${evidence.listItems.length === 1 ? 'item' : 'items'} listed · review`
         : kind === 'belongings' && /no belongings recorded/i.test(evidence.value)

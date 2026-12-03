@@ -61,15 +61,16 @@ test('returning booking keeps owner, source and optional care choice in the exis
   await setup(page);
   await page.evaluate(id => window.WAFFLE_PHASE4_BOOKING.openReturningBooking({ dogId: id, dogName: 'Luna', breed: 'Pug', ownerName: 'Alex', phone: '0400000000', requestSource: 'Pawshake' }), dogA);
   const context = page.locator('#p4BookingContext [data-p4-context-review]');
-  await expect(context).toContainText('Owner: Alex · Source: Pawshake · no saved care selected');
+  await expect(context).toContainText('Owner: Alex · Source: Pawshake');
   await page.locator('[data-p4-load-saved-care]').click();
-  await expect(context).toContainText('saved care available; not copied');
+  const careDecision = page.locator('[data-p4-care-decision]');
+  await expect(careDecision).toHaveText('Saved care not selected for copying.');
   await page.locator('#p4CareConfirm').check();
-  await expect(context).toContainText('reviewed care approved');
+  await expect(careDecision).toHaveText('Reviewed care selected for copying.');
   await page.locator('#p4GuestDetails').evaluate(details => { details.open = true; });
   await expect(page.locator('#p4Source')).toBeVisible();
   await page.locator('#p4Source').selectOption('MadPaws');
-  await expect(context).toContainText('Source: MadPaws · reviewed care approved');
+  await expect(context).toContainText('Source: MadPaws');
   await page.locator('#p4Owner').fill('');
   await expect(context).toContainText('Owner: not confirmed · Source: MadPaws');
   expect(await page.evaluate(() => window.fixtureWrites)).toHaveLength(0);
@@ -277,7 +278,7 @@ test('Book Again carries only a recognized saved request source and an unknown s
       expect(geometry.right).toBeLessThanOrEqual(width);
       expect(geometry.width).toBeGreaterThan(0);
       expect(geometry.height).toBeGreaterThanOrEqual(24);
-      expect(geometry.label).toContain('REQUEST CAME FROM');
+      expect(geometry.label).toContain('BOOKING SOURCE');
     }
   }
   await page.locator('#p4Source').selectOption('Facebook');
@@ -316,6 +317,46 @@ test('Book Again passes the selected source through the actual legacy write wrap
   expect(await page.evaluate(() => window.lastToast)).not.toMatch(/Choose where the Boarding request came from/);
 });
 
+
+test('Book Again reviews the exact saved care and only copies it after approval', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    window.WAFFLE_PHASE4_CORE.addDays = () => '2026-10-25';
+    window.WAFFLE_PHASE4_CORE.close = () => window.dispatchEvent(new Event('waffle:phase4-close'));
+    const historyHandler = window.historyHandler;
+    window.historyHandler = async payload => {
+      const result = await historyHandler(payload);
+      result.history.dogId = payload.dogId;
+      result.history.latestCompletedProfile.updatedAt = '2026-10-05T02:00:00Z';
+      result.history.latestCompletedProfile.riskFlags = {escapeRisk:true};
+      return result;
+    };
+  });
+  const bookAgain = async () => page.evaluate(dogId => {
+    window.WAFFLE_PHASE4_BOOKING.fillOwner({dogId, dogName:'Luna', breed:'Pug', ownerName:'Alex', phone:'0400000000'});
+    document.getElementById('p4BookAgain').click();
+  }, dogA);
+  await bookAgain();
+  await expect(page.locator('#p4BookingContext')).toContainText('Alex · 0400000000');
+  await expect(page.locator('.palz-returning-care-summary')).toContainText('Last saved 5 Oct 2026');
+  await expect(page.locator('.palz-returning-care-summary')).toContainText('Luna meals');
+  await expect(page.locator('.palz-returning-care-summary')).toContainText('Escape Risk');
+  await expect(page.locator('.p4-care-disclosure')).toHaveJSProperty('open', false);
+  await page.locator('#p4Start').fill('2026-11-12');
+  await page.locator('#p4End').fill('2026-11-13');
+  await page.locator('#p4SaveConfirmed').click();
+  await expect.poll(() => page.evaluate(() => window.fixtureWrites.length)).toBe(1);
+  expect(await page.evaluate(() => window.fixtureWrites[0])).not.toHaveProperty('inheritCareReview');
+  await bookAgain();
+  await page.locator('.p4-care-disclosure > summary').click();
+  await page.locator('#p4CareConfirm').check();
+  await page.locator('#p4Start').fill('2026-11-15');
+  await page.locator('#p4End').fill('2026-11-16');
+  await page.locator('#p4SaveConfirmed').click();
+  await expect.poll(() => page.evaluate(() => window.fixtureWrites[1]?.inheritCareReview)).toMatchObject({
+    sourceDogId:dogA, confirmed:true, profile:{ feedingTimes:'Luna meals' }, riskFlags:{ escapeRisk:true }
+  });
+});
 
 test('returning booking keeps enquiry tools and screenshot attached while generic context restores its open layout', async ({ page }) => {
   await setup(page);

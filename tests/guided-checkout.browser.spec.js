@@ -13,12 +13,22 @@ async function openCheckout(card) {
 
 test('same-day checkout reviews selected identity, opens without writes, and confirms once before moving the selected card', async ({ page }) => {
   await setup(page);
+  await page.evaluate(() => {
+    window.pickupReads = [];
+    window.PALZ_SITTER_PLANNING = {pickupTimeForStay: async identity => {
+      window.pickupReads.push(identity);
+      return '17:30';
+    }};
+  });
   const card = page.getByTestId('selected-card');
   await openCheckout(card);
   const dialog = page.getByRole('dialog', { name: 'Check-out for Twin' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAccessibleDescription(/Dog ID #00017 · booked 18 Oct 2026 to 18 Oct 2026/);
   await expect(dialog).toContainText('Dog ID: #00017');
+  await expect(dialog.getByRole('region', {name:'Departure summary'})).toContainText('5:30 pm');
+  expect(await page.evaluate(() => window.pickupReads)).toEqual([{stayId:'stay-a', dogId:'dog-a', stayKey:'twin|2026-10-18|2026-10-18|a'}]);
+  await expect(dialog.locator('[data-palz-belongings-preview]')).toHaveText('Blue lead · Food tub');
   await expect(dialog.locator('[data-v11217-guided-belongings-summary]')).toHaveText('2 items listed · review');
   await expect(dialog.locator('[data-v11217-guided-belongings-details]')).toHaveJSProperty('open', false);
   await expect(dialog.locator('[data-v11217-guided-medication]')).toHaveText('Return blue inhaler');

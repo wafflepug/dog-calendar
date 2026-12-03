@@ -610,5 +610,15 @@
   });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){mountToday();openHandoverSections.forEach(section => void handoverSections.get(section).load());}});
   let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;scan();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-directory-stay-id','data-directory-dog-id','data-directory-stay-key']});scan();
-  window.PALZ_SITTER_PLANNING=Object.freeze({openSettings});
+  async function pickupTimeForStay(identity) {
+    if (!identity?.stayId || !identity.dogId || !identity.stayKey) throw Error('Stay details unavailable');
+    const cacheKey = key(identity);
+    if (pickupTimes.has(cacheKey)) return pickupTimes.get(cacheKey);
+    const { record } = await read({action:'get_sitter_handover', ...identity});
+    if (record?.stayId !== identity.stayId || record.dogId !== identity.dogId || !record.times) {
+      throw Error('Pick-up time could not be verified');
+    }
+    return pickupTimes.get(cacheKey) ?? record.times.pickupTime ?? '';
+  }
+  window.PALZ_SITTER_PLANNING=Object.freeze({openSettings,pickupTimeForStay});
 })();

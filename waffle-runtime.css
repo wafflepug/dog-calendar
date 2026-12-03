@@ -3834,11 +3834,11 @@ body:has(#v10QuickAddSheet:not([hidden])) :is(#v10QuickAddButton, #aw37launch, #
   background: var(--wh75-accent, #7c3aed);
 }
 
-/* Book Again uses the saved guest details and shows only the new dates. */
+/* Book Again keeps the new dates and saved details together. */
 #p4Modal[data-p4-dates-only] :is(.p4-tabs, .p4-head p, #p4SavePotential,
   #p4EnquiryTools, #p4PanelBooking .p4-section:has(> #p4EnquiryTools),
-  #p4PanelBooking .p4-grid > :not(label:has(#p4Start, #p4End)),
-  #p4ReturningMini, #p4PlanDisclosure) {
+  #p4PanelBooking .p4-grid > :not(label:has(#p4Start, #p4End), #p4BookingContext, .p4-care-body label),
+  #p4PlanDisclosure) {
   display: none !important;
 }
 
@@ -4222,3 +4222,34 @@ html body :is(#v108BoardingModal [data-v108-close]:not(.v108-modal-head button),
 @media (max-width: 410px) {
   html body #customBookingModal .meet-greet-schedule { grid-template-columns: minmax(0, 1fr); }
 }
+
+#p4Modal[data-p4-dates-only] #p4BookingContext { grid-column: 1 / -1; }
+#p4Modal[data-p4-dates-only] #p4BookingContext > span { overflow-wrap: anywhere; }
+#p4Modal[data-p4-dates-only] .palz-returning-care-summary { padding-block: 8px; }
+#p4Modal[data-p4-dates-only] .palz-returning-care-summary dl {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 7px 0 0;
+}
+#p4Modal[data-p4-dates-only] .palz-returning-care-summary dt {
+  color: var(--wh75-muted, #526174); font-size: .8125rem; font-weight: 700;
+}
+#p4Modal[data-p4-dates-only] .palz-returning-care-summary dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+#v11217GuidedCheckout .palz-departure-summary {
+  margin-block: 8px; padding: 8px 10px;
+  border: 1px solid var(--wh75-line, #d5dee9); border-radius: 10px;
+  background: var(--wh75-shell-2, #f8fafc);
+}
+#v11217GuidedCheckout .palz-departure-pickup {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+  padding-block: 3px; font-size: 13px;
+}
+#v11217GuidedCheckout .palz-departure-summary .v11217-guided-checklist { margin: 6px 0 0; }
+#v11217GuidedCheckout .palz-departure-summary .v11217-guided-checklist > section {
+  border: 0; border-top: 1px solid var(--wh75-line, #d5dee9); border-radius: 0; padding: 6px 0 0;
+}
+@media (max-width: 400px) {
+  #p4Modal[data-p4-dates-only] .palz-returning-care-summary dl { grid-template-columns: minmax(0, 1fr); }
+}
+
+#v11217GuidedCheckout [data-palz-belongings-preview] { margin: 0 0 4px; font-size: 13px; overflow-wrap: anywhere; }
+#v11217GuidedCheckout .v11217-guided-evidence:has(details[open]) [data-palz-belongings-preview] { display: none; }
