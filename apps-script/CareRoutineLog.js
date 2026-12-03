@@ -78,15 +78,18 @@ function careRoutineLogRecordFromRow_(row) {
 
 function readStayReviewChanges_(identity) {
   var sheet = getTargetSheet_().getParent().getSheetByName("Audit_Log");
-  if (!sheet) return [];
+  if (!sheet || sheet.getLastRow() < 2) return [];
   var reference = identity.stayId + "|" + identity.dogId;
-  return readAuditLogRecords_(500).filter(function(row) {
-    return row.category === "Stay changes" && row.reference === reference;
-  }).slice(0, 30).map(function(row) {
+  var matching = sheet.getRange(2, 7, sheet.getLastRow() - 1, 1).createTextFinder(reference)
+    .matchEntireCell(true).findAll().map(function(cell) { return cell.getRow(); });
+  return matching.sort(function(a,b) { return b - a; }).slice(0, 30).map(function(rowNumber) {
+    var row = sheet.getRange(rowNumber, 1, 1, AUDIT_LOG_HEADERS_.length).getValues()[0];
+    if (row[2] !== "Stay changes" || row[6] !== reference) return null;
     var payload;
-    try { payload = JSON.parse(row.afterJson || "{}"); } catch (_) { payload = {}; }
-    return { timestamp:row.timestamp, actor:row.actor, source:row.source, action:row.action, changes:payload.changes || [] };
-  });
+    try { payload = JSON.parse(row[10] || "{}"); } catch (_) { return null; }
+    return {timestamp:row[0] instanceof Date ? row[0].toISOString() : String(row[0] || ""),
+      actor:String(row[12] || ""), source:String(row[11] || ""), action:String(row[3] || ""), changes:payload.changes || []};
+  }).filter(Boolean);
 }
 
 function getCareRoutineLog_(data) {

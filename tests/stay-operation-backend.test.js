@@ -69,6 +69,7 @@ function harness(bookings, operations) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'SitterPlanning.js'), 'utf8'), sandbox);
   vm.runInContext(stayIdentity, sandbox);
   vm.runInContext(code.slice(coreStart, coreEnd), sandbox);
+  vm.runInContext(code.slice(code.indexOf('function recordStayReviewChange_'), code.indexOf('function logAuditEvent_')), sandbox);
   vm.runInContext(code.slice(dateStart, dateEnd), sandbox);
   vm.runInContext(code.slice(guestFieldsStart, guestFieldsEnd), sandbox);
   vm.runInContext(deleteSource, sandbox);
