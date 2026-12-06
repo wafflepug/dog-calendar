@@ -81,3 +81,4 @@ html[data-theme="dark"] .palz-sales-page { --wh75-shell:#172033; --wh75-shell-2:
 .palz-owner-page [data-owner-update] { white-space:pre-wrap; overflow-wrap:anywhere; }
 .palz-owner-page [data-owner-photo] { display:block; max-width:100%; max-height:55vh; border-radius:12px; object-fit:contain; }
 .palz-owner-page [data-owner-photo][hidden] { display:none; }
+.palz-sales-due { display: block; margin-block-start: 3px; white-space: nowrap; }

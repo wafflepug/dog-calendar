@@ -62,7 +62,11 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
       if (resolved.action === 'get_stay_operations') response.records.push({dogName, dogId, stayId, stayKey:'biscoff|2026-10-16|2026-10-16', status:'checked_in'});
       if (resolved.action === 'get_sitter_day_handovers') {
         response.date = '2026-10-16';
-        response.entries = [{dogId, stayId, type:'Pickup', time:'17:30'}];
+        response.entries = [{dogId, stayId, type:'Pickup', time:'17:30'},
+          {dogId:rows[0][5],stayId:rows[0][6],type:'Drop-off',time:'09:15'},
+          {dogId:rows[1][5],stayId:rows[1][6],type:'Pickup',time:''}];
+        const query = JSON.parse(new URL(url).searchParams.get('payload') || '{}');
+        if (query.stayIds) response.statuses = [{stayId:arrival.stayId,dogId:arrival.dogId,stayKey:arrival.stayKey,dropoff:false,pickup:true}];
       }
       if (resolved.action === 'get_prearrival_checks') {
         arrivalReads++;
@@ -124,6 +128,8 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
     await expect(alert.locator('svg')).toBeVisible();
     await expect(alert).toHaveText('');
     await expect(queue.getByRole('link', {name:/Open Biscoff care profile, Same Day Care · Checked in · Check-out 05:30pm/})).toBeVisible();
+    await expect(queue.locator('.v10-agenda-item strong')).toHaveText(['Milo','Scout','Biscoff','Coco']);
+    await expect(queue.getByRole('heading',{name:'Time to confirm'})).toBeVisible();
     await expect(queue).toBeVisible();
     await expect(queue.getByRole('button', {name:'Check-in Milo'})).toBeVisible();
     const arrivalPhoto = queue.getByRole('link', {name:/Open Milo care profile/}).locator('.wh-home-portrait img');
@@ -188,6 +194,12 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
     await info.attach(`today-${width}`, {body:await page.screenshot({path:info.outputPath(`today-${width}.png`)}),contentType:'image/png'});
     if (width === 1440) {
+      await page.locator('#wh65Calendar [data-calendar-day-summary="2026-10-16"]').click();
+      const day = page.locator('#palzCalendarDay');
+      await expect(day).toBeVisible();
+      await expect(day).toContainText('09:15');
+      await expect(day.getByRole('button',{name:'Add booking'})).toBeEnabled();
+      await day.getByRole('button',{name:'Close'}).click();
       await page.locator('#wh65Calendar').getByRole('button', {name:/Meet & Greet · .*Scout/}).click();
     } else {
       await queue.getByRole('button', {name:/^Open Scout Meet & Greet/}).click();
@@ -208,7 +220,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   await page.locator('#closeModalBtn').click();
   const done = page.getByRole('button', { name: 'Mark Scout Meet & Greet done' });
   await expect(done).toBeVisible();
-  await info.attach('meet-greet-done', { body: await done.locator('..').screenshot(), contentType: 'image/png' });
+  await info.attach('meet-greet-done', { body: await page.screenshot(), contentType: 'image/png' });
   await done.click();
   await expect(page.locator('#v10TodayActionFeedback')).toHaveText('Meet & Greet marked done.');
   await expect(page.locator('[data-today-open-meet]')).toHaveCount(0);
@@ -225,6 +237,15 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   await expect(profile).toHaveAttribute('data-directory-stay-id',arrival.stayId);
   await expect(profile.locator('[data-care-profile-segment-button="records"]')).toHaveAttribute('aria-pressed','true');
   await expect(profile.locator('.directory-care-records-disclosure [data-create-intake-link]')).toBeInViewport();
+  const recordUrl = new URL(reviewLinks[0]);
+  recordUrl.searchParams.delete('prearrival');
+  recordUrl.searchParams.set('section','records');
+  await page.goto(recordUrl.href);
+  await expect(profile.locator('[data-care-profile-segment-button="records"]')).toHaveAttribute('aria-pressed','true');
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.getByRole('button',{name:/Nigel.*Back to profile header/})).toBeVisible();
+  await page.getByRole('button',{name:/Nigel.*Back to profile header/}).click();
+  await expect(page.getByRole('button',{name:/Nigel.*Back to profile header/})).toBeHidden();
   await page.goto(reviewLinks[1]);
   const handover = profile.locator('[data-sitter-handover]');
   await expect(handover).toBeInViewport();
@@ -233,6 +254,14 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   await page.goto(reviewLinks[2]);
   await expect(profile.locator('[data-profile-subtab="healthHome"]')).toHaveAttribute('aria-expanded','true');
   await expect(profile.locator('[data-intake-read-attribute="vaccinationDetails"]')).toBeInViewport();
+  await page.locator('#directoryBackToGuestsBtn').click();
+  await page.getByRole('tab',{name:/Arriving/}).click();
+  await page.getByRole('combobox',{name:'Filter guests',exact:true}).selectOption('handover');
+  await expect(page.locator('[data-palz-filter-feedback]')).toHaveText('1 matching guest');
+  await page.getByRole('button',{name:'Clear filter', exact:true}).click();
+  await expect(page.getByRole('combobox',{name:'Filter guests',exact:true})).toHaveValue('');
+  await page.goto(baseURL + '/index.html?meetDate=2026-10-16&meetPet=Scout&meetTime=10%3A30#calendar');
+  await expect(page.locator('#customBookingModal [data-meet-detail="dog"]')).toHaveText('Scout');
   expect(writes).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -71,6 +71,11 @@
           <button type="button" data-v11113-stay-dates-close aria-label="Close">×</button>
         </div>
         <div class="care-stay-dialog-body">
+          <div class="palz-booking-original" data-original-booking>
+            <strong>Original booking</strong>
+            <span data-original-booking-details></span>
+            <span data-booking-date-changes role="status"></span>
+          </div>
           <div class="v11113-stay-dates-fields">
             <label><span>Check-in date</span><input type="date" data-v11113-start-date></label>
             <label><span>Check-out date</span><input type="date" data-v11113-end-date></label>
@@ -112,6 +117,9 @@
     });
     modal.querySelector('[data-v11113-stay-dates-save]')?.addEventListener('click', saveStayDates);
     modal.querySelector('[data-v11113-extra-days]').addEventListener('input', () => updateExtensionPreview(modal));
+    modal.addEventListener('input', event => {
+      if (event.target.matches('[data-v11113-start-date], [data-v11113-end-date], [data-v11113-extra-days]')) updateOriginalBookingChanges(modal);
+    });
     const price = modal.querySelector('[data-v11113-extension-price]');
     price.querySelector('[data-extension-sales-load]').onclick = () => {
       const key = price.querySelector('[data-extension-sales-key]');
@@ -235,13 +243,33 @@
     }
   }
 
+  function shortBookingDate(date) {
+    return new Intl.DateTimeFormat('en-AU', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'})
+      .format(new Date(date + 'T00:00:00Z'));
+  }
+
+  function updateOriginalBookingChanges(modal) {
+    const original = modal.querySelector('[data-original-booking]');
+    const changes = [];
+    for (const [field, label, value] of [
+      ['start', 'Check-in', original.dataset.start],
+      ['end', 'Check-out', original.dataset.end]
+    ]) {
+      const input = modal.querySelector('[data-v11113-' + field + '-date]');
+      const changed = Boolean(input.value && input.value !== value);
+      input.classList.toggle('palz-booking-date-changed', changed);
+      if (changed) changes.push(label + ': ' + shortBookingDate(value) + ' → ' + shortBookingDate(input.value));
+    }
+    modal.querySelector('[data-booking-date-changes]').textContent = changes.join(' · ');
+  }
+
   function openStayDatesModal(card, trigger) {
     const fromRoster = Boolean(trigger?.matches('[data-v11113-roster-extend]'));
     if (!card || card.dataset.v1082PastStay === 'true' || trigger?.disabled) return;
     if (fromRoster ? window.v110OperationDisplayState?.(card)?.code !== 'checked_in' : !card.classList.contains('is-profile-active')) return;
     const startDate = String(card.dataset.directoryStartDate || card.dataset.startDate || '').trim();
     const endDate = String(card.dataset.directoryEndDate || card.dataset.endDate || startDate).trim();
-    if (!startDate || !endDate) return;
+    if (!Number.isFinite(Date.parse(startDate + 'T00:00:00Z')) || !Number.isFinite(Date.parse(endDate + 'T00:00:00Z'))) return;
     pendingStayDateCard = card;
     pendingExtension = trigger?.matches('[data-v11113-extend-stay]')
       ? { startDate, endDate, dogName: card.dataset.directoryDogName || card.dataset.dogName || '', trigger, fromRoster, stayId: card.dataset.directoryStayId, dogId: card.dataset.directoryDogId, stayKey: card.dataset.directoryStayKey }
@@ -262,6 +290,11 @@
       : `Update ${dogName}'s boarding dates. Linked Care and intake records will follow the new stay dates.`;
     modal.querySelector('[data-v11113-start-date]').value = startDate;
     modal.querySelector('[data-v11113-end-date]').value = endDate;
+    const original = modal.querySelector('[data-original-booking]');
+    original.dataset.start = startDate;
+    original.dataset.end = endDate;
+    original.querySelector('[data-original-booking-details]').textContent =
+      [dogName, card.dataset.v1088OwnerName, shortBookingDate(startDate) + ' – ' + shortBookingDate(endDate)].filter(Boolean).join(' · ');
     modal.querySelector('[data-v11113-stay-dates-status]').textContent = '';
     modal.querySelector('[data-booking-overlap]').hidden = true;
     modal.querySelector('.v11113-stay-dates-actions [data-v11113-stay-dates-close]').textContent = 'Cancel';
@@ -269,6 +302,7 @@
       modal.querySelector('[data-v11113-extra-days]').value = '1';
       updateExtensionPreview(modal);
     }
+    updateOriginalBookingChanges(modal);
     const saveButton = modal.querySelector('[data-v11113-stay-dates-save]');
     saveButton.disabled = false;
     saveButton.textContent = pendingExtension ? 'Extend stay' : 'Save Dates';

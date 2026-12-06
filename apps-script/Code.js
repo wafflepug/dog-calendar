@@ -3622,7 +3622,7 @@ function processReadOnlySheetAction_(data) {
   if (action === "get_dog_host_again") return dogHostAgain_(data, false);
   if (action === "get_business_name") return Object.assign({result:"success"},readPalzBusinessBrand_());
   if (action === "get_sitter_planning") return {result:"success",rules:sitterPlanningRules_()};
-  if (action === "get_sitter_day_handovers") return getSitterDayHandovers_();
+  if (action === "get_sitter_day_handovers") return getSitterDayHandovers_(data);
   if (action === "get_sitter_roster_pickups") return getSitterRosterPickups_();
   if (action === "get_sitter_handover") return getSitterHandover_(data);
 
@@ -17099,6 +17099,20 @@ function notificationCentreLink_(
       record.category || ""
     )
       .toLowerCase();
+  var after = parseJsonObjectV11_(record.afterJson, {});
+  var booking = after.booking || after;
+  var action = String(record.action || "").toLowerCase();
+  if (booking && (action === "intake submitted" || action === "booking dates moved") &&
+      validStayIdV11225_(booking.stayId) && validStayIdV11225_(booking.dogId) &&
+      booking.dogName && booking.startDate && booking.endDate) {
+    var key = makeGuestStayKey_(booking.dogName, booking.startDate, booking.endDate);
+    return "directory.html?stayKey=" + encodeURIComponent(key) + "&stayId=" + encodeURIComponent(booking.stayId) +
+      "&dogId=" + encodeURIComponent(booking.dogId) + "&section=" + (action === "intake submitted" ? "records" : "overview");
+  }
+  if (booking.startDate && category === "meet & greet" && /created|updated|moved/.test(action)) {
+    var scheduledTime = String(booking.notes || "").match(/\d{1,2}:\d{2}/);
+    return notificationMeetGreetLink_(booking.startDate, booking.dogName, scheduledTime && scheduledTime[0]);
+  }
 
   if (
     category.indexOf(
@@ -17126,6 +17140,12 @@ function notificationCentreLink_(
   }
 
   return "index.html";
+}
+
+function notificationMeetGreetLink_(date, name, time) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || !name) return "index.html#calendar";
+  return "index.html?meetDate=" + encodeURIComponent(date) + "&meetPet=" + encodeURIComponent(name) +
+    "&meetTime=" + encodeURIComponent(time || "") + "#calendar";
 }
 
 
@@ -17320,7 +17340,7 @@ function buildNotificationCentrePayload_() {
           timestamp:
             now.toISOString(),
           link:
-            "index.html",
+            notificationMeetGreetLink_(today, item.dogName, item.time),
           dogName:
             String(
               item.dogName || ""

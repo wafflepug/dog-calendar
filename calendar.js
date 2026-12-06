@@ -444,7 +444,8 @@
     const datesHtml = week.map(date => {
       const dateIso = isoDate(date);
       const other = viewMode === 'month' && date.getMonth() !== anchorMonth;
-      return `<div class="wh65-date${other ? ' is-other' : ''}${dateIso === todayIso ? ' is-today' : ''}" data-date="${dateIso}"><span class="wh65-date-number">${date.getDate()}</span></div>`;
+      const label = date.toLocaleDateString('en-AU', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+      return `<div class="wh65-date${other ? ' is-other' : ''}${dateIso === todayIso ? ' is-today' : ''}" data-date="${dateIso}"><button type="button" class="wh65-date-number" data-calendar-day-summary="${dateIso}" aria-label="Day summary for ${escapeHtml(label)}">${date.getDate()}</button></div>`;
     }).join('');
 
     const timelineItems = spans.map(item => {
@@ -555,6 +556,8 @@
       if (event.target.closest('[data-wh69-sync]')) return invokeSync();
       const viewButton = event.target.closest('[data-wh69-view]');
       if (viewButton) return switchView(String(viewButton.dataset.wh69View || 'month'));
+      const day = event.target.closest('[data-calendar-day-summary]');
+      if (day) return window.openPalzCalendarDay?.(day.dataset.calendarDaySummary, day);
       const eventButton = event.target.closest('[data-wh65-event]');
       if (eventButton) invokeEvent(eventButton.dataset.wh65Event, eventButton, event);
     });

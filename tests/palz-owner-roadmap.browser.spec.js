@@ -38,6 +38,8 @@ test('desktop and phone see the same shared balance and skip duplicate browser e
       await device.getByLabel('Owner access key').fill(key);
       await device.getByRole('button',{name:'Unlock'}).click();
       await expect(device.getByRole('row',{name:/Maple/})).toContainText('$125.00');
+      await device.getByLabel('Payment view').selectOption('outstanding');
+      await expect(device.getByRole('row',{name:/Maple/})).toContainText('Due 26 Nov');
     }
     await page.getByRole('button',{name:'Review browser entries'}).click();
     await expect(page.locator('[data-sales-share-status]')).toContainText('1 already in Shared Sales');
@@ -190,6 +192,8 @@ test('extension compares the balances before saving and retries Sales without ex
   await page.addScriptTag({path:'waffle-v11.1.13.js'});
   await page.getByRole('button',{name:'Extend stay'}).click();
   const modal = page.getByRole('dialog',{name:'Extend stay'});
+  await expect(modal.locator('[data-original-booking-details]')).toContainText('Maple · 24 Nov 2026 – 26 Nov 2026');
+  await expect(modal.locator('[data-booking-date-changes]')).toContainText('26 Nov 2026 → 27 Nov 2026');
   await expect(modal.locator('[data-extension-balance]')).toContainText('$125.00 → $125.00 total');
   await expect(modal.getByRole('button',{name:'Extend stay',exact:true})).toBeDisabled();
   await modal.getByLabel('Fixed price').selectOption('change');

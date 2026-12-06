@@ -14,8 +14,8 @@
     <title>Palz Stay — Guest Directory & Care</title>
 <link rel="stylesheet" href="palz-loading.css?rev=2026.11.18.05">
 <script src="palz-loading.js?rev=2026.11.18.04"></script>
-<link rel="stylesheet" href="waffle-runtime.css?v=2026.08.28.01&amp;rev=2026.12.03.03">
-<link rel="stylesheet" href="care-mobile-clarity.css?rev=2026.12.03.03">
+<link rel="stylesheet" href="waffle-runtime.css?v=2026.08.28.01&amp;rev=2026.12.07.01">
+<link rel="stylesheet" href="care-mobile-clarity.css?rev=2026.12.07.01">
     </head>
 <body data-waffle-page="directory">
 <div id="palzLoadingScreen" role="status" aria-live="polite" aria-label="Loading Palz Stay">
@@ -237,6 +237,19 @@
                     <strong id="v1082PastStayCount">…</strong>
                 </button>
             </nav>
+
+            <div class="palz-guest-filters" data-palz-guest-filters>
+                <label>Filter guests
+                    <select aria-label="Filter guests" data-palz-guest-filter>
+                        <option value="">All guests</option>
+                        <option value="intake">Needs intake</option>
+                        <option value="handover">Needs handover time</option>
+                        <option value="host-again">Would host again</option>
+                    </select>
+                </label>
+                <button class="secondary" type="button" data-palz-clear-guest-filter hidden>Clear filter</button>
+                <span role="status" data-palz-filter-feedback></span>
+            </div>
 
             <div id="directory-empty-state" class="directory-empty-state" role="status" aria-live="polite" hidden>
                 <strong data-directory-empty-title></strong>
@@ -506,6 +519,7 @@
 <div id="potentialStayModal" class="v108-modal" role="dialog" aria-modal="true" aria-labelledby="potentialModalTitle" hidden>
     <div class="v108-modal-card modal-content-panel" style="max-width: 650px;">
         <div class="v108-modal-head"><div><small class="v1088-modal-kicker">POTENTIAL STAY</small><h3 id="potentialModalTitle"><span data-v108-boarding-icon aria-hidden="true"></span> Potential stay request</h3><p>Record the requested dates and owner details.</p></div><button type="button" data-potential-close-x aria-label="Close potential stay">×</button></div>
+        <div class="palz-booking-original" data-potential-original hidden><strong>Original enquiry</strong><span data-original-booking-details></span><span data-booking-date-changes role="status"></span></div>
         <div class="v108-form-grid" data-potential-form-grid>
           <label>Pet name *<input type="text" id="potDogName" autocomplete="off" placeholder="e.g. Rocky" required></label>
           <label>Species<select id="potSpecies" data-v108-board="species"><option value="dog">Dog</option><option value="cat">Cat</option></select></label>
@@ -564,6 +578,6 @@
     body.dark-theme .modal-content-panel input { background: #334155; border-color: #475569; color: white; }
 </style>
 
-<script src="waffle-bootstrap.js?v=2026.08.28.01&amp;rev=2026.12.03.03"></script>
+<script src="waffle-bootstrap.js?v=2026.08.28.01&amp;rev=2026.12.07.01"></script>
     </html>
 

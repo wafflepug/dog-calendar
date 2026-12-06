@@ -56,6 +56,7 @@
 
   function renderHostAgainIndicators() {
     const missing = new Set();
+    let badgesChanged = false;
     document.querySelectorAll('.directory-card[data-directory-dog-id]').forEach(card => {
       const id = dogIdFor(card);
       const heart = card.querySelector('[data-care-host-again]');
@@ -69,7 +70,7 @@
       const badge = tile.querySelector('[data-roster-host-again]');
       if (!hostAgainByDog.has(id) && !hostAgainPending.has(id)) missing.add(id);
       if (!hostAgainByDog.get(id)) {
-        badge?.remove();
+        if (badge) { badge.remove(); badgesChanged = true; }
         return;
       }
       if (badge) return;
@@ -78,7 +79,9 @@
       indicator.title = 'Would host again';
       indicator.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 21 3 12a5.5 5.5 0 0 1 9-7 5.5 5.5 0 0 1 9 7z"/></svg><span class="care-host-again-status">Would host again</span>';
       name.after(indicator);
+      badgesChanged = true;
     });
+    if (badgesChanged) window.dispatchEvent(new Event('waffle:host-again-updated'));
     if (typeof window.queryAppsScript !== 'function') return;
     const ids = [...missing];
     for (let offset = 0; offset < ids.length; offset += 40) {
