@@ -108,10 +108,23 @@ function saveIntakeHandoverTimes_(identity, answers) {
   }
 }
 
-function getSitterDayHandovers_() {
-  var today=Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyy-MM-dd'), index=stayOperationBookingIndexV11226_(), sheet=sitterHandoverSheet_(false), times={};
+function getSitterDayHandovers_(data) {
+  data = data || {};
+  var today = data.date ? sitterDate_(data.date) : Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  var index=stayOperationBookingIndexV11226_(), sheet=sitterHandoverSheet_(false), times={};
   if(sheet && sheet.getLastRow()>1) sheet.getRange(2,1,sheet.getLastRow()-1,4).getValues().forEach(function(r){var id=String(r[0]);if(times[id])times[id]={conflict:true};else times[id]={dogId:String(r[1]),times:JSON.parse(String(r[2]))};});
   var entries=[];
+  if (Array.isArray(data.stayIds)) {
+    var asked = data.stayIds.slice(0, 150).map(function(id) { return String(id).toLowerCase(); });
+    var statuses = Array.from(new Set(asked)).map(function(id) {
+      var booking = index.byId[id], saved = times[id];
+      if (!booking || index.idCounts[id] !== 1 || !booking.dogId ||
+          saved && (saved.conflict || saved.dogId !== booking.dogId)) return null;
+      return {stayId: booking.stayId, dogId: booking.dogId, stayKey: booking.stayKey,
+        dropoff: Boolean(saved && saved.times.dropoffTime), pickup: Boolean(saved && saved.times.pickupTime)};
+    }).filter(Boolean);
+    return {result:'success', statuses: statuses};
+  }
   Object.keys(index.byKey).forEach(function(k){var list=index.byKey[k];if(list.length!==1)return;var b=list[0], t=times[b.stayId], valid=index.idCounts[b.stayId]===1 && (!t || !t.conflict && t.dogId===b.dogId);if(!valid)return;
     if(b.startDate===today)entries.push({stayId:b.stayId,dogId:b.dogId,dogName:b.dogName,type:'Drop-off',time:t ? t.times.dropoffTime : ''});
     if(b.endDate===today)entries.push({stayId:b.stayId,dogId:b.dogId,dogName:b.dogName,type:'Pickup',time:t ? t.times.pickupTime : ''});

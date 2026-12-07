@@ -1377,6 +1377,32 @@ function todayQueueIdentity(event) {
     return JSON.stringify([event?.id || '', stayKey, props.dogId || '', props.dogName || event?.title || '', dates.start || '', dates.end || '', props.ownerName || props.owner || '', props.phone || '']);
 }
 
+function orderTodayHandovers(agenda) {
+    const rows = Array.from(agenda.querySelectorAll(':scope > .v10-agenda-row'));
+    if (!rows.length) return;
+    const group = row => row.dataset.handoverTime ? 0 : row.dataset.handoverKnown === 'true' ? 2 : 1;
+    const ordered = rows.slice().sort((a, b) => group(a) - group(b) ||
+        (a.dataset.handoverTime || '').localeCompare(b.dataset.handoverTime || ''));
+    let heading = agenda.querySelector('[data-today-unconfirmed-heading]');
+    if (!heading) {
+        heading = document.createElement('h3');
+        heading.dataset.todayUnconfirmedHeading = '';
+        heading.textContent = 'Time to confirm';
+        agenda.insertBefore(heading, agenda.querySelector('#v10TodayActionFeedback'));
+    }
+    const firstMissing = ordered.find(row => group(row) === 2);
+    heading.hidden = !firstMissing;
+    if (firstMissing) ordered.splice(ordered.indexOf(firstMissing), 0, heading);
+    else ordered.push(heading);
+    const focused = agenda.contains(document.activeElement) && document.activeElement;
+    let next = agenda.querySelector('#v10TodayActionFeedback');
+    for (const node of ordered.reverse()) {
+        if (node.nextElementSibling !== next) agenda.insertBefore(node, next);
+        next = node;
+    }
+    if (focused?.isConnected && document.activeElement !== focused) focused.focus({preventScroll: true});
+}
+
 function todayQueueItem(event, type, title, meta, sort) {
     const props = event?.extendedProps || {};
     const stayKey = typeof v110StayKeyForEvent === 'function' ? v110StayKeyForEvent(event) : String(props.stayKey || '');
@@ -1414,7 +1440,8 @@ function todayQueueItem(event, type, title, meta, sort) {
     const lockKey = stayId.toLowerCase();
     const activeActions = typeof v110ActiveOperationalActions !== 'undefined' ? v110ActiveOperationalActions : window.todayQueueActionLocks;
     const actionPending = !!action && !!activeActions?.has(lockKey);
-    return { identity, href, action, actionLabel, actionPending, stayId, dogId, stayKey, type: actionType, title, meta, sort, species: props.species, isMeet: type === 'meet', sameDayCare };
+    return { identity, href, action, actionLabel, actionPending, stayId, dogId, stayKey, type: actionType, title, meta, sort, species: props.species, isMeet: type === 'meet', sameDayCare,
+        meetTime: !props.timeUnconfirmed && /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(props.time || '') ? props.time.padStart(5, '0') : '' };
 }
 
 const todayBelongingsUploads = new Map();
@@ -1754,10 +1781,9 @@ async function runTodayQueueStayAction(button) {
 
 function hydrateTodayGuestPhotos(host) {
     const portraits = [...host.querySelectorAll('[data-today-photo-stay-key] .wh-home-portrait')];
-    if (!portraits.length || typeof queryAppsScriptSWR !== 'function') return;
+    if (typeof queryAppsScriptSWR !== 'function') return;
     const stayKeyFor = portrait => portrait.closest('[data-today-photo-stay-key]').dataset.todayPhotoStayKey;
     const stayKeys = [...new Set(portraits.map(stayKeyFor).filter(Boolean))].sort();
-    if (!stayKeys.length) return;
     const photoUrl = photo => v10HomeThumbnailUrl(photo?.previewUrl || photo?.url || photo?.driveUrl || '');
     const applyPhoto = (portrait, url) => {
         if (!portrait.isConnected) return;
@@ -1772,6 +1798,25 @@ function hydrateTodayGuestPhotos(host) {
         image.src = url;
         portrait.append(image);
     };
+    const applyMasterPortrait = (portrait, dogId) => {
+        if (!dogId || !v110ValidStayId(dogId)) return;
+        const apply = response => {
+            const record = response?.record;
+            if (record?.dogId?.toLowerCase() !== dogId.toLowerCase()) return;
+            const url = photoUrl(record.primaryPhoto || record.photoGallery?.at(-1));
+            if (!url) return;
+            portrait.classList.add('wh-home-portrait');
+            applyPhoto(portrait, url);
+        };
+        void queryAppsScriptSWR({action:'get_dog_master_profile', dogId}, {
+            cacheKey:'today:dog-photo:' + dogId.toLowerCase(), maxAttempts:1, timeoutMs:12000, onCached:apply
+        }).then(({data}) => apply(data)).catch(() => {});
+    };
+    host.querySelectorAll('[data-today-meet-dog-id]').forEach(row => {
+        const portrait = row.querySelector('.v10-agenda-icon');
+        if (portrait) applyMasterPortrait(portrait, row.dataset.todayMeetDogId);
+    });
+    if (!stayKeys.length) return;
     const applyPhotos = data => {
         if (!Array.isArray(data?.records)) return;
         const records = new Map(data.records.map(record => [record.stayKey, record]));
@@ -1793,18 +1838,8 @@ function hydrateTodayGuestPhotos(host) {
             if (!portrait.isConnected || portrait.querySelector('img')) continue;
             const arrival = portrait.closest('.type-arrival');
             const dogId = arrival?.dataset.todayDogId;
-            if (!dogId || !v110ValidStayId(dogId)) continue;
-            const applyMasterPhoto = response => {
-                const record = response?.record;
-                if (record?.dogId?.toLowerCase() === dogId.toLowerCase()) {
-                    applyPhoto(portrait, photoUrl(record.primaryPhoto || record.photoGallery?.at(-1)));
-                }
-            };
             // Returning guests may have a profile photo at dog level only.
-            void queryAppsScriptSWR({ action: 'get_dog_master_profile', dogId }, {
-                cacheKey: 'today:dog-photo:' + dogId.toLowerCase(),
-                maxAttempts: 1, timeoutMs: 12000, onCached: applyMasterPhoto
-            }).then(({data}) => applyMasterPhoto(data)).catch(() => {});
+            applyMasterPortrait(portrait, dogId);
         }
     });
 }
@@ -1912,7 +1947,7 @@ function renderV10OperationsHome(events) {
             if (dates.start === today) {
                 meets++;
 
-                if (!todayCompletedMeetGreets().includes(todayQueueIdentity(event))) agenda.push(todayQueueItem(event, 'meet', dogName, String(props.time || '') || 'Meet & Greet', 300 + meetGreetTimeToMinutes(props.time || '')));
+                if (!todayCompletedMeetGreets().includes(todayQueueIdentity(event))) agenda.push(todayQueueItem(event, 'meet', dogName, ['Meet & Greet', !props.timeUnconfirmed && props.time].filter(Boolean).join(' · '), 300 + meetGreetTimeToMinutes(props.time || '')));
             }
 
             if (
@@ -2028,6 +2063,14 @@ function renderV10OperationsHome(events) {
         actionFeedback.setAttribute('role', 'status');
         actionFeedback.setAttribute('aria-live', 'polite');
         agendaHost.appendChild(actionFeedback);
+        agendaHost.querySelectorAll(':scope > .v10-agenda-row').forEach((row, index) => {
+            const item = queue[index];
+            if (!item?.isMeet) return;
+            row.dataset.handoverTime = item.meetTime;
+            row.dataset.handoverKnown = 'true';
+            if (item.dogId && v110ValidStayId(item.dogId)) row.dataset.todayMeetDogId = item.dogId;
+        });
+        orderTodayHandovers(agendaHost);
         hydrateTodayGuestPhotos(agendaHost);
     }
 
@@ -2314,6 +2357,106 @@ function openV10MeetGreetView(event) {
     document.getElementById('deleteModalBtn').style.display = 'inline-block';
     modal.style.display = 'flex';
     modal.querySelector('[data-meet-view-close]')?.focus();
+}
+
+let palzCalendarSummaryRequest = 0;
+let palzCalendarMeetTarget = null;
+
+function openPalzCalendarDay(date, trigger) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    let dialog = document.getElementById('palzCalendarDay');
+    if (!dialog) {
+        dialog = document.createElement('dialog');
+        dialog.id = 'palzCalendarDay';
+        dialog.className = 'palz-calendar-day';
+        dialog.setAttribute('aria-labelledby', 'palzCalendarDayTitle');
+        dialog.innerHTML = '<header><h2 id="palzCalendarDayTitle"></h2><form method="dialog"><button type="submit" class="secondary">Close</button></form></header><div data-calendar-day-list></div><p data-day-time-status role="status"></p><footer><button type="button" class="primary" data-day-booking>Add booking</button><button type="button" class="secondary" data-day-meet>Add Meet &amp; Greet</button></footer>';
+        document.body.append(dialog);
+    }
+    const request = ++palzCalendarSummaryRequest;
+    const current = () => dialog.open && request === palzCalendarSummaryRequest;
+    const title = dialog.querySelector('h2');
+    title.textContent = v10FormatDateLabel(date);
+    const host = dialog.querySelector('[data-calendar-day-list]');
+    const status = dialog.querySelector('[data-day-time-status]');
+    host.replaceChildren();
+    status.textContent = '';
+    const events = new Map();
+    (globalCalendar?.getEvents?.() || []).forEach(event => {
+        const props = event.extendedProps || {};
+        if (props.isPotential) return;
+        const dates = v10EventRawDates(event);
+        const effectiveEnd = props.effectiveCheckoutDate || dates.end;
+        if (dates.start <= date && effectiveEnd >= date) events.set(todayQueueIdentity(event), {event, dates, effectiveEnd});
+    });
+    const groups = new Map([['Check-ins', []], ['Pick-ups', []], ['Staying', []], ['Meet & Greet', []]]);
+    const times = [];
+    for (const {event, dates, effectiveEnd} of events.values()) {
+        const props = event.extendedProps || {};
+        const groupsForEvent = props.isMeetGreet ? ['Meet & Greet'] :
+            [dates.start === date && 'Check-ins', effectiveEnd === date && 'Pick-ups'].filter(Boolean);
+        if (!groupsForEvent.length) groupsForEvent.push('Staying');
+        groupsForEvent.forEach(group => groups.get(group).push({event, props, earlyCheckout: effectiveEnd < dates.end}));
+    }
+    for (const [heading, items] of groups) {
+        if (!items.length) continue;
+        const label = document.createElement('h3');
+        label.textContent = heading;
+        const list = document.createElement('ul');
+        items.sort((a,b) => (a.props.dogName || '').localeCompare(b.props.dogName || ''));
+        for (const {event, props, earlyCheckout} of items) {
+            const row = document.createElement('li');
+            const action = document.createElement(props.isMeetGreet ? 'button' : 'a');
+            const name = props.dogName || event.title || 'Guest';
+            action.textContent = name;
+            if (props.isMeetGreet) {
+                action.type = 'button';
+                action.onclick = () => { dialog.close(); openV10MeetGreetView(event); };
+            } else {
+                action.href = todayQueueItem(event, 'summary', name, '', 0).href;
+            }
+            row.append(action);
+            if (heading !== 'Staying') {
+                const type = props.isMeetGreet ? '' : heading === 'Check-ins' ? 'Drop-off' : 'Pickup';
+                const time = document.createElement('span');
+                if (props.isMeetGreet) time.textContent = (!props.timeUnconfirmed && props.time) || 'Time to confirm';
+                else if (heading === 'Pick-ups' && earlyCheckout) time.textContent = 'Checked out early';
+                else times.push({ time, type, stayId: props.stayId, dogId: props.dogId });
+                row.append(time);
+            }
+            list.append(row);
+        }
+        host.append(label, list);
+    }
+    if (!host.childElementCount) host.textContent = 'No confirmed stays or Meet & Greets for this date.';
+    const booking = dialog.querySelector('[data-day-booking]');
+    booking.onclick = () => { dialog.close(); window.WAFFLE_PHASE4_BOOKING?.openCalendarBooking(date, trigger); };
+    dialog.querySelector('[data-day-meet]').onclick = () => { dialog.close(); openV10MeetGreetModal(date); };
+    if (!dialog.open) dialog.showModal();
+    if (!times.length) return;
+    status.textContent = 'Loading handover times…';
+    void queryAppsScript({action:'get_sitter_day_handovers', date}, {maxAttempts:1}).then(data => {
+        if (!current()) return;
+        if (data?.date !== date || !Array.isArray(data.entries)) throw new Error('Handover times unavailable');
+        for (const row of times) {
+            const matches = data.entries.filter(item => item.stayId === row.stayId && item.dogId === row.dogId && item.type === row.type);
+            row.time.textContent = matches.length === 1 ? matches[0].time || 'Time to confirm' : 'Time unavailable';
+        }
+        status.textContent = '';
+    }).catch(() => { if (current()) status.textContent = 'Handover times unavailable.'; });
+}
+
+function openPalzCalendarNotificationTarget(events) {
+    const target = palzCalendarMeetTarget;
+    if (!target) return;
+    const matches = events.filter(event => event.extendedProps?.isMeetGreet &&
+        v10EventRawDates(event).start === target.date &&
+        String(event.extendedProps.dogName || '').toLowerCase() === target.name.toLowerCase() &&
+        (!target.time || (!event.extendedProps.timeUnconfirmed &&
+            String(event.extendedProps.time || '').replace(/^0/, '') === target.time.replace(/^0/, ''))));
+    if (matches.length !== 1) return;
+    palzCalendarMeetTarget = null;
+    openV10MeetGreetView(matches[0]);
 }
 
 function openV10MeetGreetModal(dateString = '') {
@@ -5573,7 +5716,7 @@ registerWaffleServiceWorker();
             },
             
             dateClick: function(info) {
-                openV10MeetGreetModal(info.dateStr);
+                openPalzCalendarDay(info.dateStr, info.dayEl.querySelector('.fc-daygrid-day-number'));
             },
 
             eventClick: function(info) {
@@ -5619,10 +5762,22 @@ registerWaffleServiceWorker();
                 updateUpcomingSevenDaysPanel(allCalendarEvents);
                 renderV10OperationsHome(allCalendarEvents);
                 successCallback(allCalendarEvents);
+                if (palzCalendarMeetTarget) queueMicrotask(() => openPalzCalendarNotificationTarget(allCalendarEvents));
             },
 
             dayCellDidMount: function(info) {
-                const dateStr = info.date.toISOString().split('T')[0];
+                const dateStr = info.el.dataset.date || info.date.toISOString().split('T')[0];
+                const day = info.el.querySelector('.fc-daygrid-day-number');
+                if (day) {
+                    day.tabIndex = 0;
+                    day.setAttribute('role', 'button');
+                    day.setAttribute('aria-label', 'Day summary for ' + v10FormatDateLabel(dateStr));
+                    day.addEventListener('keydown', event => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        event.preventDefault();
+                        openPalzCalendarDay(dateStr, day);
+                    });
+                }
                 const count = dailyCapacityCounts[dateStr] || 0;
                 
                 const oldIndicator = info.el.querySelector('.capacity-indicator');
@@ -5642,6 +5797,14 @@ registerWaffleServiceWorker();
         });
 
         globalCalendar.render();
+        const notification = new URLSearchParams(window.location.search);
+        const date = notification.get('meetDate');
+        const name = notification.get('meetPet');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date || '') && name) {
+            palzCalendarMeetTarget = {date, name, time:notification.get('meetTime')};
+            globalCalendar.gotoDate(date);
+            openPalzCalendarNotificationTarget(globalCalendar.getEvents());
+        }
         }
 
 
@@ -7206,6 +7369,8 @@ registerWaffleServiceWorker();
         });
 
         if (WAFFLE_PAGE === 'directory') {
+            window.addEventListener('scroll', scheduleDirectoryProfileIdentity, {passive:true, capture:true});
+            window.addEventListener('resize', scheduleDirectoryProfileIdentity);
             loadGuestDirectoryConsolidated()
                 .catch(error =>
                     console.error(error)
@@ -7234,8 +7399,30 @@ registerWaffleServiceWorker();
             document.getElementById('potStartDate').value, document.getElementById('potEndDate').value,
             document.getElementById('potDogName').value, modal.querySelector('[data-potential-overlap]'));
     }
+    const potentialOriginalFields = {potDogName:'Pet name', potStartDate:'Check-in', potEndDate:'Check-out',
+        potOwnerName:'Owner', potPhone:'Contact number', potBreedChoice:'Breed', potBreed:'Breed', potNotes:'Notes'};
+    let potentialOriginalValues = null;
+    function updatePotentialOriginal() {
+        const summary = document.querySelector('[data-potential-original]');
+        if (!summary) return;
+        summary.hidden = !potentialOriginalValues;
+        const changes = new Set();
+        for (const [key, label] of Object.entries(potentialOriginalFields)) {
+            const input = document.getElementById(key);
+            const changed = Boolean(potentialOriginalValues && input.value !== potentialOriginalValues[key]);
+            input.classList.toggle('palz-booking-date-changed', changed);
+            if (changed) changes.add(label);
+        }
+        const status = summary.querySelector('[data-booking-date-changes]');
+        const text = changes.size ? 'Changed: ' + [...changes].join(', ') : '';
+        if (status.textContent !== text) status.textContent = text;
+    }
     document.addEventListener('input', event => {
         if (event.target.matches('#potStartDate,#potEndDate,#potDogName')) refreshPotentialOverlap();
+        if (Object.hasOwn(potentialOriginalFields, event.target.id)) updatePotentialOriginal();
+    });
+    document.addEventListener('change', event => {
+        if (Object.hasOwn(potentialOriginalFields, event.target.id)) updatePotentialOriginal();
     });
     function openNewPotentialModal() {
         document.getElementById('potentialStayModal')?.resetValidation?.();
@@ -12865,6 +13052,7 @@ registerWaffleServiceWorker();
         if (!isCurrentProfile()) return;
 
         if (preserved?.editor) restoreDirectoryGuestDetailDraft(preserved, card);
+        if (typeof scheduleDirectoryProfileIdentity === 'function') scheduleDirectoryProfileIdentity();
         // Several startup loaders can open a future stay. Resolve the review in
         // the shared profile entry point after the latest exact read settles.
         if (options.instant && initialIdentity.valid && initialIdentity.stayId && initialIdentity.dogId &&
@@ -12879,6 +13067,12 @@ registerWaffleServiceWorker();
                 query.get('stayId')?.toLowerCase() === current.stayId.toLowerCase() &&
                 query.get('dogId')?.toLowerCase() === current.dogId.toLowerCase()) {
                 openCareReadinessTarget(card, 'arrival-' + action);
+            } else if (['records', 'overview'].includes(query.get('section')) &&
+                current.valid && current.cacheKey === initialIdentity.cacheKey &&
+                query.get('stayId')?.toLowerCase() === current.stayId.toLowerCase() &&
+                query.get('dogId')?.toLowerCase() === current.dogId.toLowerCase() &&
+                query.get('stayKey') === current.stayKey) {
+                card.querySelector('[data-care-profile-segment-button="' + query.get('section') + '"]')?.click();
             }
         }
     }
@@ -12927,6 +13121,8 @@ registerWaffleServiceWorker();
         if (backBar) {
             backBar.hidden = true;
         }
+        const identityButton = document.querySelector('[data-palz-profile-identity]');
+        if (identityButton) identityButton.hidden = true;
 
         if (typeof v1082FlushPastRoster === 'function') v1082FlushPastRoster();
         filterGuestDirectoryCards();
@@ -13172,6 +13368,10 @@ registerWaffleServiceWorker();
         const workflowState = workflowFilter?.getState?.() || { mode: 'all' };
         const hasWorkflowFilter = activeView === 'current' && workflowState.mode && workflowState.mode !== 'all';
         const hasSearch = Boolean(search);
+        if (document.querySelector('[data-palz-guest-filter]')?.value) {
+            setVisible(false);
+            return;
+        }
         if (!title || !copy || !action || profileMode || cards.length || !['success', 'cached-failure', 'cached-offline'].includes(viewState)) {
             setVisible(false);
             return;
@@ -13245,6 +13445,81 @@ registerWaffleServiceWorker();
         setVisible(true);
     }
 
+    const directoryFilterHandovers = new Map();
+    let directoryFilterLoad = 0;
+    let directoryFilterFeedback = '';
+    let directoryFilterReadKey = '';
+
+    function matchesPalzGuestFilter(card, condition) {
+        if (condition === 'intake') return card.dataset.v1082PastStay !== 'true' &&
+            ['not_prepared','awaiting','link_ready'].includes(window.WAFFLE_INTAKE_STATUS?.getState?.(card)?.code);
+        if (condition === 'host-again') return Boolean(card.querySelector('[data-roster-host-again], [data-care-host-again][aria-pressed="true"]'));
+        if (condition !== 'handover') return true;
+        if (card.dataset.v1082PastStay === 'true') return false;
+        const state = directoryFilterHandovers.get(String(card.dataset.directoryStayId || '').toLowerCase());
+        if (!state || state.dogId !== card.dataset.directoryDogId || state.stayKey !== card.dataset.directoryStayKey) return false;
+        const operation = window.v110OperationDisplayState?.(card)?.code;
+        return operation !== 'checked_out' && (!state.pickup || (!state.dropoff && operation !== 'checked_in'));
+    }
+
+    async function readPalzGuestFilter(condition, cards) {
+        cards = cards.filter(card => card.dataset.v1082PastStay !== 'true');
+        const ids = [...new Set(cards.map(card => card.dataset.directoryStayId).filter(Boolean))].sort();
+        if (condition !== 'intake' && condition !== 'handover') return;
+        const keys = condition === 'intake' ? [...new Set(cards.map(card => card.dataset.directoryStayKey).filter(Boolean))].sort() : ids;
+        const key = condition + JSON.stringify(keys);
+        if (!keys.length || key === directoryFilterReadKey) return;
+        directoryFilterReadKey = key;
+        const request = ++directoryFilterLoad;
+        directoryFilterFeedback = condition === 'handover' ? 'Checking handover times…' : 'Checking intake status…';
+        try {
+            if (condition === 'intake') {
+                await hydrateDirectoryIntakeStatuses({stayKeys: keys});
+            } else {
+                const batches = [];
+                for (let i = 0; i < ids.length; i += 40) batches.push(ids.slice(i, i + 40));
+                const replies = await Promise.all(batches.map(stayIds =>
+                    queryAppsScript({action:'get_sitter_day_handovers',stayIds},{maxAttempts:1})));
+                if (request !== directoryFilterLoad) return;
+                if (replies.some(response => !Array.isArray(response?.statuses))) throw new Error('Handover times unavailable');
+                directoryFilterHandovers.clear();
+                replies.flatMap(response => response.statuses).forEach(row => directoryFilterHandovers.set(row.stayId.toLowerCase(), row));
+            }
+            if (request === directoryFilterLoad) directoryFilterFeedback = '';
+        } catch (_) {
+            if (request === directoryFilterLoad) directoryFilterFeedback = 'Status unavailable. Clear and select the filter to try again.';
+        } finally {
+            if (request === directoryFilterLoad) filterGuestDirectoryCards();
+        }
+    }
+
+    function resetPalzGuestFilterRead() {
+        directoryFilterLoad++;
+        directoryFilterReadKey = '';
+        directoryFilterFeedback = '';
+    }
+    document.addEventListener('change', event => {
+        if (!event.target.matches('[data-palz-guest-filter]')) return;
+        resetPalzGuestFilterRead();
+        filterGuestDirectoryCards();
+    });
+    document.addEventListener('click', event => {
+        if (!event.target.closest('[data-palz-clear-guest-filter]')) return;
+        const select = document.querySelector('[data-palz-guest-filter]');
+        select.value = '';
+        resetPalzGuestFilterRead();
+        filterGuestDirectoryCards();
+        select.focus();
+    });
+    ['waffle:intake-status-updated','waffle:host-again-updated'].forEach(name => window.addEventListener(name, () => {
+        if (document.querySelector('[data-palz-guest-filter]')?.value) filterGuestDirectoryCards();
+    }));
+    window.addEventListener('waffle:handover-saved', () => {
+        if (document.querySelector('[data-palz-guest-filter]')?.value !== 'handover') return;
+        resetPalzGuestFilterRead();
+        filterGuestDirectoryCards();
+    });
+
     function filterGuestDirectoryCards() {
         const input = document.getElementById('guestDirectorySearch');
         const search = String(input && !input.disabled ? input.value : '').toLowerCase().trim();
@@ -13268,6 +13543,9 @@ registerWaffleServiceWorker();
         );
         const workflowFilter = window.WAFFLE_CARE_ROSTER_FOCUS;
         workflowFilter?.beginFilterPass?.();
+        const quickFilter = document.querySelector('[data-palz-guest-filter]');
+        const condition = quickFilter?.value || '';
+        const filterCards = [];
 
         let visibleMatches = 0;
         document
@@ -13305,12 +13583,26 @@ registerWaffleServiceWorker();
                     .join(' ').toLowerCase();
                 const matchesSearch = !search || identity.includes(search);
                 const matchesWorkflow = activeView !== 'current' || !workflowFilter || typeof workflowFilter.matches !== 'function' || workflowFilter.matches(card);
-                const matchesAll = matchesView && matchesSearch && matchesWorkflow;
+                if (matchesView) filterCards.push(card);
+                const matchesAll = matchesView && matchesSearch && matchesWorkflow && matchesPalzGuestFilter(card, condition);
                 if (matchesAll) visibleMatches += 1;
 
                 const nextDisplay = matchesAll ? 'block' : 'none';
                 if (card.style.display !== nextDisplay) card.style.display = nextDisplay;
             });
+        if (quickFilter) {
+            const controls = quickFilter.closest('[data-palz-guest-filters]');
+            controls.hidden = profileMode;
+            controls.querySelector('[data-palz-clear-guest-filter]').hidden = !condition;
+            if (!profileMode && condition) {
+                void readPalzGuestFilter(condition, filterCards);
+            }
+            const feedback = controls.querySelector('[data-palz-filter-feedback]');
+            const message = condition && !profileMode
+                ? directoryFilterFeedback || (visibleMatches ? visibleMatches + ' matching ' + (visibleMatches === 1 ? 'guest' : 'guests') : 'No loaded guests match this filter.')
+                : '';
+            if (feedback.textContent !== message) feedback.textContent = message;
+        }
 
         updateDirectoryRosterSummary();
         const status = ensureDirectorySearchStatus();
@@ -17750,6 +18042,16 @@ registerWaffleServiceWorker();
     }
 
     function showPotentialStayModal() {
+        const original = document.querySelector('[data-potential-original]');
+        if (original) {
+            potentialOriginalValues = activeEditingPotential
+                ? Object.fromEntries(Object.keys(potentialOriginalFields).map(key => [key, document.getElementById(key).value]))
+                : null;
+            const {dogName, ownerName, rawStartDate, rawEndDate} = activeEditingPotential || {};
+            original.querySelector('[data-original-booking-details]').textContent = [dogName, ownerName,
+                [rawStartDate, rawEndDate].filter(Boolean).map(formatStayDateShort).join(' – ')].filter(Boolean).join(' · ');
+            updatePotentialOriginal();
+        }
         queueMicrotask(refreshPotentialOverlap);
         const modal = document.getElementById('potentialStayModal');
         modal.querySelector('[data-potential-intake-result]')?.remove();
@@ -18365,8 +18667,61 @@ registerWaffleServiceWorker();
         }
     }
 
+    function updateDirectoryProfileIdentity() {
+        const card = document.querySelector('.directory-card.is-profile-active');
+        const header = card?.querySelector('.directory-profile-name-line');
+        let button = document.querySelector('[data-palz-profile-identity]');
+        if (!header?.getClientRects().length) {
+            if (button) button.hidden = true;
+            return;
+        }
+        if (!button) {
+            button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'palz-profile-identity';
+            button.dataset.palzProfileIdentity = '';
+            button.innerHTML = '<span class="wh-home-portrait" aria-hidden="true"><img alt="" hidden></span><span><strong data-palz-identity-name></strong><small data-palz-identity-dates></small></span><span aria-hidden="true">↑</span>';
+            document.body.append(button);
+            button.onclick = () => {
+                document.getElementById('directoryProfileBackBar')?.scrollIntoView({block:'center'});
+                document.getElementById('directoryBackToGuestsBtn')?.focus({preventScroll:true});
+            };
+        }
+        const topbar = document.querySelector('#wh75MobileTopbar, #wh75MobileTopBar, .wh75-mobile-topbar');
+        const top = Math.max(0, topbar?.getBoundingClientRect().bottom || 0) + 6;
+        button.style.setProperty('--palz-profile-identity-top', top + 'px');
+        button.hidden = header.getBoundingClientRect().bottom > top;
+        if (button.hidden) return;
+        const name = card.dataset.directoryDogName || 'Guest';
+        const id = card.dataset.directoryDogNumber;
+        const start = card.dataset.directoryStartDate;
+        const end = card.dataset.directoryEndDate;
+        const nameText = id ? name + ' · ' + id : name;
+        const dateText = start && end ? formatStayDateShort(start) + ' – ' + formatStayDateShort(end) : '';
+        const nameNode = button.querySelector('[data-palz-identity-name]');
+        const dateNode = button.querySelector('[data-palz-identity-dates]');
+        if (nameNode.textContent !== nameText) nameNode.textContent = nameText;
+        if (dateNode.textContent !== dateText) dateNode.textContent = dateText;
+        button.setAttribute('aria-label', nameText + ', ' + dateText + '. Back to profile header');
+        const image = button.querySelector('img');
+        const profileImage = card.querySelector('[data-directory-photo] .directory-photo-media img:not([data-directory-photo-failed])');
+        const url = profileImage?.getAttribute('src') || '';
+        image.parentElement.dataset.petSpecies = card.dataset.petSpecies || 'dog';
+        if (url && image.getAttribute('src') !== url) image.src = url;
+        image.hidden = !url;
+    }
+
+    let directoryIdentityFrame = 0;
+    function scheduleDirectoryProfileIdentity() {
+        if (directoryIdentityFrame || !document.querySelector('.directory-dashboard-fused.is-profile-mode')) return;
+        directoryIdentityFrame = requestAnimationFrame(() => {
+            directoryIdentityFrame = 0;
+            updateDirectoryProfileIdentity();
+        });
+    }
     function setDirectoryDogPhoto(stayKey, record, card = getDirectoryProfileCard(stayKey)) {
         if (!card) return;
+        if (card.classList.contains('is-profile-active')) scheduleDirectoryProfileIdentity();
 
         const shell =
             card.querySelector(
@@ -19170,7 +19525,7 @@ registerWaffleServiceWorker();
                             
                             events.push({
                                 title: `⏰ ${parsedTime} - Meet & Greet: ${dogName.trim()}`, start: startParsed, end: startParsed, allDay: true, backgroundColor: '#0f766e', textColor: '#ffffff',
-                                extendedProps: { isMeetGreet: true, breed: breedTxt, time: parsedTime, dogName: dogName.trim(), owner: ownerName.trim(), ownerName: ownerName.trim(), phone: phone.trim(), requestSource: String(columns[requestSourceColumn] || columns[legacySourceColumn] || '').trim(), species, notes: notes.trim(), editLink: "" }
+                                extendedProps: { isMeetGreet: true, dogId, breed: breedTxt, time: parsedTime, timeUnconfirmed: !timeParts, dogName: dogName.trim(), owner: ownerName.trim(), ownerName: ownerName.trim(), phone: phone.trim(), requestSource: String(columns[requestSourceColumn] || columns[legacySourceColumn] || '').trim(), species, notes: notes.trim(), editLink: "" }
                             });
                             continue;
                         }

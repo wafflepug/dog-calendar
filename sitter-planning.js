@@ -227,6 +227,7 @@
           throw Error('Save confirmation did not match this stay. Reload to check.');
         }
         applyRecord(next);
+        window.dispatchEvent(new Event('waffle:handover-saved'));
         needsReload = false;
         status.textContent = 'Times saved.';
       } catch (error) {
@@ -358,6 +359,7 @@
           throw Error('Save confirmation did not match this stay. Reopen to check.');
         }
         pickupTimes.set(key(identity), time);
+        window.dispatchEvent(new Event('waffle:handover-saved'));
         refreshCheckoutButtons();
         editor.close();
       } catch (error) {
@@ -410,16 +412,26 @@
         if (!meta) return;
         const label = meta.dataset.todayBaseLabel || meta.textContent.trim();
         const sameDayCare = meta.hasAttribute('data-today-same-day-care');
-        const type = sameDayCare ? 'Pickup' : label === 'Arriving today' ? 'Drop-off' : label === 'Leaving today' ? 'Pickup' : '';
+        const row = link.closest('.v10-agenda-row');
+        const type = link.matches('.type-arrival') ? 'Drop-off' : link.matches('.type-departure') ? 'Pickup' : '';
         if (!type) return;
         const id = String(link.dataset.todayStayId || '').toLowerCase() + '|' + String(link.dataset.todayDogId || '').toLowerCase();
-        const matches = (groups.get(id) || []).filter(entry => entry.type === type);
+        const items = groups.get(id) || [];
+        const matches = items.filter(entry => entry.type === type);
         const time = matches.length === 1 ? formatTime(matches[0].time) : '';
-        const caption = sameDayCare ? label + (time ? ' · Check-out ' + time : ' · Check-out time not set') : (time ? label + ' @ ' + time : label);
+        row.dataset.handoverTime = time ? matches[0].time : '';
+        row.dataset.handoverKnown = String(matches.length === 1);
+        const pickups = items.filter(entry => entry.type === 'Pickup');
+        const pickup = pickups.length === 1 ? formatTime(pickups[0].time) : '';
+        const caption = sameDayCare
+          ? label + (type === 'Drop-off' && time ? ' · Check-in ' + time : '') +
+            (pickup ? ' · Check-out ' + pickup : pickups.length === 1 ? ' · Check-out time not set' : '')
+          : (time ? label + ' @ ' + time : label);
         if (meta.textContent !== caption) meta.textContent = caption;
         const accessibleLabel = 'Open ' + (link.querySelector('strong')?.textContent || 'Guest') + ' care profile, ' + caption;
         if (link.getAttribute('aria-label') !== accessibleLabel) link.setAttribute('aria-label', accessibleLabel);
       });
+      window.orderTodayHandovers?.(agenda);
     };
     if (todayHandoversDate === today && Array.isArray(todayHandovers)) {
       apply(todayHandovers);
@@ -603,10 +615,16 @@
     });
   });
   window.addEventListener('waffle:handover-approved', ({detail}) => {
+    window.dispatchEvent(new Event('waffle:handover-saved'));
     openHandoverSections.forEach(section => {
       const handover = handoverSections.get(section);
       if (handover.stayKey === detail?.stayKey) void handover.load();
     });
+  });
+  window.addEventListener('waffle:handover-saved', () => {
+    todayHandoversRequestedFor = todayHandoversDate = '';
+    todayHandovers = null;
+    mountToday();
   });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){mountToday();openHandoverSections.forEach(section => void handoverSections.get(section).load());}});
   let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;scan();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-directory-stay-id','data-directory-dog-id','data-directory-stay-key']});scan();

@@ -286,7 +286,7 @@
       '<label class="palz-sales-month">Reporting month <input type="month" aria-label="Reporting month"></label>' +
       '<div data-sales-totals class="palz-sales-totals"></div>' +
       '<div class="palz-sales-list-head"><h2>Stays</h2><button type="button" data-sales-filter>Sales history</button></div>' +
-      '<div data-sales-master-filters class="palz-sales-fields" hidden><label>Find a stay<input type="search" data-sales-master-search placeholder="Pet, owner or Pet ID"></label><label>Stay period<select data-sales-master-period><option value="">All stays</option><option>Past</option><option>Current</option><option>Future</option></select></label></div>' +
+      '<div data-sales-master-filters class="palz-sales-fields" hidden><label>Find a stay<input type="search" data-sales-master-search placeholder="Pet, owner or Pet ID"></label><label>Stay period<select data-sales-master-period><option value="">All stays</option><option>Past</option><option>Current</option><option>Future</option></select></label><label>Payment view<select data-sales-master-payment><option value="">All payments</option><option value="outstanding">Outstanding</option></select></label></div>' +
       '<p data-sales-master-status role="status" hidden></p><div data-sales-list></div><div data-sales-master-totals class="palz-sales-totals" role="group" aria-label="Totals for displayed stays" hidden></div>' +
       '<form data-sales-form><h2>Manage a stay</h2><label>Confirmed stay<select name="stay"></select></label>' +
       '<details data-sales-calendar hidden><summary>Stay calendar</summary><div data-sales-calendar-content></div></details><div data-sales-editor></div><p data-sales-status role="status"></p></form></div>';
@@ -314,6 +314,7 @@
     dialog.querySelector('input[type=month]').addEventListener('change', event => { month = event.target.value || today().slice(0, 7); render(); });
     dialog.querySelector('[data-sales-master-search]').oninput = () => renderMaster(read());
     dialog.querySelector('[data-sales-master-period]').onchange = () => renderMaster(read());
+    dialog.querySelector('[data-sales-master-payment]').onchange = () => renderMaster(read());
     dialog.querySelector('[data-sales-filter]').onclick = () => { showing = showing === 'due' ? 'all' : 'due'; render(); };
     dialog.querySelector('[name=stay]').onchange = event => {
       paymentEdit = null;
@@ -456,12 +457,14 @@
   function renderMaster(records) {
     const query = dialog.querySelector('[data-sales-master-search]').value.trim().toLowerCase();
     const filter = dialog.querySelector('[data-sales-master-period]').value;
+    const outstanding = dialog.querySelector('[data-sales-master-payment]').value === 'outstanding';
     const now = today();
     const rows = confirmedRows().map(stay => {
       const id = String(stay.stayId || '').toLowerCase();
       const period = stay.endDate < now ? 'Past' : stay.startDate > now ? 'Future' : 'Current';
       return {stay, id, period, record: records[id]};
-    }).filter(({stay, period}) => (!filter || period === filter) &&
+    }).filter(({stay, period, record}) => (!filter || period === filter) &&
+      (!outstanding || (record && record.total > paid(record))) &&
       [stay.dogName, stay.ownerName, stay.dogNumber].some(value => String(value || '').toLowerCase().includes(query)));
     const editable = stays();
     const totals = rows.reduce((sum, {id, record}) => {
@@ -477,17 +480,21 @@
     summary.innerHTML = [['Total expenses', totals.expenses], ['Total received', totals.received], ['Total balance', totals.balance]].map(([label, amount]) => '<div><span>'+label+'</span><strong>'+money(amount)+'</strong></div>').join('');
     const output = dialog.querySelector('[data-sales-list]');
     if (!rows.length) {
-      output.innerHTML = '<p class="palz-sales-empty">No matching confirmed stays.</p>';
+      output.innerHTML = '<p class="palz-sales-empty">' + (outstanding ? 'No outstanding balances match these filters.' : 'No matching confirmed stays.') + '</p>';
       return;
     }
-    rows.sort((a, b) => b.stay.startDate.localeCompare(a.stay.startDate));
+    rows.sort((a, b) => (outstanding ? (a.record.dueDate || '9999').localeCompare(b.record.dueDate || '9999') : 0) ||
+      b.stay.startDate.localeCompare(a.stay.startDate));
     output.innerHTML = '<div class="palz-sales-table" role="region" aria-label="Sales Master Table" tabindex="0"><table>' +
       '<thead><tr><th scope="col">Stay</th><th scope="col">Action</th><th scope="col">Period</th><th scope="col">Price</th><th scope="col">Expenses</th><th scope="col">Received</th><th scope="col">Balance</th></tr></thead><tbody>' +
       rows.map(({stay, id, period, record}) => {
         const received = paid(record);
+        const due = outstanding && record.dueDate ? new Date(record.dueDate) : null;
+        const dueText = due && Number.isFinite(due.getTime())
+          ? 'Due <time datetime="'+esc(record.dueDate)+'">'+esc(dates.format(due))+'</time>' : 'Due date not set';
         return '<tr><th scope="row"><div class="palz-sales-pet">'+masterPortrait(stay)+'<div>'+esc(stay.dogName)+'<small>'+esc(stayDates(stay))+(stay.ownerName ? ' · '+esc(stay.ownerName) : '')+'</small></div></div></th>' +
           '<td>'+(editable.has(id) ? '<button type="button" data-sales-select="'+esc(id)+'" data-sales-mode="price" aria-label="Edit '+esc(stay.dogName)+'">Edit</button>' : '<small>Stay ID required</small>')+'</td>' +
-          '<td>'+period+'</td><td>'+(record ? money(record.total) : 'Unpriced')+'</td><td>'+(record ? money(record.expenses || 0) : '—')+'</td><td>'+(record ? money(received) : '—')+'</td><td>'+(record ? money(record.total - received) : '—')+'</td></tr>';
+          '<td>'+period+'</td><td>'+(record ? money(record.total) : 'Unpriced')+'</td><td>'+(record ? money(record.expenses || 0) : '—')+'</td><td>'+(record ? money(received) : '—')+'</td><td>'+(record ? money(record.total - received) : '—')+(outstanding ? '<small class="palz-sales-due">'+dueText+'</small>' : '')+'</td></tr>';
       }).join('')+'</tbody></table></div>';
   }
 

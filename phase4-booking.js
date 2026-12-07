@@ -844,6 +844,19 @@ document.head.appendChild(planCss);$('p4PlanMode').addEventListener('change',()=
 async function openReturningBooking(initial={}){if(editingPlanDogKey){C().open('booking');$('p4PlanDisclosure').open=true;setPlanStage(1);$('p4PlanDogUpdate')?.focus();C().toast('Update or cancel the current dog edit first.','info');return false}if(bookingPlan?.locked||singleSaveInProgress){C().toast('Finish or resume the planned visits before opening another booking.','error');return false}C().open('booking');fill({source:initial.requestSource||initial.source,species:initial.species,dogName:initial.dogName||'',breed:initial.breed||'',ownerName:initial.ownerName||'',phone:initial.phone||'',startDate:initial.startDate||'',endDate:initial.endDate||'',notes:initial.notes||''});bookingExpectedDogId=String(initial.dogId||'');bookingIdentityGate='pending';updateDecision();bookingSourceOwner=String(initial.ownerName||'');bookingSourceDogNumber=String(initial.dogNumber||'');bookingRebookingContext=!initial.startDate&&!initial.endDate;bookingContext({dogName:initial.dogName,ownerName:bookingSourceOwner,dogNumber:bookingSourceDogNumber},initial.startDate||initial.endDate?'booking':'rebooking');updateDecision();setBookingDisclosureContext(!initial.startDate&&!initial.endDate,false);$('p4DogIdentity').innerHTML=identityOptions(true);const generation=bookingActionGeneration,snapshot=captureBookingFields();$('p4DogIdentityStatus').textContent='Checking the exact Dog ID for this guest…';focusDatesAfterIdentity=false;$(bookingExpectedDogId?'p4Start':'p4DogIdentity')?.focus();void resolveBookingIdentity(bookingExpectedDogId,generation,snapshot);return true}
 function start(){wire();[500,1800,4000].forEach(t=>setTimeout(enhanceCards,t))}
 window.WAFFLE_PHASE4_BOOKING=Object.freeze({version:'2026.10.06.06',fill,fillOwner,returning,save,createOwnerCareLink:createLink,runCapacity:runCap,enhanceDirectory:enhanceCards,openReturningBooking,openPlan,
+  openCalendarBooking(date, trigger) {
+    if (editingPlanDogKey || bookingPlan?.locked || singleSaveInProgress ||
+        $('p4Dog')?.value.trim() || $('p4Owner')?.value.trim() || $('p4Notes')?.value.trim()) {
+      C().open('booking', trigger);
+      C().toast('Your existing booking draft is open. Finish or clear it before starting another.');
+      return;
+    }
+    C().open('booking', trigger);
+    $('p4Start').value = date;
+    $('p4End').value = date;
+    $('p4Start').dispatchEvent(new Event('input', {bubbles:true}));
+    $('p4Dog').focus();
+  },
   openProfileOwnerCare(card, trigger) {
     if (card?.isConnected && card.classList.contains('is-profile-active')) runProfileAction(card, 'owner', trigger);
   }});

@@ -11,3 +11,18 @@ test('shared settings validate, persist and reject stale device writes',()=>{con
 test('time-off boundaries, max occupancy, grouped dogs and edited-row exclusion',()=>{const {c}=harness();const r=c.saveSitterPlanningRules_({expectedRevision:'',rules:rules({maxDogs:2,blocked:[{start:'2026-12-24',end:'2026-12-26'}]})});assert.throws(()=>c.sitterPlanningAssert_([[]],'2026-12-26','2026-12-28','Pip',0),/time off/);const rows=[[],booking('A & B','2026-11-01','2026-11-06')];assert.throws(()=>c.sitterPlanningAssert_(rows,'2026-11-06','2026-11-07','Pip',0),/exceeded on 2026-11-06/);c.sitterPlanningAssert_(rows,'2026-11-06','2026-11-07','A & B',2);c.sitterPlanningAssert_(rows,'2026-11-07','2026-11-07','Pip',0);});
 test('handover windows and same-day ordering enforced, missing times allowed',()=>{const {c}=harness();c.saveSitterPlanningRules_({expectedRevision:'',rules:rules({arrivalFrom:'08:00',arrivalTo:'10:00',pickupFrom:'14:00',pickupTo:'18:00'})});c.sitterHandoverValidate_({},'2026-11-06','2026-11-06');assert.throws(()=>c.sitterHandoverValidate_({dropoffTime:'07:00'},'2026-11-06','2026-11-06'),/arrival window/);assert.throws(()=>c.sitterHandoverValidate_({dropoffTime:'25:00'},'2026-11-06','2026-11-06'),/valid handover/);assert.throws(()=>c.sitterHandoverValidate_({dropoffTime:'16:00',pickupTime:'12:00'},'2026-11-06','2026-11-06'),/before drop-off/);});
 test('handover persistence preserves stable identity, retries and concurrency',()=>{const {c,auditEntries}=harness(),id={stayId:'stay-a',dogId:'dog-a',stayKey:'key-a'};assert.equal(c.getSitterHandover_(id).record.revision,'');const saved=c.saveSitterHandover_({...id,dropoffTime:'09:00',pickupTime:'15:00',expectedRevision:''});assert.equal(c.getSitterHandover_(id).record.times.pickupTime,'15:00');assert.equal(c.saveSitterHandover_({...id,dropoffTime:'09:00',pickupTime:'15:00',expectedRevision:''}).record.revision,saved.record.revision);assert.throws(()=>c.saveSitterHandover_({...id,pickupTime:'16:00',expectedRevision:''}),/another device/);assert.throws(()=>c.getSitterHandover_({...id,dogId:'wrong-dog'}),/exact booking/);assert.equal(auditEntries.length,1);assert.equal(auditEntries[0].reference,'stay-a|dog-a');assert.deepEqual(JSON.parse(JSON.stringify(auditEntries[0].after.changes[1])),{label:'Pick-up time',before:'',after:'15:00'});const events=c.getSitterDayHandovers_().entries;assert.equal(events.length,2);assert.equal(events[0].time,'09:00');assert.equal(events[1].time,'15:00');});
+test('requested handover dates and roster status preserve the exact stay', () => {
+  const {c,sheets} = harness();
+  const identity = {stayId:'stay-a',dogId:'dog-a',stayKey:'key-a'};
+  const future = {...identity,dogName:'Pip',startDate:'2026-11-10',endDate:'2026-11-12'};
+  c.stayOperationBookingIndexV11226_ = () => ({
+    byKey: {'key-a':[future]}, byId: {'stay-a':future}, idCounts: {'stay-a':1}
+  });
+  c.saveSitterHandover_({...identity,dropoffTime:'09:00',pickupTime:'',expectedRevision:''});
+  assert.equal(c.getSitterDayHandovers_({date:'2026-11-10'}).entries[0].time,'09:00');
+  assert.equal(c.getSitterDayHandovers_({date:'2026-11-12'}).entries[0].time,'');
+  const result = c.getSitterDayHandovers_({stayIds:['stay-a','unrecognised']});
+  assert.deepEqual(JSON.parse(JSON.stringify(result.statuses)), [{...identity,dropoff:true,pickup:false}]);
+  sheets.get('Stay_Handover_Times').rows[1][1] = 'another-dog';
+  assert.equal(c.getSitterDayHandovers_({stayIds:['stay-a']}).statuses.length,0);
+});
