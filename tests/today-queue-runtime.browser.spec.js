@@ -247,8 +247,11 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   recordUrl.searchParams.set('section','records');
   await page.goto(recordUrl.href);
   await expect(profile.locator('[data-care-profile-segment-button="records"]')).toHaveAttribute('aria-pressed','true');
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await expect(page.getByRole('button',{name:/Nigel.*Back to profile header/})).toBeVisible();
+  const identityBar = page.getByRole('button',{name:/Nigel.*Back to profile header/});
+  await expect.poll(async () => {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    return identityBar.isVisible();
+  }).toBe(true);
   await page.getByRole('button',{name:/Nigel.*Back to profile header/}).click();
   await expect(page.getByRole('button',{name:/Nigel.*Back to profile header/})).toBeHidden();
   await page.goto(reviewLinks[1]);

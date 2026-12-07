@@ -13052,6 +13052,7 @@ registerWaffleServiceWorker();
         if (!isCurrentProfile()) return;
 
         if (preserved?.editor) restoreDirectoryGuestDetailDraft(preserved, card);
+        if (typeof scheduleDirectoryProfileIdentity === 'function') scheduleDirectoryProfileIdentity();
         // Several startup loaders can open a future stay. Resolve the review in
         // the shared profile entry point after the latest exact read settles.
         if (options.instant && initialIdentity.valid && initialIdentity.stayId && initialIdentity.dogId &&
