@@ -4278,6 +4278,7 @@ html body :is(#v108BoardingModal [data-v108-close]:not(.v108-modal-head button),
   font-size: .85rem;
   color: var(--wh-muted, var(--v10-muted, #64748b));
 }
+[data-today-meet-dog-id] .v10-agenda-icon:has(img) :is(svg, [data-palz-icon]) { display: none; }
 .palz-guest-filters {
   display: flex;
   flex-wrap: wrap;

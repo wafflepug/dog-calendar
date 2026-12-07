@@ -1441,7 +1441,7 @@ function todayQueueItem(event, type, title, meta, sort) {
     const activeActions = typeof v110ActiveOperationalActions !== 'undefined' ? v110ActiveOperationalActions : window.todayQueueActionLocks;
     const actionPending = !!action && !!activeActions?.has(lockKey);
     return { identity, href, action, actionLabel, actionPending, stayId, dogId, stayKey, type: actionType, title, meta, sort, species: props.species, isMeet: type === 'meet', sameDayCare,
-        meetTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(props.time || '') ? props.time : '' };
+        meetTime: !props.timeUnconfirmed && /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(props.time || '') ? props.time.padStart(5, '0') : '' };
 }
 
 const todayBelongingsUploads = new Map();
@@ -1781,10 +1781,9 @@ async function runTodayQueueStayAction(button) {
 
 function hydrateTodayGuestPhotos(host) {
     const portraits = [...host.querySelectorAll('[data-today-photo-stay-key] .wh-home-portrait')];
-    if (!portraits.length || typeof queryAppsScriptSWR !== 'function') return;
+    if (typeof queryAppsScriptSWR !== 'function') return;
     const stayKeyFor = portrait => portrait.closest('[data-today-photo-stay-key]').dataset.todayPhotoStayKey;
     const stayKeys = [...new Set(portraits.map(stayKeyFor).filter(Boolean))].sort();
-    if (!stayKeys.length) return;
     const photoUrl = photo => v10HomeThumbnailUrl(photo?.previewUrl || photo?.url || photo?.driveUrl || '');
     const applyPhoto = (portrait, url) => {
         if (!portrait.isConnected) return;
@@ -1799,6 +1798,25 @@ function hydrateTodayGuestPhotos(host) {
         image.src = url;
         portrait.append(image);
     };
+    const applyMasterPortrait = (portrait, dogId) => {
+        if (!dogId || !v110ValidStayId(dogId)) return;
+        const apply = response => {
+            const record = response?.record;
+            if (record?.dogId?.toLowerCase() !== dogId.toLowerCase()) return;
+            const url = photoUrl(record.primaryPhoto || record.photoGallery?.at(-1));
+            if (!url) return;
+            portrait.classList.add('wh-home-portrait');
+            applyPhoto(portrait, url);
+        };
+        void queryAppsScriptSWR({action:'get_dog_master_profile', dogId}, {
+            cacheKey:'today:dog-photo:' + dogId.toLowerCase(), maxAttempts:1, timeoutMs:12000, onCached:apply
+        }).then(({data}) => apply(data)).catch(() => {});
+    };
+    host.querySelectorAll('[data-today-meet-dog-id]').forEach(row => {
+        const portrait = row.querySelector('.v10-agenda-icon');
+        if (portrait) applyMasterPortrait(portrait, row.dataset.todayMeetDogId);
+    });
+    if (!stayKeys.length) return;
     const applyPhotos = data => {
         if (!Array.isArray(data?.records)) return;
         const records = new Map(data.records.map(record => [record.stayKey, record]));
@@ -1820,18 +1838,8 @@ function hydrateTodayGuestPhotos(host) {
             if (!portrait.isConnected || portrait.querySelector('img')) continue;
             const arrival = portrait.closest('.type-arrival');
             const dogId = arrival?.dataset.todayDogId;
-            if (!dogId || !v110ValidStayId(dogId)) continue;
-            const applyMasterPhoto = response => {
-                const record = response?.record;
-                if (record?.dogId?.toLowerCase() === dogId.toLowerCase()) {
-                    applyPhoto(portrait, photoUrl(record.primaryPhoto || record.photoGallery?.at(-1)));
-                }
-            };
             // Returning guests may have a profile photo at dog level only.
-            void queryAppsScriptSWR({ action: 'get_dog_master_profile', dogId }, {
-                cacheKey: 'today:dog-photo:' + dogId.toLowerCase(),
-                maxAttempts: 1, timeoutMs: 12000, onCached: applyMasterPhoto
-            }).then(({data}) => applyMasterPhoto(data)).catch(() => {});
+            applyMasterPortrait(portrait, dogId);
         }
     });
 }
@@ -1939,7 +1947,7 @@ function renderV10OperationsHome(events) {
             if (dates.start === today) {
                 meets++;
 
-                if (!todayCompletedMeetGreets().includes(todayQueueIdentity(event))) agenda.push(todayQueueItem(event, 'meet', dogName, ['Meet & Greet', props.time].filter(Boolean).join(' · '), 300 + meetGreetTimeToMinutes(props.time || '')));
+                if (!todayCompletedMeetGreets().includes(todayQueueIdentity(event))) agenda.push(todayQueueItem(event, 'meet', dogName, ['Meet & Greet', !props.timeUnconfirmed && props.time].filter(Boolean).join(' · '), 300 + meetGreetTimeToMinutes(props.time || '')));
             }
 
             if (
@@ -2060,6 +2068,7 @@ function renderV10OperationsHome(events) {
             if (!item?.isMeet) return;
             row.dataset.handoverTime = item.meetTime;
             row.dataset.handoverKnown = 'true';
+            if (item.dogId && v110ValidStayId(item.dogId)) row.dataset.todayMeetDogId = item.dogId;
         });
         orderTodayHandovers(agendaHost);
         hydrateTodayGuestPhotos(agendaHost);
@@ -2410,7 +2419,7 @@ function openPalzCalendarDay(date, trigger) {
             if (heading !== 'Staying') {
                 const type = props.isMeetGreet ? '' : heading === 'Check-ins' ? 'Drop-off' : 'Pickup';
                 const time = document.createElement('span');
-                if (props.isMeetGreet) time.textContent = props.time || 'Time to confirm';
+                if (props.isMeetGreet) time.textContent = (!props.timeUnconfirmed && props.time) || 'Time to confirm';
                 else if (heading === 'Pick-ups' && earlyCheckout) time.textContent = 'Checked out early';
                 else times.push({ time, type, stayId: props.stayId, dogId: props.dogId });
                 row.append(time);
@@ -2443,7 +2452,8 @@ function openPalzCalendarNotificationTarget(events) {
     const matches = events.filter(event => event.extendedProps?.isMeetGreet &&
         v10EventRawDates(event).start === target.date &&
         String(event.extendedProps.dogName || '').toLowerCase() === target.name.toLowerCase() &&
-        (!target.time || getMeetGreetTime(event).replace(/^0/, '') === target.time.replace(/^0/, '')));
+        (!target.time || (!event.extendedProps.timeUnconfirmed &&
+            String(event.extendedProps.time || '').replace(/^0/, '') === target.time.replace(/^0/, ''))));
     if (matches.length !== 1) return;
     palzCalendarMeetTarget = null;
     openV10MeetGreetView(matches[0]);
@@ -19514,7 +19524,7 @@ registerWaffleServiceWorker();
                             
                             events.push({
                                 title: `⏰ ${parsedTime} - Meet & Greet: ${dogName.trim()}`, start: startParsed, end: startParsed, allDay: true, backgroundColor: '#0f766e', textColor: '#ffffff',
-                                extendedProps: { isMeetGreet: true, breed: breedTxt, time: parsedTime, dogName: dogName.trim(), owner: ownerName.trim(), ownerName: ownerName.trim(), phone: phone.trim(), requestSource: String(columns[requestSourceColumn] || columns[legacySourceColumn] || '').trim(), species, notes: notes.trim(), editLink: "" }
+                                extendedProps: { isMeetGreet: true, dogId, breed: breedTxt, time: parsedTime, timeUnconfirmed: !timeParts, dogName: dogName.trim(), owner: ownerName.trim(), ownerName: ownerName.trim(), phone: phone.trim(), requestSource: String(columns[requestSourceColumn] || columns[legacySourceColumn] || '').trim(), species, notes: notes.trim(), editLink: "" }
                             });
                             continue;
                         }

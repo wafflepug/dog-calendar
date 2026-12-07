@@ -35,6 +35,8 @@ function v1085MeetEventsFromCachedCsv() {
         csvText.split(
             /\r?\n/
         );
+    const dogIdColumn = lines[0].split(',').findIndex(value =>
+        value.replace(/^"|"$/g, '').trim().toLowerCase() === 'dog id');
 
     const events = [];
 
@@ -156,10 +158,12 @@ function v1085MeetEventsFromCachedCsv() {
                 isPotential:
                     false,
                 dogName,
+                dogId: dogIdColumn >= 0 ? clean(columns[dogIdColumn]) : '',
                 breed:
                     breed ||
                     'Unknown',
                 time,
+                timeUnconfirmed: !timeMatch,
                 owner:
                     ownerName ||
                     'Database Synced',
