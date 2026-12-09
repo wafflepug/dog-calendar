@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const core = fs.readFileSync(path.join(__dirname, '..', 'waffle-v11.0.5-core.js'), 'utf8');
 
 const app = fs.readFileSync(path.join(__dirname, '..', 'waffle-app.js'), 'utf8');
-const editStart = app.indexOf('    function openEditPotentialModal(');
+const editStart = app.indexOf('    function resetPotentialSaveCheck(');
 const editEnd = app.indexOf('    function getLocalArray(', editStart);
 const buildStart = app.indexOf('    function buildConfirmedEvent(');
 const buildEnd = app.indexOf('    function countDogsInName(', buildStart);
@@ -22,7 +22,7 @@ function harness() {
   let script = '';
   const document = {
     getElementById(id) {
-      if (!fields.has(id)) fields.set(id, { value:'', innerText:'', style:{}, lastChild:{} });
+      if (!fields.has(id)) fields.set(id, { value:'', innerText:'', style:{}, lastChild:{}, dataset:{}, parentElement:{querySelector:()=>null} });
       return fields.get(id);
     }
   };
@@ -63,7 +63,7 @@ function confirmationHarness(existing = []) {
   const document = {
     getElementById(id) {
       if (id === 'confirmStayBtn') return confirmButton;
-      if (!fields.has(id)) fields.set(id, { value:'', innerText:'', style:{}, lastChild:{} });
+      if (!fields.has(id)) fields.set(id, { value:'', innerText:'', style:{}, lastChild:{}, dataset:{}, parentElement:{querySelector:()=>null} });
       return fields.get(id);
     }
   };

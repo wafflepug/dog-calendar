@@ -3139,6 +3139,7 @@ var READ_ONLY_SHEET_ACTIONS_ = {
   waffle_ai_health: true,
   ask_waffle_ai: true,
   get_data_versions: true,
+  get_booking_save_status: true,
   get_stay_advance_push_status: true,
   get_push_device: true,
   get_notification_centre: true,
@@ -3187,6 +3188,15 @@ function isReadOnlySheetAction_(action) {
  * Direct Apps Script source of truth for cross-device Potential Stay sync.
  * ======================================================================== */
 
+function potentialWaitlistColumn_(sheet, create) {
+  var width = sheet.getLastColumn();
+  var column = sheet.getRange(1, 1, 1, width).getValues()[0].indexOf("Waitlisted") + 1;
+  if (column || !create) return column;
+  if (width >= sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), 1);
+  sheet.getRange(1, width + 1).setValue("Waitlisted");
+  return width + 1;
+}
+
 function readPotentialStayRecords_() {
   var sheet =
     getTargetSheet_();
@@ -3201,6 +3211,7 @@ function readPotentialStayRecords_() {
     range.getDisplayValues();
 
   var records = [];
+  var waitlistColumn = (rows[0] || []).indexOf("Waitlisted");
 
   for (
     var i = 1;
@@ -3276,6 +3287,7 @@ function readPotentialStayRecords_() {
 
     var petIdentity = v108DogIdentityAt_(rows, i);
     records.push({
+      waitlisted: waitlistColumn >= 0 && String(row[waitlistColumn]).toLowerCase() === "true",
       id:
         "sheet_pot_" +
         String(i + 1),
@@ -3461,6 +3473,8 @@ function processReadOnlySheetAction_(data) {
     return getStayAdvancePushStatus_();
   }
 
+  if (action === "get_booking_save_status") return bookingSaveStatus_(data);
+
   if (action === "get_data_versions") {
     return {
       result: "success",
@@ -3469,6 +3483,7 @@ function processReadOnlySheetAction_(data) {
       versions: Object.assign({}, getWaffleDataVersions_(), {
         stayAdvancePushVersion: typeof STAY_ADVANCE_PUSH_VERSION_ === "number" ? STAY_ADVANCE_PUSH_VERSION_ : 0,
         stableStayIdentityVersion: STABLE_STAY_IDENTITY_VERSION_V11225_,
+        potentialWaitlistVersion: 1,
         stayOperationIdentityVersion: STAY_OPERATION_IDENTITY_VERSION_V11226_,
         careRecordIdentityVersion: typeof CARE_RECORD_IDENTITY_VERSION_ === "number" ? CARE_RECORD_IDENTITY_VERSION_ : 0,
         careRecordIdentityWritesEnabled: typeof careRecordIdentityWritesEnabled_ === "function" ? careRecordIdentityWritesEnabled_() : false,
@@ -5305,6 +5320,11 @@ function processSheetAction_(data) {
         "Potential Stay"                       // L Booking Type
       ];
       setBookingPetSpecies_(sheet, potentialRow, data.species);
+      if (data.waitlisted === true) {
+        var potentialColumn = potentialWaitlistColumn_(sheet, true);
+        while (potentialRow.length < potentialColumn) potentialRow.push("");
+        potentialRow[potentialColumn - 1] = true;
+      }
       var potentialAppend = appendStableStayRowV11225_(sheet, potentialRow, String(data.stayId || ""), String(data.clientMutationId || ""));
 
       result.row = potentialAppend.row;
@@ -5354,11 +5374,16 @@ function processSheetAction_(data) {
       potentialBefore.stayId = potentialStayId;
       rows = sheet.getDataRange().getValues();
 
-      updateStableStayRowV11225_(sheet, updateRow, {
+      var potentialChanges = {
         2: data.dogName || "", 3: data.breed || "", 4: data.startDate || "",
         5: data.endDate || data.startDate || "", 6: data.ownerName || "",
         7: data.phone || "", 10: data.notes || "", 12: "Potential Stay"
-      }, String(data.clientMutationId || ""));
+      };
+      if (typeof data.waitlisted === "boolean") {
+        var waitlistColumn = potentialWaitlistColumn_(sheet, data.waitlisted);
+        if (waitlistColumn) potentialChanges[waitlistColumn] = data.waitlisted;
+      }
+      updateStableStayRowV11225_(sheet, updateRow, potentialChanges, String(data.clientMutationId || ""));
 
       result.row = updateRow;
       result.bookingType = "Potential Stay";

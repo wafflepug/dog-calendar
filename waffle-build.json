@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.07.01",
-  "releaseName": "Handovers, Guests and Sales",
+  "assetRevision": "2026.12.10.01",
+  "releaseName": "Care Rounds, Search and Waitlist",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,
