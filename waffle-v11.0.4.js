@@ -101,7 +101,8 @@ function v1104PotentialEventFromRecord(
             ''
         ).trim(),
         String(record?.stayId || '').trim(),
-        record?.species
+        record?.species,
+        record?.waitlisted === true
     );
     event.extendedProps.dogId = String(record?.dogId || '').trim();
     event.extendedProps.dogPhoto = record?.dogPhoto || null;
@@ -200,7 +201,8 @@ async function v1104ReconcileLocalPotentialCache() {
                     String(a.rawStartDate || event?.start).slice(0, 10) === String(b.rawStartDate || sameStayAuthoritative?.start).slice(0, 10) &&
                     String(a.rawEndDate || a.rawStartDate || event?.start).slice(0, 10) === String(b.rawEndDate || b.rawStartDate || sameStayAuthoritative?.start).slice(0, 10) &&
                     normalize(a.dogId) === normalize(b.dogId) && normalize(a.ownerName || a.owner) === normalize(b.ownerName || b.owner) &&
-                    digits(a.phone) === digits(b.phone) && normalize(a.notes) === normalize(b.notes);
+                    digits(a.phone) === digits(b.phone) && normalize(a.notes) === normalize(b.notes) &&
+                    Boolean(a.waitlisted) === Boolean(b.waitlisted);
                 return !matches;
             }
 

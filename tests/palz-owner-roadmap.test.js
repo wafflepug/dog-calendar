@@ -134,7 +134,8 @@ test('scheduled medication requires sitter confirmation and retry uses the same 
   assert.equal(tasks.length,2);
   assert.equal(tasks[0].overdue,true);
   assert.equal(tasks[1].overdue,false);
-  assert.equal(ctx.careScheduleComplete_(tasks[0]).event.eventId,tasks[0].eventId);
+  assert.throws(() => ctx.careScheduleComplete_(tasks[0]), /Confirm that medication was given/);
+  assert.equal(ctx.careScheduleComplete_({...tasks[0],medicationConfirmed:true}).event.eventId,tasks[0].eventId);
   assert.throws(()=>ctx.careScheduleComplete_({...tasks[0],stayId:'wrong'}),/no longer on today/);
 });
 

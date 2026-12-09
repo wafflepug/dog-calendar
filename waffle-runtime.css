@@ -258,6 +258,44 @@ body .wh-home-departure-flag > span.palz-icon-host { color: inherit; }
 .palz-care-schedule input[type=checkbox] { min-height:0; }
 .palz-care-schedule form button { margin-block:4px; }
 .palz-care-schedule label { display:block; }
+.palz-care-round {
+  box-sizing:border-box;
+  width:min(100% - 24px, 520px);
+  max-height:calc(100dvh - 32px);
+  padding:16px;
+  color:var(--v10-text,#172338);
+  background:var(--v10-card,#fff);
+  border:1px solid var(--v10-border,#d6deeb);
+  border-radius:16px;
+  overflow:auto;
+}
+.palz-care-round::backdrop { background:rgb(5 12 26 / 64%); }
+.palz-care-round :is(header,footer) { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+.palz-care-round :is(h2,h3) { margin:0; }
+.palz-care-round [data-round-progress] { color:var(--v10-muted,#526174); margin-block:8px; }
+.palz-care-round [data-round-progress]:empty { display:none; }
+.palz-care-round [data-round-tasks] { margin-block:10px; }
+.palz-care-round .palz-care-slot { padding:8px 0; border-bottom:1px solid var(--v10-border,#d6deeb); }
+.palz-care-round small { display:block; color:var(--v10-muted,#526174); }
+.palz-care-round a { display:inline-flex; min-height:44px; align-items:center; font-weight:700; }
+.palz-care-round button,.palz-booking-save-check button {
+  min-height:44px; max-width:100%; padding:6px 12px; color:inherit; font:inherit;
+  font-weight:700; background:var(--v10-card,#fff); border:1px solid var(--v10-border,#d6deeb); border-radius:10px;
+}
+.palz-care-round [data-care-done],.palz-booking-save-check button {
+  border-color:var(--wh-accent,var(--v10-border,#d6deeb));
+  background:color-mix(in srgb, var(--wh-accent,#9900f1) 9%, var(--v10-card,#fff));
+}
+.palz-medication-confirm { flex-basis:100%; margin:4px 0; }
+.palz-booking-save-check { flex-basis:100%; }
+.palz-booking-save-check p { margin-block:4px 8px; }
+#potentialStayModal .palz-waitlist-option {
+  display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer;
+}
+#potentialStayModal #potWaitlisted { width:1.1rem; height:1.1rem; min-height:0; margin:0; accent-color:var(--wh-accent,#9900f1); }
+.wh-home-potential-item .palz-waitlist-label { display:block; font-weight:750; }
+.v1118-search-photo > .wh-home-portrait { width:100%; height:100%; display:block; margin:0; }
+
 .palz-care-slot { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-block:5px; }
 
 .palz-before-arrival > summary {

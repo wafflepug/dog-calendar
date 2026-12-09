@@ -2217,7 +2217,7 @@ function renderV10PotentialPipeline(events) {
     if (!hosts.length) return;
     const unique = new Map();
     (Array.isArray(events) ? events : []).filter(event => event?.extendedProps?.isPotential === true).forEach(event => {
-        const key = v10PotentialKeyFromEvent(event);
+        const key = event.extendedProps.stayId || v10PotentialKeyFromEvent(event);
         if (key) unique.set(key, event);
     });
     const potentials = Array.from(unique.values()).sort((x, y) => v10EventRawDates(x).start.localeCompare(v10EventRawDates(y).start));
@@ -2227,18 +2227,32 @@ function renderV10PotentialPipeline(events) {
         if (status) status.textContent = 'No Potential Stays waiting. New requests will appear here after sync.';
         return;
     }
+    const today = getLocalTodayDateString();
+    const capacity = window.WAFFLE_PHASE4_CORE;
+    const pendingOpening = event => {
+        const dates = v10EventRawDates(event);
+        const days = (Date.parse(dates.end) - Date.parse(dates.start)) / 86400000;
+        if (!event.extendedProps.waitlisted || dates.start < today || !(days >= 0 && days <= 366)) return false;
+        const estimate = capacity?.capacity(dates.start, dates.end, event.extendedProps.dogName);
+        return !!estimate && estimate.band !== 'red';
+    };
+    const openings = new Set(potentials.filter(pendingOpening));
+    potentials.sort((first, second) => Number(openings.has(second)) - Number(openings.has(first)));
     const markup = potentials.map(event => {
         const props = event.extendedProps || {}, dates = v10EventRawDates(event), key = v10PotentialKeyFromEvent(event);
         const photo = v10HomeThumbnailUrl(props.dogPhoto?.previewUrl || props.dogPhoto?.url || props.photoUrl || '');
         const initials = String(props.dogName || 'Potential guest').trim().split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
-        return `<article class="v10-potential-item wh-home-potential-item" data-v10-potential-key="${escapeDashboardHtml(key)}"><div class="wh-home-potential-open"><span class="wh-home-portrait" data-pet-species="${props.species === 'cat' ? 'cat' : 'dog'}">${photo ? `<img src="${escapeDashboardHtml(photo)}" alt="" loading="lazy" decoding="async">` : `<span class="wh-home-initials">${escapeDashboardHtml(initials)}</span>`}</span><span class="wh-home-potential-copy"><strong>${escapeDashboardHtml(props.dogName || 'Potential guest')}</strong><span>${escapeDashboardHtml(v10FormatDateLabel(dates.start))} → ${escapeDashboardHtml(v10FormatDateLabel(dates.end))}</span></span></div><div class="v10-potential-main"><div>${props.owner ? `<small>${escapeDashboardHtml(props.owner)}</small>` : ''}</div></div><div class="v10-potential-actions"><button type="button" data-v10-potential-action="edit" aria-label="Details for ${escapeDashboardHtml(props.dogName || 'Potential guest')}">Details</button></div></article>`;
+        const waitlistLabel = props.waitlisted ? (openings.has(event) ? 'Dates may be available' : 'Waitlisted') : '';
+        return `<article class="v10-potential-item wh-home-potential-item" data-v10-potential-key="${escapeDashboardHtml(key)}" data-potential-stay-id="${escapeDashboardHtml(props.stayId || '')}"><div class="wh-home-potential-open"><span class="wh-home-portrait" data-pet-species="${props.species === 'cat' ? 'cat' : 'dog'}">${photo ? `<img src="${escapeDashboardHtml(photo)}" alt="" loading="lazy" decoding="async">` : `<span class="wh-home-initials">${escapeDashboardHtml(initials)}</span>`}</span><span class="wh-home-potential-copy"><strong>${escapeDashboardHtml(props.dogName || 'Potential guest')}</strong><span>${escapeDashboardHtml(v10FormatDateLabel(dates.start))} → ${escapeDashboardHtml(v10FormatDateLabel(dates.end))}</span></span></div><div class="v10-potential-main"><div>${waitlistLabel ? `<small class="palz-waitlist-label">${waitlistLabel}</small>` : ''}${props.owner ? `<small>${escapeDashboardHtml(props.owner)}</small>` : ''}</div></div><div class="v10-potential-actions"><button type="button" data-v10-potential-action="edit" aria-label="Details for ${escapeDashboardHtml(props.dogName || 'Potential guest')}">Details</button></div></article>`;
     }).join('');
     hosts.forEach(host => { host.innerHTML = markup; host.setAttribute('aria-busy','false'); });
     const status = document.getElementById('whHomePotentialsStatus');
-    if (status) status.textContent = `${potentials.length} potential ${potentials.length === 1 ? 'stay' : 'stays'} awaiting review`;
+    if (status) status.textContent = openings.size
+        ? `${openings.size} waitlist ${openings.size === 1 ? 'request may' : 'requests may'} fit your capacity`
+        : `${potentials.length} potential ${potentials.length === 1 ? 'stay' : 'stays'} awaiting review`;
 }
 
-function findV10PotentialEvent(key) {
+function findV10PotentialEvent(key, stayId) {
     if (!globalCalendar) {
         return null;
     }
@@ -2247,7 +2261,7 @@ function findV10PotentialEvent(key) {
         .getEvents()
         .find(event =>
             event.extendedProps?.isPotential === true &&
-            v10PotentialKeyFromEvent(event) === key
+            (stayId ? event.extendedProps.stayId === stayId : v10PotentialKeyFromEvent(event) === key)
         ) ||
         null;
 }
@@ -5857,7 +5871,7 @@ registerWaffleServiceWorker();
 
                 const card = button.closest('[data-v10-potential-key]');
                 const key = String(card?.dataset.v10PotentialKey || '');
-                const potentialEvent = findV10PotentialEvent(key);
+                const potentialEvent = findV10PotentialEvent(key, card?.dataset.potentialStayId);
                 if (!potentialEvent) return;
 
                 openEditPotentialModal(potentialEvent);
@@ -7010,6 +7024,7 @@ registerWaffleServiceWorker();
             const ownerName = document.getElementById('potOwnerName').value.trim();
             const phone = document.getElementById('potPhone').value.trim();
             const notes = document.getElementById('potNotes').value.trim();
+            const waitlisted = document.getElementById('potWaitlisted').checked;
 
             potentialValidationActive = true;
             if (!validatePotentialModal(true)) return;
@@ -7061,9 +7076,26 @@ registerWaffleServiceWorker();
             button.innerText = isEditing ? "⏳ Updating..." : "⏳ Saving...";
 
             try {
-                // The UI is only updated after Apps Script confirms that the
-                // Google Sheet write actually succeeded.
+                if (waitlisted || activeEditingPotential?.waitlisted) {
+                    const capability = await queryAppsScript({ action: 'get_data_versions' });
+                    if (capability?.versions?.potentialWaitlistVersion !== 1) {
+                        throw new Error('Waitlist is unavailable on the connected server.');
+                    }
+                    payload.waitlisted = waitlisted;
+                }
                 const savedResponse = await sendPayloadToAppsScript(payload);
+                if (savedResponse?.queued) {
+                    button.dataset.queued = 'true';
+                    ['confirmStayBtn', 'deletePotentialBtn', 'potentialIntakeLinkBtn'].forEach(id => {
+                        document.getElementById(id).disabled = true;
+                    });
+                    showBookingSaveCheck(button, savedResponse, () => {
+                        button.textContent = 'Saved';
+                        void syncSpreadsheetData({silent:true}).catch(() => {});
+                    });
+                    return;
+                }
+                if (savedResponse?.result !== 'success') throw new Error(savedResponse?.error || 'Save could not be confirmed.');
                 const savedStayId = String(savedResponse?.stayId || savedResponse?.booking?.stayId || payload.stayId || '').trim();
 
                 if (isEditing && original) {
@@ -7088,7 +7120,8 @@ registerWaffleServiceWorker();
                         phone,
                         notes,
                         savedStayId,
-                        species
+                        species,
+                        waitlisted
                     )
                 );
                 setLocalArray('temporaryPotentialStays', localPotentials);
@@ -7107,8 +7140,8 @@ registerWaffleServiceWorker();
                     "\n\nThe booking has not been added locally, so another device will not see a false booking."
                 );
             } finally {
-                button.disabled = false;
-                button.innerText = originalText;
+                button.disabled = button.dataset.queued === 'true';
+                button.innerText = button.disabled ? 'Queued' : originalText;
             }
         });
 
@@ -7424,6 +7457,15 @@ registerWaffleServiceWorker();
     document.addEventListener('change', event => {
         if (Object.hasOwn(potentialOriginalFields, event.target.id)) updatePotentialOriginal();
     });
+    function resetPotentialSaveCheck() {
+        const button = document.getElementById('savePotentialBtn');
+        button.parentElement.querySelector('[data-booking-save-check]')?.remove();
+        button.disabled = false;
+        delete button.dataset.queued;
+        ['confirmStayBtn', 'deletePotentialBtn', 'potentialIntakeLinkBtn'].forEach(id => {
+            document.getElementById(id).disabled = false;
+        });
+    }
     function openNewPotentialModal() {
         document.getElementById('potentialStayModal')?.resetValidation?.();
         activeEditingPotentialId = null;
@@ -7440,6 +7482,8 @@ registerWaffleServiceWorker();
         document.getElementById('potOwnerName').value = "";
         document.getElementById('potPhone').value = "";
         document.getElementById('potNotes').value = "";
+        document.getElementById('potWaitlisted').checked = false;
+        resetPotentialSaveCheck();
 
         document.getElementById('deletePotentialBtn').style.display = "none";
         document.getElementById('confirmStayBtn').style.display = "none";
@@ -7467,7 +7511,8 @@ registerWaffleServiceWorker();
             phone: props.phone || "",
             dogId: props.dogId || "",
             stayId: props.stayId || "",
-            notes: props.notes || ""
+            notes: props.notes || "",
+            waitlisted: props.waitlisted === true
         };
 
         document.getElementById('potentialModalTitle').lastChild.textContent = ' Manage potential stay';
@@ -7480,6 +7525,8 @@ registerWaffleServiceWorker();
         document.getElementById('potOwnerName').value = activeEditingPotential.ownerName;
         document.getElementById('potPhone').value = activeEditingPotential.phone;
         document.getElementById('potNotes').value = activeEditingPotential.notes;
+        document.getElementById('potWaitlisted').checked = activeEditingPotential.waitlisted;
+        resetPotentialSaveCheck();
 
         document.getElementById('deletePotentialBtn').style.display = "inline-block";
         document.getElementById('confirmStayBtn').style.display = "inline-block";
@@ -7537,7 +7584,7 @@ registerWaffleServiceWorker();
             String(dateObj.getDate()).padStart(2, '0');
     }
 
-    function buildPotentialEvent(id, dogName, breed, startDate, endDate, ownerName, phone, notes, stayId = '', species = 'dog') {
+    function buildPotentialEvent(id, dogName, breed, startDate, endDate, ownerName, phone, notes, stayId = '', species = 'dog', waitlisted = false) {
         return {
             id: id,
             title: `❓ Potential: ${dogName}`,
@@ -7547,6 +7594,7 @@ registerWaffleServiceWorker();
             classNames: ['fc-event-potential'],
             extendedProps: {
                 isPotential: true,
+                waitlisted,
                 isMeetGreet: false,
                 stayId: String(stayId || ''),
                 dogName: dogName,
@@ -19385,6 +19433,7 @@ registerWaffleServiceWorker();
         const stayIdColumn = headerColumns.indexOf('stay id');
         const dogNumberColumn = headerColumns.indexOf('dog number');
         const speciesColumn = headerColumns.indexOf('species');
+        const waitlistColumn = headerColumns.indexOf('waitlisted');
         const requestSourceColumn = headerColumns.indexOf('request source');
         const legacySourceColumn = headerColumns.indexOf('source');
         const localTodayStr = getLocalTodayDateString(); const today = new Date(localTodayStr + 'T00:00:00');
@@ -19481,7 +19530,7 @@ registerWaffleServiceWorker();
                                 title: `❓ Potential: ${dogName.trim()}`, start: startParsed, end: forcedDisplayEnd, allDay: true,
                                 classNames: ['fc-event-potential'],
                                 extendedProps: {
-                                    isPotential: true, dogName: dogName.trim(), species, breed: breedTxt,
+                                    isPotential: true, waitlisted: String(columns[waitlistColumn]).toLowerCase() === 'true', dogName: dogName.trim(), species, breed: breedTxt,
                                     dogId, stayId,
                                     owner: ownerName ? ownerName.trim() : "", ownerName: ownerName ? ownerName.trim() : "",
                                     phone: phone ? phone.trim() : "",

@@ -25,7 +25,7 @@ const coreStart = code.indexOf('function processSheetAction_(data) {');
 const coreEnd = code.indexOf('var WAFFLE_SPREADSHEET_CACHE_', coreStart);
 const currentReadStart = code.indexOf('function getGuestDirectoryPayload_() {');
 const currentReadEnd = code.indexOf('function getPastGuestDirectoryPayload_(data)', currentReadStart);
-const potentialReadStart = code.indexOf('function readPotentialStayRecords_() {');
+const potentialReadStart = code.indexOf('function potentialWaitlistColumn_(sheet, create) {');
 const potentialReadEnd = code.indexOf('function verifyWaffleHousePotentialStaySync()', potentialReadStart);
 assert.ok(wrapperStart >= 0 && wrapperEnd > wrapperStart);
 assert.ok(createStart >= 0 && createEnd > createStart && updateEnd > updateStart && updateLookupStart >= 0 && updateLookupEnd > updateLookupStart);
@@ -366,11 +366,21 @@ function potentialRequest(action, id, stayId, values = {}) {
   const h = makeHarness({ actualCore: true });
   const before = h.lockAttempts;
   const createPayload = potentialRequest('create_potential', 'mutation-potential-c', stayA);
-  const created = h.sandbox.processSheetActionWithV108Receipt_(createPayload);
+  const saveId = createPayload.clientMutationId;
+  assert.equal(h.sandbox.bookingSaveStatus_({ saveId, stayId: stayA }).saveStatus, 'unconfirmed');
+  assert.equal(h.ss.sheets.size, 1, 'checking status never creates a receipt sheet');
+  const created = h.sandbox.processSheetActionWithV108Receipt_({ ...createPayload, waitlisted: true });
   assert.equal(created.stayId, stayA);
+  assert.equal(h.sandbox.bookingSaveStatus_({ saveId, stayId: stayA }).saveStatus, 'saved');
+  assert.equal(h.sandbox.bookingSaveStatus_({ saveId, stayId: stayB }).saveStatus, 'unconfirmed');
+  assert.equal(h.sandbox.readPotentialStayRecords_()[0].waitlisted, true);
+  const details = {originalDogName:'Nori', originalStartDate:'2026-12-01', originalEndDate:'2026-12-03'};
+  h.sandbox.processSheetActionWithV108Receipt_(potentialRequest('update_potential', 'waitlist-off', stayA, {...details,waitlisted:false}));
+  assert.equal(h.sandbox.readPotentialStayRecords_()[0].waitlisted, false);
+  h.sandbox.processSheetActionWithV108Receipt_(potentialRequest('update_potential', 'waitlist-on', stayA, {...details,waitlisted:true}));
   assert.equal(h.bookings.getLastRow(), 2);
   assert.equal(h.bookings.rows[1][11], 'Potential Stay');
-  assert.equal(h.lockAttempts, before + 1, 'outer receipt lock is the only lock acquired by the nested core dispatcher');
+  assert.equal(h.lockAttempts, before + 3, 'each of the three mutations acquires only the outer receipt lock');
 
   const confirmPayload = potentialRequest('confirm_potential', 'mutation-confirm-c', stayA, {
     originalDogName: 'Nori', originalStartDate: '2026-12-01', originalEndDate: '2026-12-03'

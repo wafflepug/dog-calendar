@@ -84,5 +84,6 @@ function careScheduleToday_() {
 function careScheduleComplete_(data) {
   var task = careScheduleToday_().tasks.find(function(row) { return row.eventId === data.eventId && row.stayId === data.stayId && row.dogId === data.dogId; });
   if (!task) throw new Error('This care activity is no longer on today’s schedule.');
+  if (task.type === 'medication' && data.medicationConfirmed !== true) throw new Error('Confirm that medication was given.');
   return recordCareRoutineEvent_({stayId:task.stayId,dogId:task.dogId,stayKey:task.stayKey,eventId:task.eventId,type:task.type,note:'Scheduled '+task.time});
 }

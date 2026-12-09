@@ -538,7 +538,7 @@ function v108EnsureBoardingModal(){
     });return m;
 }
 
-function v108ResetBoarding(m,context={}){if(m.dataset.saveState==='saving')return;const today=getLocalTodayDateString(),values={dogName:'',species:'dog',breed:'',startDate:today,endDate:today,ownerName:'',phone:'',notes:'',...(context||{})};m.querySelectorAll('[data-v108-board]').forEach(input=>{input.value=values[input.dataset.v108Board]??'';input.disabled=false;});v108SetBoardingBreedChoices(m, values.breed);m.querySelector('[data-v108-breed-choice]').disabled=false;m.querySelector('[data-v108-choose-returning]').disabled=false;const saveButton=m.querySelector('[data-v108-save-board]');saveButton.disabled=false;saveButton.hidden=false;saveButton.textContent='Create booking';m.querySelector('.v108-modal-actions [data-v108-close]').textContent='Cancel';m.querySelector('[data-v108-start-over]').hidden=false;m.querySelector('[data-v108-add-same-owner]').hidden=true;m.querySelector('[data-v108-add-another]').hidden=true;m.querySelector('[data-v108-same-owner-hint]').hidden=!context.sameOwner;m.querySelector('[data-v108-returning]').hidden=true;m.querySelector('[data-v108-board-summary]').hidden=true;const form=m.querySelector('[data-v108-form-grid]');form.hidden=false;form.style.removeProperty('display');m.querySelector('[data-v108-identity-note]').hidden=false;m.querySelector('[data-v108-intake-result]').hidden=true;m.querySelector('[data-v108-intake-result]').replaceChildren();const status=m.querySelector('[data-v108-board-status]');status.textContent='';delete status.dataset.mode;m.dataset.intakeLink='';m.dataset.saveState='';m.dataset.validationActive='false';const validationRules=['[data-v108-board="dogName"]','[data-v108-breed-choice]','[data-v108-board="breed"]','[data-v108-board="startDate"]','[data-v108-board="endDate"]','[data-v108-board="ownerName"]','[data-v108-board="phone"]'].map((selector,i)=>({selector,errorId:`v108BoardError${i}`,message:''}));window.v108ValidateInlineFields(m,validationRules);m.dataset.initialized='true';m.dataset.nextActionUsed='false';m.dataset.lookupVersion=String(Number(m.dataset.lookupVersion||0)+1);m._completedPayload=null;m.hidden=false;m.querySelector('[data-v108-board="dogName"]').focus();}
+function v108ResetBoarding(m,context={}){if(m.dataset.saveState==='saving')return;const today=getLocalTodayDateString(),values={dogName:'',species:'dog',breed:'',startDate:today,endDate:today,ownerName:'',phone:'',notes:'',...(context||{})};m.querySelectorAll('[data-v108-board]').forEach(input=>{input.value=values[input.dataset.v108Board]??'';input.disabled=false;});v108SetBoardingBreedChoices(m, values.breed);m.querySelector('[data-v108-breed-choice]').disabled=false;m.querySelector('[data-v108-choose-returning]').disabled=false;const saveButton=m.querySelector('[data-v108-save-board]');saveButton.disabled=false;saveButton.hidden=false;saveButton.textContent='Create booking';m.querySelector('.v108-modal-actions [data-v108-close]').textContent='Cancel';m.querySelector('[data-v108-start-over]').hidden=false;m.querySelector('[data-v108-add-same-owner]').hidden=true;m.querySelector('[data-v108-add-another]').hidden=true;m.querySelector('[data-v108-same-owner-hint]').hidden=!context.sameOwner;m.querySelector('[data-v108-returning]').hidden=true;m.querySelector('[data-v108-board-summary]').hidden=true;const form=m.querySelector('[data-v108-form-grid]');form.hidden=false;form.style.removeProperty('display');m.querySelector('[data-v108-identity-note]').hidden=false;m.querySelector('[data-v108-intake-result]').hidden=true;m.querySelector('[data-v108-intake-result]').replaceChildren();const status=m.querySelector('[data-v108-board-status]');status.textContent='';status.parentElement.querySelector('[data-booking-save-check]')?.remove();delete status.dataset.mode;m.dataset.intakeLink='';m.dataset.saveState='';m.dataset.validationActive='false';const validationRules=['[data-v108-board="dogName"]','[data-v108-breed-choice]','[data-v108-board="breed"]','[data-v108-board="startDate"]','[data-v108-board="endDate"]','[data-v108-board="ownerName"]','[data-v108-board="phone"]'].map((selector,i)=>({selector,errorId:`v108BoardError${i}`,message:''}));window.v108ValidateInlineFields(m,validationRules);m.dataset.initialized='true';m.dataset.nextActionUsed='false';m.dataset.lookupVersion=String(Number(m.dataset.lookupVersion||0)+1);m._completedPayload=null;m.hidden=false;m.querySelector('[data-v108-board="dogName"]').focus();}
 
 function v108ValidateBoarding(modal, focusFirst = false) {
     const field = name => '[data-v108-board="' + name + '"]';
@@ -565,13 +565,60 @@ async function v108LookupReturning(){
     try{const r=await v108RawQueryAppsScript({action:'get_returning_guest_prefill',dogName:dog,phone},{maxAttempts:1,timeoutMs:20000});if(m.hidden||version!==Number(m.dataset.lookupVersion||0))return;const p=r.prefill||{},hint=m.querySelector('[data-v108-returning]');if(!p.matched){hint.hidden=true;return;}hint.hidden=false;hint.innerHTML=`<span>↩️</span><div><strong>Possible name match</strong><small>${Number(p.stayCount||0)} prior stay${Number(p.stayCount||0)===1?'':'s'} found. Confirm the exact Dog ID before reusing care details.</small></div>`;}catch(e){console.warn(e);}
 }
 
+function showBookingSaveCheck(anchor, receipt, onSaved) {
+    const previous = anchor.parentElement.querySelector('[data-booking-save-check]');
+    previous?.remove();
+    const group = document.createElement('div');
+    group.dataset.bookingSaveCheck = '';
+    group.className = 'palz-booking-save-check';
+    group.innerHTML = '<p role="status">Queued on this device. Waiting for sync.</p><button type="button">Check save status</button>';
+    anchor.insertAdjacentElement('afterend', group);
+    const button = group.querySelector('button');
+    const status = group.querySelector('[role=status]');
+    button.onclick = async () => {
+        button.disabled = true;
+        status.textContent = 'Checking save status…';
+        try {
+            const saveId = receipt.clientMutationId;
+            const stayId = receipt.clientStayId;
+            if (navigator.onLine === false) {
+                status.textContent = 'Offline. Connect to check the save.';
+                return;
+            }
+            const result = await queryAppsScript({action:'get_booking_save_status', saveId, stayId}, {maxAttempts:1, timeoutMs:12000, dedupe:false});
+            if (!group.isConnected) return;
+            if (result?.result !== 'success') throw Error('Save status unavailable');
+            if (result.saveStatus === 'saved') {
+                status.textContent = 'Saved.';
+                button.hidden = true;
+                onSaved?.();
+                return;
+            }
+            const entry = (await v108QueueAll()).find(row => row.id === saveId);
+            status.textContent = entry?.status === 'conflict' ? 'Needs review. Open Review queued updates for details.' :
+                entry ? 'Queued. Waiting for sync.' : 'Save has not been confirmed. Check again before creating another booking.';
+        } catch (_) {
+            status.textContent = 'Could not check the save. Try checking again.';
+        } finally {
+            button.disabled = false;
+        }
+    };
+}
+
 async function v108SaveBoarding(){
     const m=v108EnsureBoardingModal(), get=k=>m.querySelector(`[data-v108-board="${k}"]`).value.trim();const payload={action:'create_boarding',dogName:get('dogName'),species:m.querySelector('[data-v108-board=species]')?.value||'dog',requestSource:m.querySelector('[data-v111-request-source="boarding"]')?.value||'',breed:v108ReadBoardingBreed(m),startDate:get('startDate'),endDate:get('endDate'),ownerName:get('ownerName'),phone:get('phone'),notes:get('notes')};const status=m.querySelector('[data-v108-board-status]'),btn=m.querySelector('[data-v108-save-board]');if(m.dataset.saveState==='queued'||m.dataset.saveState==='success'||btn.disabled)return;
     m.dataset.validationActive='true';if(!v108ValidateBoarding(m,true))return;
-    btn.disabled=true;btn.textContent='⏳ Saving…';m.dataset.saveState='saving';m.querySelector('[data-v108-start-over]').hidden=true;m.querySelectorAll('[data-v108-board], [data-v108-breed-choice]').forEach(input=>input.disabled=true);m.querySelector('[data-v108-choose-returning]').disabled=true;let r;
+    btn.disabled=true;btn.textContent='Saving…';status.textContent='Saving…';m.dataset.saveState='saving';m.querySelector('[data-v108-start-over]').hidden=true;m.querySelectorAll('[data-v108-board], [data-v108-breed-choice]').forEach(input=>input.disabled=true);m.querySelector('[data-v108-choose-returning]').disabled=true;let r;
     try{r=await sendPayloadToAppsScript(payload);if(!r||!r?.queued&&r?.result!=='queued'&&(r?.error||r?.result&&r.result!=='success'||r?.ok===false||r?.success===false))throw new Error(typeof r?.error==='string'?r.error:(r?.message||'The stay could not be added. Please try again.'));}catch(e){m.dataset.saveState='';m.querySelector('[data-v108-start-over]').hidden=false;m.querySelectorAll('[data-v108-board], [data-v108-breed-choice]').forEach(input=>input.disabled=false);m.querySelector('[data-v108-choose-returning]').disabled=false;status.textContent=e?.message||String(e);status.dataset.mode='error';btn.disabled=false;btn.textContent='Create booking';return;}
-    const summary=m.querySelector('[data-v108-board-summary]'),summaryTitle=m.querySelector('[data-v108-summary-title]'),summaryDetail=m.querySelector('[data-v108-summary-detail]'),form=m.querySelector('[data-v108-form-grid]'),displayDate=value=>{const [year,month,day]=value.split('-').map(Number);return new Date(year,month-1,day).toLocaleDateString('en-AU',{day:'numeric',month:'short'});};summaryTitle.textContent=`${payload.dogName} · ${displayDate(payload.startDate)}–${displayDate(payload.endDate)}`;summaryDetail.textContent=r?.queued||r?.result==='queued'?'Saved on this device. Check sync status, then find the guest in Care.':r?.intake?.link?'Stay added. Share the care form with the owner.':'Stay added.';summary.hidden=false;form.hidden=true;form.style.display='none';m.querySelector('[data-v108-identity-note]').hidden=true;m.querySelector('[data-v108-returning]').hidden=true;
-    if(r?.queued||r?.result==='queued'){m.dataset.saveState='queued';m.querySelector('[data-v108-same-owner-hint]').hidden=true;m.querySelectorAll('[data-v108-board], [data-v108-breed-choice]').forEach(input=>input.disabled=true);m.querySelector('[data-v108-choose-returning]').disabled=true;status.textContent='↻ Saved on this device. Check sync status, then find the guest in Care.';status.dataset.mode='queued';btn.textContent='Saved · awaiting sync';m.querySelector('[data-v108-add-another]').hidden=false;return;}
+    const summary=m.querySelector('[data-v108-board-summary]'),summaryTitle=m.querySelector('[data-v108-summary-title]'),summaryDetail=m.querySelector('[data-v108-summary-detail]'),form=m.querySelector('[data-v108-form-grid]'),displayDate=value=>{const [year,month,day]=value.split('-').map(Number);return new Date(year,month-1,day).toLocaleDateString('en-AU',{day:'numeric',month:'short'});};summaryTitle.textContent=`${payload.dogName} · ${displayDate(payload.startDate)}–${displayDate(payload.endDate)}`;summaryDetail.textContent=r?.queued||r?.result==='queued'?'Waiting for sync.':r?.intake?.link?'Stay added. Share the care form with the owner.':'Stay added.';summary.hidden=false;form.hidden=true;form.style.display='none';m.querySelector('[data-v108-identity-note]').hidden=true;m.querySelector('[data-v108-returning]').hidden=true;
+    if(r?.queued||r?.result==='queued'){m.dataset.saveState='queued';m.querySelector('[data-v108-same-owner-hint]').hidden=true;m.querySelectorAll('[data-v108-board], [data-v108-breed-choice]').forEach(input=>input.disabled=true);m.querySelector('[data-v108-choose-returning]').disabled=true;status.textContent='';status.dataset.mode='queued';btn.textContent='Queued';
+        showBookingSaveCheck(status,r,()=>{
+            m.dataset.saveState='success';
+            summaryDetail.textContent='Stay saved. Open Care to find this stay and share the care form.';
+            btn.hidden=true;
+            m.querySelector('.v108-modal-actions [data-v108-close]').textContent='Done';
+            window.dispatchEvent(new CustomEvent('waffle:phase4-data-changed',{detail:{source:'boarding-create'}}));
+        });m.querySelector('[data-v108-add-another]').hidden=false;return;}
     m.dataset.saveState='success';const completedPayload=Object.freeze({...payload});m._completedPayload=completedPayload;m.querySelector('[data-v108-same-owner-hint]').hidden=true;m.querySelector('.v108-modal-actions [data-v108-close]').textContent='Done';m.dataset.intakeLink=String(r?.intake?.link||'');m.querySelectorAll('[data-v108-board], [data-v108-breed-choice]').forEach(input=>input.disabled=true);m.querySelector('[data-v108-choose-returning]').disabled=true;const result=m.querySelector('[data-v108-intake-result]');result.replaceChildren();result.hidden=false;
     if(m.dataset.intakeLink){const handoff={link:m.dataset.intakeLink,dogName:payload.dogName,startDate:payload.startDate,endDate:payload.endDate};try{const rendered=window.WAFFLE_OWNER_HANDOFF?.render?.(result,handoff,{compact:true});if(rendered instanceof Node&&rendered!==result&&!rendered.parentNode)result.appendChild(rendered);if(!rendered)throw new Error('Owner care link is unavailable.');}catch(error){console.warn('Owner care handoff could not render.',error);result.textContent='Stay added. The care link could not be displayed. Find the guest in Care to continue.';}}
     else{const msg=document.createElement('span');msg.textContent='Stay added. No care link was returned. Find the guest in Care to continue.';result.appendChild(msg);}

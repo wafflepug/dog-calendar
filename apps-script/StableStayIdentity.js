@@ -439,6 +439,16 @@ function writeStayMutationReceiptV11225_(sheet, row, receipt) {
   return row;
 }
 
+function bookingSaveStatus_(data) {
+  var id = String(data.saveId || "").trim();
+  var stayId = String(data.stayId || "").trim().toLowerCase();
+  if (!/^[a-z0-9_-]{1,120}$/i.test(id) || !validStayIdV11225_(stayId)) throw new Error("A save ID and Stay ID are required.");
+  var sheet = getTargetSheet_().getParent().getSheetByName(STAY_RECEIPT_SHEET_V11225_);
+  var receipt = sheet && getStayMutationReceiptV11225_(sheet, findStayMutationReceiptV11225_(sheet, id));
+  if (!receipt || receipt.stayId.toLowerCase() !== stayId) return {result:"success", saveStatus:"unconfirmed"};
+  return {result:"success", saveStatus:receipt.state === "succeeded" ? "saved" : "unconfirmed"};
+}
+
 function getStayMutationReceiptV11225_(sheet, row) {
   if (row < 2) return null;
   var value = sheet.getRange(row, 1, 1, STAY_RECEIPT_HEADERS_V11225_.length).getValues()[0];

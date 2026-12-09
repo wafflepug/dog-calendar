@@ -130,14 +130,19 @@
       const action = String(payload?.action || '');
       try {
         const result = await base(payload);
-        if (friendly[action]) showToast('Saved ✓', friendly[action], { kind: 'success', duration: 2200 });
+        if (friendly[action] && (result?.queued || result?.result === 'queued')) {
+          showToast('Queued', 'Waiting for sync', { kind: 'info', duration: 2200 });
+        } else if (friendly[action] && result?.result === 'success') {
+          showToast('Saved ✓', friendly[action], { kind: 'success', duration: 2200 });
+        }
         return result;
       } catch (error) {
         if (friendly[action]) {
           const retryPayload = { ...(payload || {}) };
           showToast('Couldn’t save', error?.message || 'Please try again.', {
             kind: 'error', duration: 6500,
-            actions: [{ label: 'Retry', primary: true, onClick: () => wrapped(retryPayload).catch(() => {}) }]
+            actions: ['create_boarding', 'create_potential', 'update_potential', 'confirm_potential'].includes(action)
+              ? [] : [{ label: 'Retry', primary: true, onClick: () => wrapped(retryPayload).catch(() => {}) }]
           });
         }
         throw error;
@@ -227,8 +232,12 @@
     if (kind) setTimeout(() => sheet.querySelector(`[data-v10-quick-action="${CSS.escape(kind)}"]`)?.focus(), 60);
   }
 
-  function openProfile(stayKey) {
-    if (stayKey) window.location.href = 'directory.html?stayKey=' + encodeURIComponent(stayKey);
+  function openProfile(stayKey, stayId, dogId) {
+    if (!stayKey) return;
+    const identity = new URLSearchParams({stayKey});
+    if (stayId) identity.set('stayId', stayId);
+    if (dogId) identity.set('dogId', dogId);
+    window.location.href = 'directory.html?' + identity;
   }
 
   function ensureMobileNav() {
@@ -258,7 +267,7 @@
     modal.innerHTML = `
       <div class="v108-modal-card v1118-search-card">
         <div class="v108-modal-head v1118-sticky-head"><div><small>FIND A DOG</small><h3>🔎 Waffle Search</h3><p>Current, upcoming, past stays, Potential Stays and Meet & Greets.</p></div><button type="button" data-v1118-search-close aria-label="Close">×</button></div>
-        <div class="v1118-search-input-wrap"><input type="search" data-v1118-search-input placeholder="Search dog, breed or owner…" autocomplete="off"></div>
+        <div class="v1118-search-input-wrap"><input type="search" data-v1118-search-input aria-label="Search pets" placeholder="Search pet, owner, breed or Dog ID…" autocomplete="off"></div>
         <div class="v1118-search-results" data-v1118-search-results>${skeletonRows(4)}</div>
       </div>`;
     document.body.appendChild(modal);
@@ -274,7 +283,7 @@
         return;
       }
       const stay = event.target.closest('[data-v1118-search-stay]');
-      if (stay) openProfile(stay.dataset.v1118SearchStay);
+      if (stay) openProfile(stay.dataset.v1118SearchStay, stay.dataset.stayId, stay.dataset.dogId);
       if (event.target.closest('[data-v1118-search-calendar]')) window.location.href = 'index.html';
     });
     return modal;
@@ -306,17 +315,40 @@
           queryAppsScript({ action: 'get_past_guest_directory', limit: 200 }, { maxAttempts: 2, timeoutMs: 35000 }).catch(() => ({ bookings: [], summaries: [] }))
         ]);
       }
-      const summaryMap = new Map();
-      [...(current.summaries || []), ...(past.summaries || [])].forEach(summary => { if (summary?.stayKey) summaryMap.set(String(summary.stayKey), summary); });
+      const summaries = [...(current.summaries || []), ...(past.summaries || [])];
+      const summaryByStayId = new Map(summaries.filter(row => row?.stayId).map(row => [String(row.stayId), row]));
+      const summaryByKey = new Map();
+      for (const summary of summaries) {
+        if (!summary?.stayKey) continue;
+        summaryByKey.set(summary.stayKey, summaryByKey.has(summary.stayKey) ? null : summary);
+      }
+      const keyCounts = new Map();
+      for (const booking of [...(current.bookings || []), ...(past.bookings || [])]) {
+        const key = stayKeyForBooking(booking);
+        keyCounts.set(key, (keyCounts.get(key) || 0) + 1);
+      }
       const rows = [];
       const seen = new Set();
       const addBooking = (booking, status) => {
         const stayKey = stayKeyForBooking(booking);
-        const key = status + '|' + stayKey;
+        const stayId = String(booking.stayId || '');
+        const dogId = String(booking.dogId || '');
+        const key = stayId || (status + '|' + stayKey + '|' + dogId);
         if (!stayKey || seen.has(key)) return;
         seen.add(key);
-        const summary = summaryMap.get(stayKey) || {};
-        rows.push({ type: 'stay', stayKey, dogName: String(booking.dogName || 'Guest'), breed: String(booking.breed || ''), ownerName: String(booking.ownerName || booking.owner || ''), startDate: String(booking.startDate || ''), endDate: String(booking.endDate || booking.startDate || ''), status, photo: String(summary?.dogPhoto?.previewUrl || summary?.dogPhoto?.url || '') });
+        const summary = summaryByStayId.get(stayId) || (keyCounts.get(stayKey) === 1 ? summaryByKey.get(stayKey) : null);
+        const photo = booking.dogPhoto || summary?.dogPhoto;
+        const rawNumber = String(booking.dogNumber || summary?.dogNumber || '');
+        const dogNumber = /^#?\d{1,5}$/.test(rawNumber) ? '#' + rawNumber.replace('#', '').padStart(5, '0') : '';
+        rows.push({
+          type: 'stay', stayKey, stayId, dogId, dogNumber, status,
+          dogName: String(booking.dogName || 'Guest'), breed: String(booking.breed || ''),
+          ownerName: String(booking.ownerName || booking.owner || ''),
+          startDate: String(booking.startDate || ''), endDate: String(booking.endDate || booking.startDate || ''),
+          photo: v10HomeThumbnailUrl(photo?.previewUrl || photo?.url || ''),
+          species: booking.species === 'cat' ? 'cat' : 'dog',
+          ambiguous: keyCounts.get(stayKey) > 1 && !stayId
+        });
       };
       (current.bookings || []).forEach(b => addBooking(b, String(b.startDate || '') > today() ? 'UPCOMING' : 'AT HOME'));
       (past.bookings || []).forEach(b => addBooking(b, 'PAST STAY'));
@@ -338,24 +370,36 @@
     return state.searchLoading;
   }
 
+  function searchDates(start, end) {
+    const format = value => {
+      const date = new Date(value + 'T12:00:00');
+      return Number.isNaN(date.getTime()) ? dateText(value) : date.toLocaleDateString('en-AU', { day:'numeric', month:'short', year:'numeric' });
+    };
+    return format(start) + (end && end !== start ? ' – ' + format(end) : '');
+  }
+
   function renderSearchResults(query) {
     const host = document.querySelector('[data-v1118-search-results]');
     if (!host) return;
     const text = String(query || '').trim().toLowerCase();
     const rows = (state.searchData || [])
-      .filter(row => !text || [row.dogName, row.breed, row.ownerName, row.status].join(' ').toLowerCase().includes(text))
+      .filter(row => !text || [row.dogName, row.breed, row.ownerName, row.status, row.dogNumber ? "Dog ID " + row.dogNumber : ""].join(' ').toLowerCase().includes(text))
       .sort((a, b) => {
         const w = status => ['AT HOME', 'UPCOMING', 'MEET & GREET', 'POTENTIAL'].includes(status) ? 0 : 1;
         return w(a.status) - w(b.status) || a.dogName.localeCompare(b.dogName);
       }).slice(0, 60);
     if (!rows.length) {
-      host.innerHTML = `<div class="v1118-empty"><span>🔎</span><strong>No dogs match “${esc(query)}”.</strong><small>Try the dog’s name, breed or owner.</small></div>`;
+      host.innerHTML = `<div class="v1118-empty"><span>🔎</span><strong>No dogs match “${esc(query)}”.</strong><small>Try the pet’s name, owner, breed or Dog ID.</small></div>`;
       return;
     }
     host.innerHTML = rows.map(row => `
-      <button type="button" class="v1118-search-result" ${row.type === 'stay' ? `data-v1118-search-stay="${esc(row.stayKey)}"` : 'data-v1118-search-calendar'}>
-        <span class="v1118-search-photo">${row.photo ? `<img src="${esc(row.photo)}" alt="" loading="lazy">` : '🐶'}</span>
-        <span class="v1118-search-copy"><strong>${esc(row.dogName)}</strong><span>${esc(row.breed || 'Breed not recorded')}${row.ownerName ? ` · ${esc(row.ownerName)}` : ''}</span><small>${row.startDate ? `${esc(dateText(row.startDate))}${row.endDate && row.endDate !== row.startDate ? ` → ${esc(dateText(row.endDate))}` : ''}` : ''}</small></span>
+      <button type="button" class="v1118-search-result" ${row.ambiguous ? 'disabled' : ''} ${row.type === 'stay' ? `data-v1118-search-stay="${esc(row.stayKey)}" data-stay-id="${esc(row.stayId)}" data-dog-id="${esc(row.dogId)}"` : 'data-v1118-search-calendar'}>
+        <span class="v1118-search-photo" aria-hidden="true">${row.photo ? `<img src="${esc(row.photo)}" alt="" loading="lazy" decoding="async">` : `<span class="wh-home-portrait" data-pet-species="${row.species === 'cat' ? 'cat' : 'dog'}"></span>`}</span>
+        <span class="v1118-search-copy">
+          <strong>${esc(row.dogName)}</strong>
+          <span>${[row.dogNumber && 'Dog ID ' + row.dogNumber, row.ownerName, row.breed].filter(Boolean).map(esc).join(' · ')}</span>
+          <small>${row.startDate ? esc(searchDates(row.startDate, row.endDate)) : ''}${row.ambiguous ? ' · Review in Guests' : ''}</small>
+        </span>
         <span class="v1118-status-chip ${statusClass(row.status)}">${esc(row.status)}</span>
       </button>`).join('');
   }
