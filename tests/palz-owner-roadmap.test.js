@@ -25,7 +25,7 @@ function fixture() {
   }
   const spreadsheet = {getSheetByName:name=>tabs.get(name),insertSheet:name=>{const sheet=makeSheet();tabs.set(name,sheet);return sheet;}};
   const key = 'owner-access-key-with-32-characters-or-more';
-  const utilities = {DigestAlgorithm:{SHA_256:'sha256'},computeDigest:digest,getUuid:()=>crypto.randomUUID(),
+  const utilities = {Charset:{UTF_8:'UTF-8'},DigestAlgorithm:{SHA_256:'sha256'},computeDigest:digest,getUuid:()=>crypto.randomUUID(),
     base64EncodeWebSafe:value=>Buffer.from(value).toString('base64url'),
     formatDate:(_,__,format)=>format==='HH:mm'?'11:00':'2026-11-24'};
   const ctx = vm.createContext({
@@ -42,7 +42,7 @@ function fixture() {
     sitterHandoverRead_:()=>({times:{dropoffTime:'09:00',pickupTime:'16:00'},revision:'r1'}),
     sitterDate_:value=>value,sitterTime_:value=>value,makeIntakeToken_:()=> 'a'.repeat(64)
   });
-  vm.runInContext(['PrivateSales.js','CareSchedule.js','CareRecordIdentity.js','PalzOwnerStay.js'].map(source).join('\n'),ctx);
+  vm.runInContext(['PrivateSales.js','CareSchedule.js','BelongingsReturns.js','CareRecordIdentity.js','PalzOwnerStay.js'].map(source).join('\n'),ctx);
   return {ctx,tabs,key};
 }
 
@@ -258,4 +258,28 @@ test('a shared Sales extension requires the new dates and can be retried without
   assert.equal(ctx.privateSalesLedger_(request).records[stayId].revision,updated.revision);
   assert.equal(ctx.privateSalesLedger_({operation:'read',stayId}).records[stayId].endDate,'2026-11-27');
   assert.equal(tabs.get('Palz_Private_Sales').getLastRow(),3);
+});
+
+test('belongings return progress merges per-item edits and survives reopening an exact stay', () => {
+  const {ctx,tabs} = fixture();
+  const id = {stayId,dogId,stayKey:booking.stayKey};
+  ctx.BELONGINGS_ITEM_CONFIG_ = [{key:'beds',label:'Beds'}, {key:'toys',label:'Toys'}];
+  const record = {identity:id, items:{beds:{present:true,description:'Blue bed'},toys:{present:true}},photos:[]};
+  ctx.getGuestBelongingsDetail_ = () => record;
+  const read = () => ctx.belongingsReturns_(id,false);
+  const save = (entry, returned) => ctx.belongingsReturns_({...id,itemKey:entry.key,signature:entry.signature,expectedRevision:entry.revision,returned},true);
+  const [bed,toy] = read().items;
+  assert.equal(tabs.size,0);
+  save(bed,true);
+  save(toy,true);
+  save(toy,true);
+  assert.deepEqual(Array.from(read().items,item=>item.returned),[true,true]);
+  assert.throws(()=>save(bed,false),/another sitter/);
+  save(read().items[0],false);
+  assert.deepEqual(Array.from(read().items,item=>item.returned),[false,true]);
+  record.items.toys.description = 'A different toy';
+  assert.equal(read().items[1].returned,false);
+  assert.throws(()=>save(toy,true),/inventory item changed/);
+  record.identity = {...id,dogId:'another-dog'};
+  assert.throws(read,/do not match/);
 });

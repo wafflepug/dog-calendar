@@ -149,3 +149,22 @@ function booking(name, start, end, id, bookingDogId=dogId, owner='Ada') {
 }
 
 console.log('Care history and inheritance backend fixtures passed.');
+
+{
+  const older = booking('Milo','2026-08-01','2026-08-04',blankStayId);
+  const latest = booking('Milo','2026-09-04','2026-09-06',stayId);
+  const records = [
+    {stayKey:key('Milo',older[3],older[4]),endDate:older[4],
+      intakeAttributes:{foodAmount:'One cup',medicationInstructions:'With breakfast',sleepLocation:'Bed'},riskFlags:{}},
+    {stayKey:key('Milo',latest[3],latest[4]),endDate:latest[4],
+      intakeAttributes:{foodAmount:'Half a cup',medicationInstructions:'With dinner',sleepLocation:'Bed'},riskFlags:{escapeRisk:true}}
+  ];
+  const profile = build([headers,older,latest],records,[]).sandbox.history({dogId}).latestCompletedProfile;
+  assert.deepEqual(JSON.parse(JSON.stringify(profile.careComparison)), {
+    previousEndDate:older[4],changes:[
+      {label:'Medication',previous:'With breakfast',current:'With dinner'},
+      {label:'Escape risk',previous:'',current:'Yes'},
+      {label:'Food amount',previous:'One cup',current:'Half a cup'}
+    ]
+  });
+}

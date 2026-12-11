@@ -3162,6 +3162,7 @@ var READ_ONLY_SHEET_ACTIONS_ = {
   get_intake_prefill: true,
   get_belongings: true,
   get_care_routine_log: true,
+  get_belongings_returns: true,
   get_care_schedule: true,
   get_today_care_schedule: true,
   get_prearrival_checks: true,
@@ -3641,6 +3642,7 @@ function processReadOnlySheetAction_(data) {
   if (action === "get_sitter_roster_pickups") return getSitterRosterPickups_();
   if (action === "get_sitter_handover") return getSitterHandover_(data);
 
+  if (action === "get_belongings_returns") return belongingsReturns_(data, false);
   if (action === "get_care_schedule") return careScheduleGet_(data);
   if (action === "get_today_care_schedule") return careScheduleToday_();
   if (action === "get_prearrival_checks") return palzPrearrivalChecks_();
@@ -4334,7 +4336,12 @@ function getV108DogHistory_(data) {
     if (completed) completedStayByKey[stay.stayKey] = stay;
   });
   var latestCompletedCare = null;
-  var comparedCareFields = { feedingTimes:"Feeding times", foodAmount:"Food amount", foodBrandType:"Food", foodAllergies:"Food allergies", medicationInstructions:"Medication", walksPerDay:"Walks per day", sleepLocation:"Sleep location" };
+  var routineCareFields = { feedingTimes:"Feeding times", foodAmount:"Food amount", foodBrandType:"Food", walksPerDay:"Walks per day", sleepLocation:"Sleep location" };
+  function careAnswer(value) {
+    if (value === true) return "Yes";
+    if (value === false) return "No";
+    return value == null ? "" : String(value).trim();
+  }
   function hasHistoryCareValues(values, riskFlagsOnly) {
     return Object.keys(values || {}).some(function(key) {
       var value = values[key];
@@ -4348,12 +4355,29 @@ function getV108DogHistory_(data) {
     var completedProfile = completedRecord.intakeAttributes || {}, completedFlags = completedRecord.riskFlags || {};
     if (!hasHistoryCareValues(completedProfile, false) && !hasHistoryCareValues(completedFlags, true)) continue;
     if (latestCompletedCare) {
-      latestCompletedCare.changedFields = Object.keys(comparedCareFields).filter(function(field) {
-        return String(latestCompletedCare.intakeAttributes[field] || "").trim() !== String(completedProfile[field] || "").trim();
-      }).map(function(field) { return comparedCareFields[field]; });
-      if (["foodAllergy","medicated","escapeRisk","separationAnxiety","weightManagement"].some(function(flag) {
-        return (latestCompletedCare.riskFlags[flag] === true) !== (completedFlags[flag] === true);
-      })) latestCompletedCare.changedFields.push("Safety alerts");
+      if (completedRecord.stayKey === latestCompletedCare.sourceStayKey) continue;
+      var changes = [];
+      function compare(label, previous, current) {
+        previous = careAnswer(previous);
+        current = careAnswer(current);
+        if (previous !== current) changes.push({label:label, previous:previous, current:current});
+      }
+      compare("Medication", completedProfile.medicationInstructions, latestCompletedCare.intakeAttributes.medicationInstructions);
+      compare("Food allergies", completedProfile.foodAllergies, latestCompletedCare.intakeAttributes.foodAllergies);
+      var safetyLabels = {medicated:"Medication alert", foodAllergy:"Food allergy alert", escapeRisk:"Escape risk", separationAnxiety:"Separation anxiety", weightManagement:"Weight management"};
+      Object.keys(safetyLabels).forEach(function(key) {
+        compare(safetyLabels[key], completedFlags[key], latestCompletedCare.riskFlags[key]);
+      });
+      Object.keys(routineCareFields).forEach(function(key) {
+        compare(routineCareFields[key], completedProfile[key], latestCompletedCare.intakeAttributes[key]);
+      });
+      latestCompletedCare.careComparison = {previousEndDate:completedStay.endDate, changes:changes};
+      latestCompletedCare.changedFields = changes.reduce(function(labels, change) {
+        var isAlert = Object.keys(safetyLabels).some(function(key) { return safetyLabels[key] === change.label; });
+        var label = isAlert ? "Safety alerts" : change.label;
+        if (labels.indexOf(label) < 0) labels.push(label);
+        return labels;
+      }, []);
       break;
     }
     latestCompletedCare = {
@@ -5178,6 +5202,7 @@ function processSheetAction_(data) {
     if (data.action === "save_sitter_handover") return saveSitterHandover_(data);
 
     if (data.action === "record_care_routine_event") return recordCareRoutineEvent_(data);
+    if (data.action === "set_belonging_returned") return belongingsReturns_(data, true);
     if (data.action === "save_care_schedule") return careScheduleSave_(data);
     if (data.action === "complete_scheduled_care") return careScheduleComplete_(data);
 

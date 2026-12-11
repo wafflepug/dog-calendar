@@ -20,10 +20,11 @@ test('Care rounds isolate same-name stays and require explicit medication confir
     window.getWaffleCachedResponse = async () => null;
     const tasks = [
       { eventId:'walk-a', stayId:'stay-a', dogId:'dog-a', stayKey:'milo|a', dogName:'Milo', type:'walk', date:'2026-12-10', time:'08:00', overdue:true },
-      { eventId:'med-b', stayId:'stay-b', dogId:'dog-b', stayKey:'milo|b', dogName:'Milo', type:'medication', date:'2026-12-10', time:'09:00' }
+      { eventId:'med-b', stayId:'stay-b', dogId:'dog-b', stayKey:'milo|b', dogName:'Milo', type:'medication', date:'2026-12-10', time:'10:00' },
+      { eventId:'late', stayId:'stay-c', dogId:'dog-c', stayKey:'c', dogName:'Luna', type:'feeding', date:'2026-12-10', time:'10:01' }
     ];
     window.queryAppsScript = async ({action}) => action === 'get_today_care_schedule'
-      ? {result:'success',tasks:structuredClone(tasks)} : {result:'success',checks:[]};
+      ? {result:'success',time:'08:00',date:'2026-12-10',tasks:structuredClone(tasks)} : {result:'success',checks:[]};
     window.writes = [];
     window.sendPayloadToAppsScript = async payload => {
       window.writes.push(payload);
@@ -34,7 +35,7 @@ test('Care rounds isolate same-name stays and require explicit medication confir
     };
   });
   await page.addScriptTag({ path: 'care-schedule.js' });
-  await page.getByText('Care rounds · 2 remaining').click();
+  await page.getByText('Care rounds · 3 remaining').click();
   await page.getByRole('button', { name:'Start care round' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -47,7 +48,10 @@ test('Care rounds isolate same-name stays and require explicit medication confir
   await dialog.getByRole('button', {name:/Confirm given/}).click();
   await expect(dialog.getByRole('status')).toContainText('Save could not be confirmed');
   await dialog.getByRole('button', {name:/Check save status/}).click();
-  await expect(dialog.getByRole('heading', {name:'Care round complete'})).toBeVisible();
+  await expect(dialog.getByRole('heading', {name:'Nothing due in the next two hours'})).toBeVisible();
+  await expect(dialog).toContainText('Next up at 10:01 · Luna · Feeding');
+  await dialog.getByRole('button', {name:'Full day'}).click();
+  await expect(dialog.getByRole('link', {name:'View care instructions'})).toHaveAttribute('href', /stayId=stay-c/);
   expect(await page.evaluate(() => window.writes.map(({eventId,stayId,medicationConfirmed}) => [eventId,stayId,medicationConfirmed])))
     .toEqual([['walk-a','stay-a',false],['med-b','stay-b',true]]);
 });
@@ -122,4 +126,58 @@ test('a waitlisted request moves to the top when capacity opens', async ({ page 
   await page.evaluate(() => { window.available = true; renderV10PotentialPipeline(window.events); });
   await expect(page.locator('#whHomePotentials article').first()).toContainText('Pip');
   await expect(page.getByText('Dates may be available',{exact:true})).toBeVisible();
+});
+
+test('return checklist loads on demand and a second sitter sees the saved items and photos', async ({browser}) => {
+  const record = {result:'success',stayId:'stay-1',dogId:'dog-1',stayKey:'milo|1',photos:[{label:'Blue bed',previewUrl:'https://example.test/blue-bed.jpg'}],
+    items:[{key:'beds',label:'Beds',description:'Blue bed',present:true,returned:false,revision:'',signature:'one'},
+      {key:'leads',label:'Lead',description:'',present:true,returned:false,revision:'',signature:'two'}]};
+  let reads = 0;
+  async function sitter() {
+    const page = await browser.newPage({viewport:{width:320,height:640}});
+    await page.setContent('<main></main>');
+    await page.exposeFunction('queryAppsScript', () => { reads++; return record; });
+    await page.exposeFunction('sendPayloadToAppsScript', change => {
+      expect(change).toMatchObject({action:'set_belonging_returned',itemKey:'beds',stayId:'stay-1',expectedRevision:'',returned:true});
+      record.items[0].returned = true;
+      record.items[0].revision = 'r1';
+      return record;
+    });
+    await page.route('https://example.test/**', route => route.abort());
+    await page.addScriptTag({content:section('waffle-app.js','function mountBelongingsReturns','async function openTodayActionPhotos')});
+    await page.evaluate(() => {
+      window.v110PhotoThumbnailUrl = p => p.previewUrl;
+      mountBelongingsReturns(document.querySelector('main'),{stayId:'stay-1',dogId:'dog-1',stayKey:'milo|1'});
+    });
+    return page;
+  }
+  const first = await sitter(), second = await sitter();
+  expect(reads).toBe(0);
+  await first.getByText('Return checklist').click();
+  await expect(first.locator('label').first().getByRole('img')).toHaveAttribute('alt','Blue bed');
+  await first.getByRole('checkbox',{name:/Beds/}).check();
+  await expect(first.locator('summary')).toContainText('1 of 2 returned');
+  await second.getByText('Return checklist').click();
+  await expect(second.getByRole('checkbox',{name:/Beds/})).toBeChecked();
+  await expect(second.getByRole('checkbox',{name:'Lead'})).not.toBeChecked();
+  await first.close();
+  await second.close();
+});
+
+test('returning care shows dated previous and latest answers on a narrow screen', async ({page}) => {
+  await page.setViewportSize({width:320,height:640});
+  await page.setContent('<main></main>');
+  await page.addStyleTag({content:section('waffle-runtime.css','.palz-care-changes {','.palz-belongings-returns {')});
+  await page.addScriptTag({content:section('phase4-booking.js','function returningCareChanges','function returningCareSummary')});
+  await page.evaluate(() => {
+    window.C = () => ({fmt:value=>value,esc:value=>String(value).replace(/</g,'&lt;')});
+    document.querySelector('main').innerHTML = returningCareChanges({sourceEndDate:'2026-11-20',
+      careComparison:{previousEndDate:'2026-10-02',changes:[{label:'Medication',previous:'',current:'After breakfast'},
+        {label:'Food amount',previous:'One cup',current:'Half a cup <per meal>'}]}});
+  });
+  const rows = page.getByRole('table').getByRole('row');
+  await expect(rows.nth(0)).toContainText('2026-11-20');
+  await expect(rows.nth(1).getByRole('cell').first()).toHaveText('Not recorded');
+  await expect(rows.nth(2).getByRole('cell').last()).toHaveText('Half a cup <per meal>');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

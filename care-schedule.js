@@ -96,6 +96,10 @@
     <header><h2 id="palzCareRoundTitle">Care rounds</h2>
       <form method="dialog"><button type="submit" aria-label="Close care round">×</button></form>
     </header>
+    <div class="palz-round-scope" role="group" aria-label="Care round time window">
+      <button type="button" data-round-scope="due" aria-pressed="true">Due now</button>
+      <button type="button" data-round-scope="day" aria-pressed="false">Full day</button>
+    </div>
     <p data-round-progress></p>
     <h3 data-round-pet tabindex="-1"></h3>
     <div data-round-tasks></div>
@@ -111,10 +115,22 @@
   const next = round.querySelector('[data-round-next]');
   let tasks = [], reading = false, saving = false, readAgain = false, selectedStay = '';
   let medicationToConfirm = '', uncertainTask = '';
-  const remaining = () => tasks.filter(task => !task.completedAt && task.date === getLocalTodayDateString());
+  let scope = 'due', scheduleDate = '', scheduleTime = '';
+  const remaining = () => tasks.filter(task => !task.completedAt && task.date === (scheduleDate || getLocalTodayDateString()));
+  const minutes = time => {
+    const [hours, mins] = time.split(':').map(Number);
+    return hours * 60 + mins;
+  };
+  function roundTasks() {
+    const all = remaining();
+    if (scope === 'day') return all;
+    const now = new Date();
+    const current = scheduleTime ? minutes(scheduleTime) : now.getHours() * 60 + now.getMinutes();
+    return all.filter(task => task.overdue || minutes(task.time) <= current + 120);
+  }
   function groups() {
     const pets = new Map();
-    for (const task of remaining()) {
+    for (const task of roundTasks()) {
       if (!pets.has(task.stayId)) pets.set(task.stayId, []);
       pets.get(task.stayId).push(task);
     }
@@ -125,9 +141,15 @@
     const index = Math.max(0, pets.findIndex(pet => pet[0].stayId === selectedStay));
     const items = pets[index] || [];
     selectedStay = items[0]?.stayId || '';
-    const taskCount = remaining().length;
-    progress.textContent = items.length ? 'Pet ' + (index + 1) + ' of ' + pets.length + ' · ' + taskCount + ' remaining' : '';
-    petTitle.textContent = items[0]?.dogName || 'Care round complete';
+    const taskCount = roundTasks().length;
+    const later = !items.length && remaining()[0];
+    progress.textContent = items.length ? 'Pet ' + (index + 1) + ' of ' + pets.length + ' · ' + taskCount + ' remaining' :
+      later ? 'Next up at ' + later.time + ' · ' + later.dogName + ' · ' + labels[later.type] : '';
+    petTitle.textContent = items[0]?.dogName || (later ? 'Nothing due in the next two hours' : 'Care round complete');
+    round.querySelectorAll('[data-round-scope]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.roundScope === scope));
+      button.disabled = saving;
+    });
     previous.hidden = !items.length;
     next.hidden = !items.length;
     previous.disabled = saving || index === 0;
@@ -166,6 +188,8 @@
       const result = await request('get_today_care_schedule', {}, false, {maxAttempts:1, timeoutMs:15000, dedupe:false});
       if (!Array.isArray(result.tasks)) throw Error('Scheduled care is unavailable.');
       tasks = result.tasks;
+      scheduleDate = result.date || '';
+      scheduleTime = result.time || '';
       updateScheduleSummary();
       if (round.open) {
         const focused = document.activeElement?.dataset.careDone;
@@ -192,9 +216,19 @@
     roundStatus.textContent = '';
     renderRound(true);
   }
+  round.querySelectorAll('[data-round-scope]').forEach(button => {
+    button.onclick = () => {
+      if (saving) return;
+      scope = button.dataset.roundScope;
+      medicationToConfirm = '';
+      roundStatus.textContent = '';
+      renderRound();
+    };
+  });
   previous.onclick = () => move(-1);
   next.onclick = () => move(1);
   launch.onclick = () => {
+    scope = 'due';
     selectedStay = '';
     roundStatus.textContent = '';
     round.showModal();
