@@ -143,7 +143,7 @@
     selectedStay = items[0]?.stayId || '';
     const taskCount = roundTasks().length;
     const later = !items.length && remaining()[0];
-    progress.textContent = items.length ? 'Pet ' + (index + 1) + ' of ' + pets.length + ' · ' + taskCount + ' remaining' :
+    progress.textContent = items.length ? 'Pet ' + (index + 1) + ' of ' + pets.length + ' · ' + taskCount + (scope === 'due' ? ' overdue or due within 2 hours' : ' remaining today') :
       later ? 'Next up at ' + later.time + ' · ' + later.dogName + ' · ' + labels[later.type] : '';
     petTitle.textContent = items[0]?.dogName || (later ? 'Nothing due in the next two hours' : 'Care round complete');
     round.querySelectorAll('[data-round-scope]').forEach(button => {

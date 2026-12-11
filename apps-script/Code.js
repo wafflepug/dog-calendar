@@ -4349,9 +4349,15 @@ function getV108DogHistory_(data) {
       return typeof value === "boolean" || (value !== null && value !== undefined && String(value).trim() !== "");
     });
   }
-  for (var completedIndex = 0; completedIndex < records.length; completedIndex++) {
-    var completedRecord = records[completedIndex], completedStay = completedStayByKey[String(completedRecord.stayKey || "")];
-    if (!completedStay) continue;
+  function completedDate(stay) { return normalizeDateValue_(stay.actualCheckoutDate || "") || stay.endDate; }
+  var completedRecords = records.filter(function(record) {
+    var stay = completedStayByKey[record.stayKey];
+    return stay && (!record.stayId || record.stayId === stay.stayId) && (!record.dogId || record.dogId === stay.dogId);
+  }).sort(function(a,b) {
+    return completedDate(completedStayByKey[b.stayKey]).localeCompare(completedDate(completedStayByKey[a.stayKey]));
+  });
+  for (var completedIndex = 0; completedIndex < completedRecords.length; completedIndex++) {
+    var completedRecord = completedRecords[completedIndex], completedStay = completedStayByKey[completedRecord.stayKey];
     var completedProfile = completedRecord.intakeAttributes || {}, completedFlags = completedRecord.riskFlags || {};
     if (!hasHistoryCareValues(completedProfile, false) && !hasHistoryCareValues(completedFlags, true)) continue;
     if (latestCompletedCare) {
@@ -4371,7 +4377,7 @@ function getV108DogHistory_(data) {
       Object.keys(routineCareFields).forEach(function(key) {
         compare(routineCareFields[key], completedProfile[key], latestCompletedCare.intakeAttributes[key]);
       });
-      latestCompletedCare.careComparison = {previousEndDate:completedStay.endDate, changes:changes};
+      latestCompletedCare.careComparison = {previousEndDate:completedDate(completedStay), changes:changes};
       latestCompletedCare.changedFields = changes.reduce(function(labels, change) {
         var isAlert = Object.keys(safetyLabels).some(function(key) { return safetyLabels[key] === change.label; });
         var label = isAlert ? "Safety alerts" : change.label;
@@ -4383,7 +4389,7 @@ function getV108DogHistory_(data) {
     latestCompletedCare = {
       sourceStayId: completedStay.stayId || "", sourceDogId: completedStay.dogId || "",
       sourceStayKey: completedStay.stayKey, sourceStartDate: completedStay.startDate,
-      sourceEndDate: completedStay.endDate,
+      sourceEndDate: completedStay.endDate, sourceCompletedDate: completedDate(completedStay),
       updatedAt: completedRecord.updatedAt instanceof Date ? completedRecord.updatedAt.toISOString() : String(completedRecord.updatedAt || ""),
       intakeAttributes: completedProfile, intakeAttributesSource: completedRecord.intakeAttributesSource || "",
       riskFlags: completedFlags

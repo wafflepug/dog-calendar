@@ -85,7 +85,7 @@ function returningCareChanges(profile) {
   const rows = comparison.changes.map(change => '<tr><th scope="row">'+C().esc(change.label)+'</th><td>'+
     C().esc(change.previous || 'Not recorded')+'</td><td>'+C().esc(change.current || 'Not recorded')+'</td></tr>').join('');
   return '<table class="palz-care-changes"><caption>What changed between stays</caption><thead><tr><th scope="col">Care detail</th>'+
-    '<th scope="col">Previous<br>'+date(comparison.previousEndDate)+'</th><th scope="col">Latest<br>'+date(profile.sourceEndDate)+
+    '<th scope="col">Previous<br>'+date(comparison.previousEndDate)+'</th><th scope="col">Latest<br>'+date(profile.sourceCompletedDate || profile.sourceEndDate)+
     '</th></tr></thead><tbody>'+rows+'</tbody></table>';
 }
 function returningCareSummary(profile, attributes, activeAlerts) {
