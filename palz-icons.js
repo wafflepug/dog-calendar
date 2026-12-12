@@ -49,7 +49,20 @@
     lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>'
   };
   function svg(name){if(!Object.prototype.hasOwnProperty.call(paths,name))name='paw';return '<svg class="palz-icon" data-palz-icon="'+name+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+(paths[name]||paths.paw)+'</svg>';}
-  window.PALZ_ICONS=Object.freeze({svg,names:Object.freeze(Object.keys(paths))});
+  const statuses = Object.freeze({
+    arriving: ['checkin', 'Arriving'],
+    staying: ['home', 'Staying'],
+    leaving: ['checkout', 'Leaving today'],
+    'checked-out': ['checkout', 'Checked out'],
+    completed: ['clock', 'Completed'],
+    'intake-received': ['tasks', 'Form received']
+  });
+  function status(name) {
+    if (!Object.hasOwn(statuses, name)) return '';
+    const [icon, label] = statuses[name];
+    return '<span class="palz-status-icon" data-palz-status="'+name+'" role="img" aria-label="'+label+'" title="'+label+'">'+svg(icon)+'</span>';
+  }
+  window.PALZ_ICONS=Object.freeze({svg,status,names:Object.freeze(Object.keys(paths))});
   const style=document.createElement('style');style.id='palzIconStyle';style.textContent=`
     .palz-icon{display:inline-block;width:20px;height:20px;flex:0 0 20px;vertical-align:-4px;pointer-events:none}
     .palz-inline-icon{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-right:.28em;line-height:1}

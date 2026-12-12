@@ -4479,3 +4479,82 @@ body[data-waffle-page="calendar"] #wh65Calendar [data-calendar-day-summary]:hove
   .palz-time-requests li { grid-template-columns:1fr; }
   .palz-time-requests li > div:first-of-type { grid-column:1; grid-row:auto; }
 }
+
+
+/* Shared stay indicators and quiet refresh feedback. */
+.palz-status-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--wh-text-muted, #53647b);
+  flex: none;
+}
+.palz-status-icon .palz-icon { width: 17px; height: 17px; }
+.palz-status-icon[data-palz-status="staying"],
+.palz-status-icon[data-palz-status="intake-received"] { color: #157146; }
+.palz-status-icon[data-palz-status="checked-out"],
+.palz-status-icon[data-palz-status="leaving"] { color: #a52b35; }
+body.dark-theme .palz-status-icon[data-palz-status="staying"],
+body.dark-theme .palz-status-icon[data-palz-status="intake-received"] { color: #86efac; }
+body.dark-theme .palz-status-icon[data-palz-status="checked-out"],
+body.dark-theme .palz-status-icon[data-palz-status="leaving"] { color: #fca5a5; }
+[data-calendar-day-list] li > a:has(.palz-status-icon) {
+  display: inline-flex;
+  gap: .35rem;
+  align-items: center;
+}
+html body .directory-card .directory-status-tag[data-palz-status-replaced],
+html body .directory-guest-tile-open:has(.directory-roster-name-line > [data-palz-status]:not([data-palz-status="intake-received"])) .directory-roster-status {
+  display: none !important;
+}
+body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-care-brief-freshness[data-state="refreshing"] {
+  display: none !important;
+}
+.palz-refresh-icon {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--wh-text, #172033);
+  background: var(--wh-surface, #fff);
+  border: 1px solid var(--wh-border, #ccd5e2);
+  border-radius: 12px;
+}
+.palz-refresh-icon .palz-inline-icon { margin: 0; }
+.palz-refresh-feedback { font-size: .82rem; color: var(--wh-text-muted, #526174); }
+.palz-refresh-feedback:empty { display: none; }
+@keyframes palz-refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.palz-refresh-icon,[data-care-brief-refresh])[aria-busy="true"] .palz-icon {
+    animation: palz-refresh-spin 900ms linear infinite;
+  }
+}
+
+[data-meet-field-error] { color: #a52b35; font-size: .875rem; font-weight: 600; }
+body.dark-theme [data-meet-field-error] { color: #fca5a5; }
+#customBookingModal input[aria-invalid="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
+
+@media (max-width: 820px) {
+  html body :is(#customBookingModal .meet-greet-actions, #potentialStayModal #potentialActionControls) {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--v10-card, #fff);
+    border-top: 1px solid var(--wh-border, #ccd5e2);
+    padding-block: 10px max(10px, env(safe-area-inset-bottom));
+  }
+  html body :is(#customBookingModal .meet-greet-actions, #potentialStayModal #potentialActionControls) > button {
+    min-height: 44px;
+  }
+  html body .directory-care-edit-dialog > footer {
+    align-items: flex-end;
+    padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  html body .directory-care-edit-dialog .directory-profile-save-bar {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  html body .directory-care-edit-dialog :is([data-save-belongings], [data-cancel-profile-edit]) {
+    min-height: 44px;
+    white-space: normal;
+  }
+}
