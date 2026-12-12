@@ -25,6 +25,8 @@ async function openBooking(page, overrides = {}) {
         latestCompletedProfile: { sourceDogId: dogB, sourceStayId: 'stay-luna-2', sourceStayKey: 'Luna|2025-01-01|2025-01-02', sourceStartDate: '2025-01-01', sourceEndDate: '2025-01-02', intakeAttributes: { foodBrandType: 'Lamb kibble' }, riskFlags: {} }
       }
     };
+    histories[dogA].latestCompletedProfile.careComparison = {previousEndDate:'2025-12-12',
+      changes:[{label:'Food allergies',previous:'Not known',current:'Chicken'}]};
     const identities = [
       { dogId: dogA, dogNumber: '00001', dogName: 'Luna', breed: 'Pug', ownerName: 'Alex', maskedPhoneTail: '•••• 1234' },
       { dogId: dogB, dogNumber: '00002', dogName: 'Luna', breed: 'Pug', ownerName: 'Other Owner', maskedPhoneTail: '•••• 5678' }
@@ -139,6 +141,8 @@ test('reviewed fields are editable, unchecked inheritance stays off, and retries
   await fillRequiredBooking(page);
   await page.locator('#p4DogIdentity').selectOption(dogA);
   await loadCareCollapsed(page);
+  const comparison = page.getByRole('table', {name:'What changed between stays'});
+  await expect(comparison.getByRole('cell')).toHaveText(['Not known','Chicken']);
   await page.locator('.p4-care-disclosure summary').click();
   await page.locator('[data-p4-care-profile="feedingTimes"]').fill('6:30 am');
   await page.locator('#p4CareConfirm').check();

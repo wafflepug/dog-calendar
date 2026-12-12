@@ -476,7 +476,7 @@
             <div class="v11217-modal-fact"><small>REQUESTED BY</small><strong data-v11217-requested-by></strong></div>
           </div>
           <div class="v11217-modal-preserve">The original booking dates will be preserved. This only updates the guest's operational status and early-checkout profile.</div>
-          <div class="v11217-field"><label for="v11217EarlyCheckoutNote">Optional checkout note</label><textarea id="v11217EarlyCheckoutNote" data-v11217-note maxlength="1000" placeholder="Add collection details or other context…"></textarea></div>
+          <div data-return-checklist></div><div class="v11217-field"><label for="v11217EarlyCheckoutNote">Optional checkout note</label><textarea id="v11217EarlyCheckoutNote" data-v11217-note maxlength="1000" placeholder="Add collection details or other context…"></textarea></div>
           <div class="v11217-action-feedback" data-v11217-feedback role="status" aria-live="polite" hidden><span data-v11217-feedback-message></span><button type="button" data-v11217-retry hidden>Retry early check-out</button></div>
         </div>
         <div class="v11217-discard-prompt" data-v11217-discard-prompt role="group" aria-label="Unsaved note confirmation" hidden><span>Discard this unsaved checkout note?</span><button type="button" data-v11217-discard-keep>Keep editing</button><button type="button" data-v11217-discard-confirm>Discard note</button></div>
@@ -590,6 +590,7 @@
     modal.querySelector('[data-v11217-discard-prompt]').hidden = true;
     modal.querySelector('[data-v11217-feedback]').hidden = true;
     modal.hidden = false;
+    window.mountBelongingsReturns?.(modal.querySelector('[data-return-checklist]'), p);
     sizeEarlyNote(modal);
     window.setTimeout(() => modal.querySelector('[data-v11217-note]')?.focus(), 0);
   }
@@ -825,7 +826,7 @@
       <div class="v11217-guided-checklist"><section class="v11217-guided-evidence" data-v11217-guided-belongings-section><strong>Belongings</strong><p data-palz-belongings-preview hidden></p><details data-v11217-guided-belongings-details><summary data-v11217-guided-belongings-summary></summary><div data-v11217-guided-belongings></div></details><div class="v11217-guided-unknown" data-v11217-guided-belongings-unknown hidden>Not available in this summary</div></section><section class="v11217-guided-evidence" data-v11217-guided-medication-section><strong>Medication</strong><div data-v11217-guided-medication></div><div class="v11217-guided-unknown" data-v11217-guided-medication-unknown hidden>Not available in this summary</div></section></div>
       </section>
       <div class="v11217-guided-missing" data-v11217-guided-missing hidden><span data-v11217-guided-missing-message>Review saved care before handover.</span><button type="button" data-v11217-guided-review-care>Review missing details</button></div>
-      <div class="v11217-field"><label for="v11217GuidedCheckoutNote">Departure note (optional)</label><textarea id="v11217GuidedCheckoutNote" data-v11217-guided-note rows="2" maxlength="1000" placeholder="Optional handover details…"></textarea></div>
+      <div data-return-checklist></div><div class="v11217-field"><label for="v11217GuidedCheckoutNote">Departure note (optional)</label><textarea id="v11217GuidedCheckoutNote" data-v11217-guided-note rows="2" maxlength="1000" placeholder="Optional handover details…"></textarea></div>
       <div class="v11217-action-feedback" data-v11217-guided-feedback role="alert" aria-live="assertive" hidden></div></div>
       <div class="v11217-discard-prompt" data-v11217-discard-prompt role="group" aria-label="Unsaved note confirmation" hidden><span>Discard this unsaved departure note?</span><button type="button" data-v11217-discard-keep>Keep editing</button><button type="button" data-v11217-discard-confirm>Discard note</button></div><footer class="v11217-modal-actions"><button type="button" class="v11217-cancel" data-v11217-guided-close>Cancel</button><button type="button" class="v11217-confirm" data-v11217-guided-confirm>Confirm check-out</button></footer>
       </section>`;
@@ -993,6 +994,7 @@
     modal.querySelector('[data-v11217-guided-confirm]').textContent = 'Confirm check-out';
     modal.querySelectorAll('[data-v11217-guided-close]').forEach(button => { button.disabled = false; });
     modal.hidden = false;
+    window.mountBelongingsReturns?.(modal.querySelector('[data-return-checklist]'), exactStay);
     void showDeparturePickup(modal, payload, attempt);
     sizeGuidedNote(modal);
     title.focus();

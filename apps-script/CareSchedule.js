@@ -78,7 +78,7 @@ function careScheduleToday_() {
     });
   });
   tasks.sort(function(a,b) { return a.time.localeCompare(b.time) || a.dogName.localeCompare(b.dogName); });
-  return {result:'success',tasks:tasks};
+  return {result:'success',tasks:tasks,date:date,time:time};
 }
 
 function careScheduleComplete_(data) {

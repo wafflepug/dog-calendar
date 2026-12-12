@@ -1446,6 +1446,82 @@ function todayQueueItem(event, type, title, meta, sort) {
 
 const todayBelongingsUploads = new Map();
 
+function mountBelongingsReturns(host, identity, readOnly = false) {
+    if (!host) return;
+    const {stayId, dogId, stayKey} = identity;
+    if (!stayId || !dogId || !stayKey) { host.replaceChildren(); return; }
+    const details = document.createElement('details');
+    details.className = 'palz-belongings-returns';
+    details.innerHTML = '<summary>Return checklist</summary><div data-return-items></div><p role="status"></p><button type="button" data-return-reload>Refresh checklist</button>';
+    host.replaceChildren(details);
+    const heading = details.querySelector('summary'), list = details.querySelector('[data-return-items]');
+    const status = details.querySelector('[role=status]'), refresh = details.querySelector('[data-return-reload]');
+    let busy = false;
+    function render(record) {
+        if (!record || record.result !== 'success' || record.queued ||
+            String(record.stayId).toLowerCase() !== stayId.toLowerCase() || String(record.dogId).toLowerCase() !== dogId.toLowerCase() ||
+            record.stayKey !== stayKey || !Array.isArray(record.items)) throw Error('Could not verify this stay.');
+        list.replaceChildren();
+        const items = record.items, photos = Array.isArray(record.photos) ? record.photos : [];
+        heading.textContent = items.length ? 'Return checklist · ' + items.filter(item => item.returned).length + ' of ' + items.length + ' returned' : 'Return checklist';
+        if (!items.length) list.textContent = 'No items recorded for this stay.';
+        const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const rows = new Map();
+        for (const item of items) {
+            const row = document.createElement('label'), input = document.createElement('input'), name = document.createElement('span');
+            input.type = 'checkbox';
+            input.checked = item.returned;
+            input.disabled = readOnly;
+            input.dataset.returnKey = item.key;
+            name.textContent = item.label + (item.description ? ' · ' + item.description : '') + (item.present ? '' : ' (not marked present)');
+            row.append(input, name);
+            list.append(row);
+            rows.set(item.key, row);
+            input.onchange = () => {
+                const returned = input.checked;
+                input.checked = item.returned;
+                void sync({itemKey:item.key, signature:item.signature, expectedRevision:item.revision, returned});
+            };
+        }
+        const gallery = document.createElement('div');
+        gallery.className = 'palz-return-photos';
+        for (const photo of photos) {
+            const url = v110PhotoThumbnailUrl(photo);
+            if (!/^https:\/\//i.test(url)) continue;
+            const img = document.createElement('img');
+            img.src = url;
+            img.alt = photo.label || 'Belongings photo';
+            img.loading = 'lazy';
+            const label = normalize(photo.label);
+            const matches = items.filter(item => label && [item.key, item.label, item.description].some(value => normalize(value) === label));
+            (matches.length === 1 ? rows.get(matches[0].key) : gallery).append(img);
+        }
+        if (gallery.childElementCount) list.append(gallery);
+    }
+    async function sync(change) {
+        if (busy) return;
+        busy = true;
+        refresh.disabled = true;
+        list.querySelectorAll('input').forEach(input => { input.disabled = true; });
+        status.textContent = change ? 'Saving…' : 'Checking returned items…';
+        try {
+            const id = {stayId,dogId,stayKey};
+            const record = change ? await window.sendPayloadToAppsScript({action:'set_belonging_returned', ...id, ...change}) :
+                await window.queryAppsScript({action:'get_belongings_returns', ...id}, {dedupe:false,maxAttempts:1});
+            render(record);
+            status.textContent = change ? 'Saved.' : '';
+            if (change && details.open) [...list.querySelectorAll('input')].find(input => input.dataset.returnKey === change.itemKey)?.focus({preventScroll:true});
+        } catch (_) {
+            status.textContent = change ? 'Return status could not be confirmed. Refresh the checklist before trying again.' : 'Could not load the return checklist. Try refreshing.';
+        } finally {
+            busy = false;
+            refresh.disabled = false;
+        }
+    }
+    details.ontoggle = () => { if (details.open) void sync(); };
+    refresh.onclick = () => void sync();
+}
+
 async function openTodayActionPhotos(button) {
     const stay = button.closest('.v10-agenda-row')?.querySelector('a[data-today-stay-id]');
     if (!stay) return;
@@ -1565,6 +1641,9 @@ async function openTodayActionPhotos(button) {
     }, { once: true });
     document.body.appendChild(dialog);
     dialog.showModal();
+    const returns = document.createElement('div');
+    content.after(returns);
+    mountBelongingsReturns(returns, {stayId:identity.dataset.directoryStayId, dogId:identity.dataset.directoryDogId, stayKey:identity.dataset.directoryStayKey});
     try {
         const response = await window.WAFFLE_CARE_BELONGINGS_READS.read(identity);
         if (!dialog.open) return;
@@ -8020,7 +8099,7 @@ registerWaffleServiceWorker();
                     // rebuild the belongings DOM while a photo upload is still running.
                     const belongingsOnlyActions = new Set([
                         'save_belongings',
-                        'delete_belongings_photo',
+                        'delete_belongings_photo', 'set_belonging_returned',
                         // These update the operations sheet, not calendar dates.
                         'checkin_stay', 'checkout_stay', 'early_checkout_stay', 'save_business_name'
                     ]);
@@ -14282,6 +14361,7 @@ registerWaffleServiceWorker();
                     ${belongingsSummaryHtml}
                 </section>
 
+                <div data-return-checklist></div>
                 <details class="belongings-edit-disclosure" data-belongings-checklist-details>
                     <summary data-belongings-checklist-summary>Edit checklist · ${presentCount} marked present</summary>
                     <div class="belongings-item-section-heading">
@@ -14334,6 +14414,9 @@ registerWaffleServiceWorker();
                 <div class="directory-profile-edit-status is-clean" data-belongings-edit-status role="status" aria-live="polite" aria-atomic="true">No unsaved belongings changes.</div>
             </div>
         `;
+        mountBelongingsReturns(host.querySelector('[data-return-checklist]'), {
+            stayId:card.dataset.directoryStayId, dogId:card.dataset.directoryDogId, stayKey
+        }, card.dataset.v1082PastStay === 'true');
         host.querySelector('[data-belongings-checklist-details]').open = checklistWasOpen || draftIsDirty;
         host.querySelector('[data-belongings-photo-tools-details]').open = photoToolsWereOpen;
         restoreBelongingsItemDraft(card, record.items || {});
