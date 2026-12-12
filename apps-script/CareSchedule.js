@@ -85,6 +85,7 @@ function careScheduleToday_() {
       var key = [plan.stayId,plan.dogId,slot.type].join('|');
       var eventId = careScheduleEventId_(plan.stayId,date,slot), completedAt = completions[key+'|'+eventId] || '';
       tasks.push({stayId:plan.stayId,dogId:plan.dogId,stayKey:booking.stayKey,dogName:booking.dogName,date:date,
+        dogNumber:booking.dogNumber || '',species:booking.species || 'dog',
         type:slot.type,time:slot.time,eventId:eventId,completedAt:completedAt,lastActivity:latest[key] || null,overdue:!completedAt && slot.time < time});
     });
   });

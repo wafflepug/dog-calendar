@@ -144,6 +144,28 @@ async function setup(page, options = {}) {
   await page.addScriptTag({ content: ui });
 }
 
+test('care rounds reuse only the portrait for the requested stay and pet', async ({page}) => {
+  await setup(page, {events:[]});
+  const portraits = await page.evaluate(async () => {
+    const first = {stayKey:'milo|first',dogName:'Milo',stayId:'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',dogId:'bbbbbbbb-bbbb-4bbb-8bbb-000000000001'};
+    const second = {...first,stayKey:'milo|second',stayId:'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',dogId:'bbbbbbbb-bbbb-4bbb-8bbb-000000000002'};
+    const calls = [];
+    const photo = dog => ({url:'https://home.test/'+dog.dogId+'.jpg'});
+    window.queryAppsScript = async payload => {
+      calls.push(payload.action);
+      if (payload.action === 'get_belongings') return {records:[{...first,stayKey:payload.stayKeys[0],dogPhoto:photo(first)}]};
+      if (payload.action === 'get_guest_profile') return {record:{identity:first,dogPhoto:photo(first)}};
+      return {record:{dogId:second.dogId,primaryPhoto:photo(second)}};
+    };
+    const seen = [];
+    const display = url => { if (url) seen.push(url); };
+    for (const pet of [first,second,second]) await window.WAFFLE_HOME_GUESTS.loadStayPortrait(pet,display);
+    return {seen,calls,first:photo(first).url,second:photo(second).url};
+  });
+  expect(portraits.seen).toEqual([portraits.first,portraits.second,portraits.second]);
+  expect(portraits.calls).toEqual(['get_belongings','get_belongings','get_guest_profile','get_dog_master_profile']);
+});
+
 test('Home requests 180px thumbnails and paints available photos before a delayed fallback settles', async ({ page }) => {
   const requests = [];
   page.on('request', request => { if (request.url().includes('drive.google.com/thumbnail')) requests.push(request.url()); });

@@ -108,11 +108,19 @@ test('confirmed same-day arrivals expose one direct Check-in action and transiti
   await expect(action).toHaveAttribute('data-today-action', 'checkin');
   await expect(page.locator('[data-today-meta]')).toHaveText('Same Day Care · Arriving today');
   await action.dblclick();
+  const receipt = page.locator('[data-today-completed]');
+  await expect(receipt).toContainText(/Pip checked in · \d/);
+  await page.evaluate(() => renderV10OperationsHome([window.todayStay]));
+  await expect(receipt).toContainText('Pip checked in');
   await expect.poll(() => page.evaluate(() => window.todayWrites.length)).toBe(1);
   await expect(page.getByRole('button', { name: 'Check-out Pip' })).toHaveAttribute('data-today-action', 'checkout');
   await expect(page.locator('[data-today-meta]')).toHaveText('Same Day Care · Checked in');
   await page.getByRole('button', { name: 'Check-out Pip' }).click();
   await expect.poll(() => page.evaluate(() => window.todayWrites.length)).toBe(2);
+  await expect(receipt).toContainText('Pip checked out');
+  await expect(page.locator('[data-today-action]')).toHaveCount(0);
+  await expect(receipt).toHaveCount(0,{timeout:6500});
+  await expect(page.locator('.v10-all-clear')).toBeVisible();
   const writes = await page.evaluate(() => window.todayWrites.map(write => ({
     status: write.status,
     dogId: write.payload.dogId,
@@ -140,6 +148,7 @@ test('Today action failures stay visible and stale event identity is rejected wi
   });
   await page.getByRole('button', { name: 'Check-in Milo' }).click();
   await expect(page.locator('[data-today-action-status]')).toContainText('could not be confirmed');
+  await expect(page.locator('[data-today-completed]')).toHaveCount(0);
   await expect(page.locator('[data-today-action-status]')).toContainText('Server did not confirm the stay');
   await expect(page.getByRole('button', { name: 'Check-in Milo' })).toBeEnabled();
   await page.evaluate(() => {

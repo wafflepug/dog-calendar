@@ -1377,9 +1377,64 @@ function todayQueueIdentity(event) {
     return JSON.stringify([event?.id || '', stayKey, props.dogId || '', props.dogName || event?.title || '', dates.start || '', dates.end || '', props.ownerName || props.owner || '', props.phone || '']);
 }
 
+const todayActionReceipts = new Map();
+function todayActionPosition(button) {
+    const row = button.closest('.v10-agenda-row');
+    const rows = [...row.parentElement.querySelectorAll(':scope > .v10-agenda-row')];
+    const index = rows.indexOf(row);
+    return {index, next:rows[index+1]?.dataset.todayRow, height:row.getBoundingClientRect().height};
+}
+function confirmTodayAction(identity, action, message, timestamp, position) {
+    const date = new Date(timestamp);
+    const time = timestamp && Number.isFinite(date.getTime()) ? date.toLocaleTimeString('en-AU',{timeZone:'Australia/Sydney',hour:'numeric',minute:'2-digit'}) : '';
+    const node = document.createElement('div');
+    node.className = 'v10-agenda-receipt';
+    node.dataset.todayCompleted = identity;
+    node.setAttribute('role','status');
+    node.tabIndex = -1;
+    const tick = document.createElement('span');
+    tick.setAttribute('aria-hidden','true');
+    tick.textContent = '✓';
+    node.append(tick,document.createTextNode(message + (time ? ' · '+time : '')));
+    const old = todayActionReceipts.get(identity);
+    if (old) { clearTimeout(old.timer); old.node.remove(); }
+    const entry = {...position,action,node,date:getLocalTodayDateString()};
+    todayActionReceipts.set(identity,entry);
+    entry.timer = setTimeout(() => {
+        todayActionReceipts.delete(identity);
+        const host = node.closest('#v10TodayAgenda');
+        const ownedFocus = document.activeElement === node;
+        const target = node.closest('.v10-agenda-row')?.querySelector('button:not(:disabled),a[href]') ||
+            node.nextElementSibling?.querySelector('a[href],button:not(:disabled)') || host?.querySelector('a[href],button:not(:disabled)');
+        // Anchor the next visible action if the sitter has scrolled down the list.
+        let scrollHost = host;
+        while (scrollHost && !/(auto|scroll)/.test(getComputedStyle(scrollHost).overflowY)) scrollHost = scrollHost.parentElement;
+        if (!scrollHost || scrollHost.scrollHeight <= scrollHost.clientHeight) scrollHost = document.scrollingElement;
+        const before = target?.getBoundingClientRect().top;
+        node.remove();
+        if (scrollHost?.scrollTop > 0 && before >= 0 && before < innerHeight && target?.isConnected) {
+            scrollHost.scrollTop += target.getBoundingClientRect().top - before;
+        }
+        if (ownedFocus) {
+            const next = target || document.getElementById('today-actions-title');
+            if (next && !target) next.tabIndex = -1;
+            next?.focus({preventScroll:true});
+        }
+    },4000);
+    return node;
+}
+
 function orderTodayHandovers(agenda) {
     const rows = Array.from(agenda.querySelectorAll(':scope > .v10-agenda-row'));
-    if (!rows.length) return;
+    if (!rows.length) {
+        const empty = agenda.querySelector('.v10-all-clear');
+        for (const {node,height,date} of todayActionReceipts.values()) {
+            if (date !== getLocalTodayDateString()) continue;
+            node.style.minHeight = height+'px';
+            if (empty && node.parentElement !== agenda) agenda.insertBefore(node,empty);
+        }
+        return;
+    }
     const group = row => row.dataset.handoverTime ? 0 : row.dataset.handoverKnown === 'true' ? 2 : 1;
     const ordered = rows.slice().sort((a, b) => group(a) - group(b) ||
         (a.dataset.handoverTime || '').localeCompare(b.dataset.handoverTime || ''));
@@ -1394,6 +1449,20 @@ function orderTodayHandovers(agenda) {
     heading.hidden = !firstMissing;
     if (firstMissing) ordered.splice(ordered.indexOf(firstMissing), 0, heading);
     else ordered.push(heading);
+    for (const [identity,receipt] of todayActionReceipts) {
+        if (receipt.date !== getLocalTodayDateString()) continue;
+        const followOn = rows.find(row => row.dataset.todayRow === identity);
+        if (followOn) {
+            if (receipt.node.parentElement !== followOn) {
+                receipt.node.style.minHeight = '';
+                followOn.append(receipt.node);
+            }
+            continue;
+        }
+        receipt.node.style.minHeight = receipt.height+'px';
+        const next = ordered.findIndex(row => row.dataset.todayRow === receipt.next);
+        ordered.splice(next < 0 ? Math.min(receipt.index,ordered.length) : next,0,receipt.node);
+    }
     const focused = agenda.contains(document.activeElement) && document.activeElement;
     let next = agenda.querySelector('#v10TodayActionFeedback');
     for (const node of ordered.reverse()) {
@@ -1418,7 +1487,7 @@ function todayQueueItem(event, type, title, meta, sort) {
     const hasActionIdentity = !!stayKey && !!dogId && typeof v110ValidStayId === 'function' && v110ValidStayId(stayId);
     const operation = confirmed && typeof v110OperationForStay === 'function' ? v110OperationForStay(event) : null;
     const operationStatus = String(operation?.status || '').toLowerCase();
-    if (type === 'arrival' && ['checked_in', 'checked_out'].includes(operationStatus)) return null;
+    if (operationStatus === 'checked_out' || type === 'arrival' && operationStatus === 'checked_in') return null;
     const today = getLocalTodayDateString();
     const isSameDayVisit = type !== 'meet' && dates.start === today && dates.end === today;
     const actionType = isSameDayVisit && ['checked_in', 'checked_out'].includes(operationStatus) ? 'departure' : type;
@@ -1432,10 +1501,9 @@ function todayQueueItem(event, type, title, meta, sort) {
         actionLabel = 'Check-out';
     }
     if (operationStatus === 'checked_in' && (type === 'arrival' || isSameDayVisit)) meta = 'Checked in';
-    if (operationStatus === 'checked_out') meta = 'Checked out';
     const sameDayCare = isSameDayVisit && confirmed;
     if (sameDayCare) {
-        meta = 'Same Day Care' + (operationStatus === 'checked_in' ? ' · Checked in' : operationStatus === 'checked_out' ? ' · Checked out' : ' · Arriving today');
+        meta = 'Same Day Care' + (operationStatus === 'checked_in' ? ' · Checked in' : ' · Arriving today');
     }
     const lockKey = stayId.toLowerCase();
     const activeActions = typeof v110ActiveOperationalActions !== 'undefined' ? v110ActiveOperationalActions : window.todayQueueActionLocks;
@@ -1698,13 +1766,11 @@ function markTodayMeetGreetDone(button) {
         if (feedback) feedback.textContent = 'Could not save the acknowledgement in this browser.';
         return;
     }
+    const name = button.closest('.v10-agenda-row').querySelector('strong')?.textContent || 'Guest';
+    const receipt = confirmTodayAction(identity,'meet',name+' · Meet & Greet done',Date.now(),todayActionPosition(button));
+    const hadFocus = document.activeElement === button;
     renderV10OperationsHome(events);
-    const updated = document.getElementById('v10TodayActionFeedback');
-    if (updated) {
-        updated.textContent = 'Meet & Greet marked done.';
-        updated.tabIndex = -1;
-        updated.focus();
-    }
+    if (hadFocus) receipt.focus({preventScroll:true});
 }
 
 function wireTodayQueueActions() {
@@ -1752,6 +1818,8 @@ async function runTodayQueueStayAction(button) {
     if (actionLocks.has(lockKey)) return;
     actionLocks.add(lockKey);
     const originalText = button.textContent;
+    const position = todayActionPosition(button);
+    const hadFocus = document.activeElement === button;
     button.disabled = true;
     button.textContent = 'Checking status…';
     let feedback = button.closest('.v10-agenda-row')?.querySelector('[data-today-action-status]');
@@ -1808,9 +1876,10 @@ async function runTodayQueueStayAction(button) {
         if (!actionStillAvailable) {
             if (operationStatus === status && operation?.stayId && String(operation.stayId).toLowerCase() === expectedStayId.toLowerCase() && !operation.identityConflict) {
                 actionLocks.delete(lockKey);
+                const label = status === 'checked_in' ? 'checked in' : 'checked out';
+                const stamp = status === 'checked_in' ? operation.checkedInAt : operation.checkedOutAt;
+                confirmTodayAction(identity,action,String(props.dogName || current.title || 'Guest')+' already '+label,stamp,position);
                 renderV10OperationsHome(latestEvents);
-                const announcement = document.getElementById('v10TodayActionFeedback');
-                if (announcement) announcement.textContent = `${String(props.dogName || current.title || 'Guest')} is already ${status === 'checked_in' ? 'checked in' : 'checked out'}. Status confirmed.`;
                 return;
             }
             throw new Error('This stay has already changed state or no longer matches today. Refresh Today before continuing.');
@@ -1834,11 +1903,14 @@ async function runTodayQueueStayAction(button) {
         if (response?.queued) throw new Error('Stay operations cannot be queued offline. Nothing was saved.');
         actionLocks.delete(lockKey);
         const refreshedEvents = globalCalendar?.getEvents?.() || (typeof v110LatestCalendarEvents !== 'undefined' ? v110LatestCalendarEvents : []) || liveEvents;
+        const record = response?.record;
+        const stamp = status === 'checked_in' ? record?.checkedInAt : record?.checkedOutAt;
+        const message = payload.dogName + (status === 'checked_in' ? ' checked in' : ' checked out');
+        const returnFocus = hadFocus && (document.activeElement === document.body || document.activeElement === button);
+        const receipt = confirmTodayAction(identity,action,message,stamp || Date.now(),position);
         try { renderV10OperationsHome(refreshedEvents.slice ? refreshedEvents.slice() : refreshedEvents); }
         catch (renderError) { console.warn('Today queue refresh after a confirmed stay action failed:', renderError); }
-        const actionLabel = status === 'checked_in' ? 'checked in' : 'checked out';
-        const announcement = document.getElementById('v10TodayActionFeedback');
-        if (announcement) announcement.textContent = `${payload.dogName} ${actionLabel} successfully.`;
+        if (returnFocus) receipt.focus({preventScroll:true});
     } catch (error) {
         const message = String(error?.message || error || 'Unknown error');
         showFailure(`${action === 'checkin' ? 'Check-in' : 'Check-out'} could not be confirmed. ${message}`);
@@ -2116,7 +2188,10 @@ function renderV10OperationsHome(events) {
         const details = new Set(existing.meta.split(' · ').concat(item.meta.split(' · ')));
         existing.meta = [...details].join(' · ');
     });
-    const queue = Array.from(uniqueAgenda.values()).sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title) || a.identity.localeCompare(b.identity));
+    const queue = Array.from(uniqueAgenda.values()).filter(item => {
+        const receipt = todayActionReceipts.get(item.identity);
+        return !receipt || receipt.date !== today || receipt.action !== (item.isMeet ? 'meet' : item.action);
+    }).sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title) || a.identity.localeCompare(b.identity));
 
     const todayStatus =
         document.getElementById(
@@ -2133,6 +2208,7 @@ function renderV10OperationsHome(events) {
 
     if (agendaHost) {
         wireTodayQueueActions();
+        const focusedReceipt = document.activeElement?.dataset.todayCompleted;
         agendaHost.innerHTML = queue.length
             ? queue.map(item => item.isMeet ? '<div class="v10-agenda-row"><div class="v10-agenda-row-main"><button type="button" class="v10-agenda-item type-meet" data-today-open-meet="' + escapeDashboardHtml(item.identity) + '" aria-label="Open ' + escapeDashboardHtml(item.title) + ' Meet & Greet in calendar"><span class="v10-agenda-icon" aria-hidden="true">🤝</span><span class="v10-agenda-copy"><strong>' + escapeDashboardHtml(item.title) + '</strong><span>' + escapeDashboardHtml(item.meta) + '</span></span><span class="v10-agenda-action">Open event <span aria-hidden="true">↗</span></span></button><button type="button" class="v10-agenda-operation" data-today-meet-done="' + escapeDashboardHtml(item.identity) + '" aria-label="Mark ' + escapeDashboardHtml(item.title) + ' Meet &amp; Greet done">Done</button></div></div>' : '<div class="v10-agenda-row" data-today-photo-stay-key="' + escapeDashboardHtml(item.stayKey) + '"><div class="v10-agenda-row-main"><a class="v10-agenda-item type-' + escapeDashboardHtml(item.type) + '" data-today-identity="' + escapeDashboardHtml(item.identity) + '" data-today-stay-id="' + escapeDashboardHtml(item.stayId) + '" data-today-dog-id="' + escapeDashboardHtml(item.dogId) + '" href="' + escapeDashboardHtml(item.href) + '" aria-label="Open ' + escapeDashboardHtml(item.title) + ' care profile, ' + escapeDashboardHtml(item.meta) + '">' + '<span class="v10-agenda-icon wh-home-portrait" data-pet-species="' + (item.species === 'cat' ? 'cat' : 'dog') + '" aria-hidden="true"></span>' + '<span class="v10-agenda-copy"><strong>' + escapeDashboardHtml(item.title) + '</strong><span data-today-meta data-today-base-label="' + escapeDashboardHtml(item.meta) + '"' + (item.sameDayCare ? ' data-today-same-day-care' : '') + '>' + escapeDashboardHtml(item.meta) + '</span></span><span class="v10-agenda-action" aria-hidden="true">↗</span></a>' + (item.action ? (item.action === 'checkout' ? '<div class="v10-agenda-checkout-controls">' : '') + '<button type="button" class="v10-agenda-operation" data-today-action="' + item.action + '" data-today-identity="' + escapeDashboardHtml(item.identity) + '" data-today-stay-id="' + escapeDashboardHtml(item.stayId) + '" data-today-dog-id="' + escapeDashboardHtml(item.dogId) + '" data-today-stay-key="' + escapeDashboardHtml(item.stayKey) + '" aria-label="' + item.actionLabel + ' ' + escapeDashboardHtml(item.title) + '"' + (item.actionPending ? ' disabled aria-busy="true"' : '') + '>' + item.actionLabel + '</button>' + (item.action === 'checkout' ? '<button type="button" data-today-view-photos aria-haspopup="dialog" aria-label="View belongings for ' + escapeDashboardHtml(item.title) + '">View belongings</button></div>' : '') : '') + '</div>' + (item.action ? '<span class="v10-agenda-action-status" data-today-action-status role="status" hidden></span>' : '') + '</div>').join('')
             : '<div class="v10-empty v10-all-clear" role="status"><span aria-hidden="true">✓</span><div><strong>You’re all caught up</strong><small>There are no scheduled actions for today.</small></div></div>';
@@ -2144,12 +2220,14 @@ function renderV10OperationsHome(events) {
         agendaHost.appendChild(actionFeedback);
         agendaHost.querySelectorAll(':scope > .v10-agenda-row').forEach((row, index) => {
             const item = queue[index];
-            if (!item?.isMeet) return;
+            row.dataset.todayRow = item.identity;
+            if (!item.isMeet) return;
             row.dataset.handoverTime = item.meetTime;
             row.dataset.handoverKnown = 'true';
             if (item.dogId && v110ValidStayId(item.dogId)) row.dataset.todayMeetDogId = item.dogId;
         });
         orderTodayHandovers(agendaHost);
+        if (focusedReceipt) todayActionReceipts.get(focusedReceipt)?.node.focus({preventScroll:true});
         hydrateTodayGuestPhotos(agendaHost);
     }
 

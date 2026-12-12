@@ -86,29 +86,33 @@
     image.src = thumbnail;
     shell.appendChild(image);
   }
-  async function fallbackPhoto(event) {
-    const key = v110StayKeyForEvent(event);
+  async function fallbackPhoto(event, key) {
     // Care's single-stay record also exposes the stay gallery and inherited photo.
     const props = event.extendedProps || {};
     const response = await queryAppsScript({ action: 'get_guest_profile', stayKey: key, stayId: props.stayId, dogId: props.dogId }, { maxAttempts: 1, timeoutMs: 20000 });
-    const url = photoUrl(response?.record);
+    const record = response?.record;
+    const url = portraitMatches(record?.identity || record, props) ? photoUrl(record) : '';
     if (url) return url;
     const master = await queryAppsScript({ action: 'get_dog_master_profile', dogId: props.dogId, dogName: props.dogName || event.title, breed: props.breed || '' }, { maxAttempts: 1, timeoutMs: 20000 });
-    return photoUrl(master?.record);
+    return portraitMatches(master?.record,props) ? photoUrl(master?.record) : '';
   }
-  async function loadPhotos(events, onPhoto) {
+  function portraitMatches(record, pet = {}) {
+    return !!record && (!record.dogId || !pet.dogId || String(record.dogId).toLowerCase() === String(pet.dogId).toLowerCase()) &&
+      (!record.stayId || !pet.stayId || String(record.stayId).toLowerCase() === String(pet.stayId).toLowerCase());
+  }
+  async function loadPhotos(events, onPhoto, keyFor = v110StayKeyForEvent) {
     const unique = new Map(events.map(event => [photoIdentity(event), event]));
     const missing = [...unique].filter(([identity]) => !photos.has(identity) && !photoRequests.has(identity));
     if (missing.length && typeof queryAppsScript === 'function') {
-      const stayKeys = [...new Set(missing.map(([, event]) => v110StayKeyForEvent(event)))];
+      const stayKeys = [...new Set(missing.map(([, event]) => keyFor(event)))];
       const recordsTask = queryAppsScript({ action: 'get_belongings', stayKeys }, { maxAttempts: 2, timeoutMs: 30000 }).then(response => {
         if (!Array.isArray(response?.records)) throw new Error('Photo records unavailable');
         return new Map(response.records.map(record => [String(record.stayKey), record]));
       });
       for (const [identity, event] of missing) {
         const request = recordsTask.then(async records => {
-          const key = v110StayKeyForEvent(event);
-          const url = photoUrl(records.get(key)) || await fallbackPhoto(event);
+          const key = keyFor(event), record = records.get(key);
+          const url = (portraitMatches(record, event.extendedProps) && photoUrl(record)) || await fallbackPhoto(event,key);
           photos.set(identity, url);
           if (identity.startsWith('home:portrait:') && typeof putWaffleCachedResponse === 'function') {
             void putWaffleCachedResponse(identity, {url}).catch(() => {});
@@ -353,7 +357,14 @@
   }, true);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', schedule, { once: true });
   else schedule();
-  window.WAFFLE_HOME_GUESTS = Object.freeze({ version: '1.3.0', refresh: schedule });
+  function loadStayPortrait(stay, display) {
+    if (!stay?.stayKey || !v110ValidStayId(stay.stayId) || !v110ValidStayId(stay.dogId)) return;
+    const event = {extendedProps:stay}, identity = photoIdentity(event);
+    const show = url => display(homeThumbnailUrl(url));
+    show(knownPhoto(identity));
+    return loadPhotos([event], (_,url) => show(url), () => stay.stayKey);
+  }
+  window.WAFFLE_HOME_GUESTS = Object.freeze({ version: '1.3.0', refresh: schedule, loadStayPortrait });
 })();
 
 /* ---- source: waffle-v11.1.75.js ---- */

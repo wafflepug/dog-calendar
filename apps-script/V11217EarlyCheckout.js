@@ -349,8 +349,10 @@ function stayOperationBookingIndexV11226_(snapshot) {
     var dog = String(row[1] || '').trim(), start = normalizeDateValue_(row[3]), end = normalizeDateValue_(row[4] || row[3]);
     if (!dog || !start || !end) continue;
     var key = makeGuestStayKey_(dog, start, end);
+    var pet = v108DogIdentityAt_(rows, i);
     var booking = { row: i + 1, stayId: rawId, stayKey: key, dogName: dog, startDate: start, endDate: end,
-      ownerName: String(row[5] || '').trim(), phone: String(row[6] || '').trim(), dogId: String(v108DogIdentityAt_(rows, i).dogId || '').trim() };
+      ownerName: String(row[5] || '').trim(), phone: String(row[6] || '').trim(), dogId: String(pet.dogId || '').trim(),
+      dogNumber: pet.dogNumber || '', species: pet.species || 'dog' };
     (index.byKey[key] || (index.byKey[key] = [])).push(booking);
     if (rawId) {
       var normalized = rawId.toLowerCase();

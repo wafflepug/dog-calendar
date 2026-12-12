@@ -290,6 +290,28 @@ body .wh-home-departure-flag > span.palz-icon-host { color: inherit; }
 .palz-return-photos { display:flex; gap:6px; flex-wrap:wrap; }
 .palz-belongings-returns button { min-height:44px; font:inherit; color:inherit; background:transparent; border:1px solid var(--v10-border,#808a98); border-radius:10px; padding:0 12px; }
 .palz-belongings-returns p:empty { display:none; }
+.palz-round-identity { display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:1; padding:8px 2px; background:var(--v10-card,#fff); border-block-end:1px solid var(--v10-border,#d6deeb); }
+.palz-round-identity .wh-home-portrait { flex:none; width:42px; height:42px; }
+.palz-round-identity [hidden] { display:none; }
+.palz-round-identity h3 { overflow-wrap:anywhere; }
+.palz-round-identity small { font-variant-numeric:tabular-nums; }
+.v10-agenda-receipt { box-sizing:border-box; display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; border:1px solid var(--v10-border,#d6deeb); background:var(--v10-card,#fff); color:var(--v10-text,#172338); font-weight:650; overflow-wrap:anywhere; }
+.v10-agenda-receipt > span { flex:none; color:var(--wh-accent,currentColor); }
+.v10-agenda-row > .v10-agenda-receipt { grid-column:1/-1; }
+#v10TodayAgenda:has([data-today-completed]) .v10-all-clear { display:none; }
+#p4OwnerPhotoCount { display:block; color:var(--v10-muted,#526174); margin-block:6px; }
+#p4OwnerPhotoPreview { display:flex; flex-wrap:wrap; gap:8px; }
+#p4OwnerPhotoPreview > div { display:grid; width:76px; gap:2px; }
+#p4OwnerPhotoPreview button { min-height:44px; padding:0; cursor:pointer; border:1px solid var(--v10-border,#d6deeb); border-radius:10px; background:var(--v10-card,#fff); color:var(--v10-text,#172338); }
+#p4OwnerPhotoPreview img { display:block; width:100%; height:68px; object-fit:cover; border-radius:inherit; }
+#p4OwnerPhotoPreview .p4-remove-photo { border-color:transparent; background:transparent; font-size:.8rem; }
+#p4PhotoDialog { box-sizing:border-box; width:min(640px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto; padding:16px; border:1px solid var(--v10-border,#d6deeb); border-radius:16px; color:var(--v10-text,#172338); background:var(--v10-card,#fff); }
+#p4PhotoDialog::backdrop { background:rgb(5 12 26 / 70%); }
+#p4PhotoDialog header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }
+#p4PhotoDialog h3 { margin:0; }
+#p4PhotoDialog img { display:block; width:100%; max-height:calc(100dvh - 170px); object-fit:contain; border-radius:8px; }
+#p4PhotoDialog :is(button,a) { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; color:inherit; font:inherit; }
+#p4PhotoDialog button { border:1px solid var(--v10-border,#d6deeb); border-radius:50%; background:transparent; cursor:pointer; }
 .palz-care-round .palz-last-activity { flex:1 0 100%; min-width:0; overflow-wrap:anywhere; }
 .palz-last-activity summary { cursor:pointer; padding-block:10px; color:var(--v10-muted,#526174); }
 .palz-last-activity p { margin:0 0 8px; white-space:pre-wrap; }

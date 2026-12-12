@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.12.02",
-  "releaseName": "Care History, Handover Times and Stay Photos",
+  "assetRevision": "2026.12.12.03",
+  "releaseName": "Pet Identity, Action Confirmations and Photo Previews",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,
