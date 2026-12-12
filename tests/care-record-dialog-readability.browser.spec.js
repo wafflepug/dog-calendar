@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -56,7 +57,7 @@ test('Dog record labels, identifiers and complete notes remain readable when tex
   await page.goto(`${baseURL}/directory.html`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
   const card=page.locator('.directory-card[data-directory-dog-name="Milo"]');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await card.locator('[data-v11160-tab="master"]').click();
   await page.evaluate(()=>window.v110RenderMasterProfile(document.querySelector('.directory-card.is-profile-active'),{
     dogName:'Milo with a longer family name',dogNumber:'#00017',breed:'Border Collie',ownerName:'Alexandria Peterson-Smith',phone:'+61 400 111 222',persisted:true,stayCount:12,
@@ -91,7 +92,7 @@ test('Care date and detail editor actions remain reachable on short phone viewpo
   await page.goto(`${baseURL}/directory.html`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
   const card=page.locator('.directory-card[data-directory-dog-name="Milo"]');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   for(const viewport of [{width:320,height:568},{width:390,height:320},{width:667,height:320}]){
     await page.setViewportSize(viewport);
     await card.locator('.v11113-editable-stay-dates').first().click();
@@ -140,7 +141,7 @@ test('Care stay-date and guest editor dialogs keep native fields and whole actio
     return words;
   });
   const card=page.locator('.directory-card[data-directory-dog-name="Milo"]');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   for(const viewport of sizes){
     await page.setViewportSize(viewport);
     await card.locator('.v11113-editable-stay-dates').first().click();
@@ -240,7 +241,7 @@ test('full runtime source controls stay compact and readable beside current care
   await page.goto(`${baseURL}/directory.html`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
   const card=page.locator('.directory-card[data-directory-dog-name="Milo"]');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   const host=card.locator('[data-v11112-care-source-host]');
   const disclosure=host.locator('[data-v11112-source-details]');
   await expect(disclosure).toHaveCount(1);

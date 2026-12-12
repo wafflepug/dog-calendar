@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -93,7 +94,7 @@ async function openBelongings(page, baseURL, fixture, width = 390, theme = 'ligh
   await page.goto(`${baseURL}/directory.html`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
   const card = page.locator('.directory-card[data-directory-dog-name="Milo"]');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   const belongingsTab = card.locator('[data-v11160-tab="belongings"]');
   if (await belongingsTab.count()) await belongingsTab.click();

@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
 const fs = require('node:fs');
@@ -259,7 +260,7 @@ test('Back restores the filtered list and opener focus', async ({ page, baseURL 
 
   // If a refresh removes the original stay while its profile is open, Back
   // clamps the scroll position and moves focus to the retained list controls.
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   await page.locator('.directory-card.is-profile-active').evaluate(element => element.remove());
   await page.locator('#directoryBackToGuestsBtn').evaluate(button => button.click());
   await expect(page.locator('#guestDirectorySearch')).toBeFocused();

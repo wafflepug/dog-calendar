@@ -61,8 +61,15 @@ function sitterHandoverSheet_(write) {
   if(sheet && JSON.stringify(sheet.getRange(1,1,1,4).getValues()[0])!==JSON.stringify(['Stay ID','Dog ID','Times JSON','Revision'])) throw new Error('Handover times schema needs review.');
   return sheet;
 }
-function sitterHandoverRead_(identity) {
-  var sheet=sitterHandoverSheet_(false), matches=sheet && sheet.getLastRow()>1 ? sheet.getRange(2,1,sheet.getLastRow()-1,4).getValues().map(function(r,i){return {row:i+2,stayId:String(r[0]),dogId:String(r[1]),times:JSON.parse(String(r[2])),revision:String(r[3])};}).filter(function(r){return r.stayId===identity.stayId;}) : [];
+function sitterHandoverRows_() {
+  var sheet = sitterHandoverSheet_(false);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2,1,sheet.getLastRow()-1,4).getValues().map(function(row,index) {
+    return {row:index+2,stayId:String(row[0]),dogId:String(row[1]),times:JSON.parse(String(row[2])),revision:String(row[3])};
+  });
+}
+function sitterHandoverRead_(identity, rows) {
+  var matches = (rows || sitterHandoverRows_()).filter(function(row){return row.stayId === identity.stayId;});
   if(matches.length>1 || matches.some(function(r){return r.dogId!==identity.dogId;})) throw new Error('Handover identity is ambiguous.');
   return matches[0] || {stayId:identity.stayId,dogId:identity.dogId,times:{dropoffTime:'',pickupTime:''},revision:''};
 }

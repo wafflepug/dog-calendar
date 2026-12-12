@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { install } = require('./fixtures/care-daily-workflows');
 const fs = require('node:fs');
@@ -66,7 +67,7 @@ test('roster search clear, Today filter reset and stay tabs stay efficient and k
   expect(fixture.reads.filter(action => action === 'get_past_guest_directory')).toHaveLength(pastReads);
   await page.keyboard.press('Home');
   await expect(page.locator('[data-v1082-stay-tab="current"]')).toHaveAttribute('aria-selected', 'true');
-  await page.locator(`#directory-grid [data-directory-stay-id="${fixture.bookings[0].stayId}"] [data-open-directory-profile]`).click();
+  await openGuestProfile(page.locator(`#directory-grid [data-directory-stay-id="${fixture.bookings[0].stayId}"] [data-open-directory-profile]`));
   await expect(page.locator('.directory-dashboard-fused')).toHaveClass(/is-profile-mode/);
   await expect(disclosure).toBeHidden();
   await expect(reset).toBeHidden();

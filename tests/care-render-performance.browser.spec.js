@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
 const fs = require('node:fs');
@@ -132,7 +133,7 @@ for (const width of [390, 1440]) {
     await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
     const opener = page.locator('#directory-grid [data-open-directory-profile]');
     await expect(opener).toHaveCount(1);
-    await opener.click();
+    await openGuestProfile(opener);
     await expect(page.locator('.directory-card.is-profile-active [data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
     // The unchanged refresh must preserve the actual nodes, not merely restore
     // equivalent-looking fields after tearing down the profile.
@@ -173,7 +174,7 @@ for (const width of [390, 1440]) {
   reads.setBookings([booking,other]);
   await page.evaluate(bookings=>window.__applyCareResponse({result:'success',bookings,summaries:[]}),[booking,other]);
   await expect(page.locator('#directory-grid .directory-card')).toHaveCount(2);
-  await page.locator('#directory-grid .directory-card').filter({hasText:'Continuity Dog'}).locator('[data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid .directory-card').filter({hasText:'Continuity Dog'}).locator('[data-open-directory-profile]'));
   await expect(page.locator('.directory-card.is-profile-active [data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded','true');
   await page.evaluate(()=>{
    window.__selected=document.querySelector('.directory-card.is-profile-active');

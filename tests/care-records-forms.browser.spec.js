@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -139,7 +140,7 @@ async function openDirectory(page, baseURL, fixture, width = 390, theme = 'light
 
 async function openRecords(page) {
   const card = page.locator('.directory-card[data-directory-dog-name="Milo"]');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state', 'fresh');
   const records = card.locator('.directory-care-records-disclosure');
@@ -361,7 +362,7 @@ test('a failed safety refresh preserves cached alerts and marks uncached stays u
   await expect(safety).toHaveAttribute('aria-busy', 'false');
   await page.locator('#directoryBackToGuestsBtn').click();
   const nala = page.locator('.directory-card[data-directory-dog-name="Nala"]');
-  await nala.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(nala.locator('[data-open-directory-profile]'));
   await expect(nala).toHaveClass(/is-profile-active/);
   const nalaSafety = nala.locator('[data-directory-care]');
   await expect(nalaSafety).toContainText('Safety record unavailable');

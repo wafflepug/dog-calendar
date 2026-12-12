@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
 const fs = require('node:fs');
@@ -507,7 +508,7 @@ test('Call owner is unavailable without a valid phone number', async ({ page, ba
   await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
   await expect.poll(() => page.locator('.directory-card[data-directory-stay-key]').count()).toBe(1);
   const card = page.locator('.directory-card[data-directory-stay-key]');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
   const directoryReadsBeforeChecklist = actionReads.filter(action => action === 'get_guest_directory').length;
   await revealSecondaryTools(page);
@@ -539,7 +540,7 @@ test('Records & Forms opens legacy PDF OCR for the selected dog and stay', async
   const card = page.locator('.directory-card[data-directory-stay-key]').filter({ has: page.locator('[data-open-directory-profile]') });
   await expect(card).toHaveCount(1);
   const stayKey = await card.getAttribute('data-directory-stay-key');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
 
   const records = card.locator('.directory-care-records-disclosure');
@@ -569,7 +570,7 @@ test('Care brief actions stay visible and keyboard focused in forced-colors mode
   await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
   await expect.poll(() => page.locator('.directory-card[data-directory-stay-key]').count()).toBe(1);
   const card = page.locator('.directory-card[data-directory-stay-key]');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   // Profile selection can rebuild the card while the shared profile read is
   // still settling. Wait for the rendered profile detail before opening its
   // readiness disclosure so the test exercises the disclosure, not that race.

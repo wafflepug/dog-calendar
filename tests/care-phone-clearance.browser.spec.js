@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const path=require('node:path');
 const fs=require('node:fs');
@@ -8,7 +9,7 @@ test('Care profile clears fixed navigation and keeps controls readable across vi
  await page.goto(`${baseURL}/directory.html?dailyCareFixture=1`,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true'&&window.WAFFLE_CARE_ROSTER_FOCUS);
  const card=page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
- await card.locator('[data-open-directory-profile]').click();
+ await openGuestProfile(card.locator('[data-open-directory-profile]'));
  await expect(card).toHaveClass(/is-profile-active/);
  await page.locator('body').evaluate(node=>node.classList.add('dark-theme'));
  const backButton=page.locator('.directory-profile-back-btn');

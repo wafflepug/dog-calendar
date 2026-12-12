@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { install, bookings } = require('./fixtures/care-daily-workflows');
 
@@ -133,7 +134,7 @@ test('Care roster search and supporting disclosures use the available header wid
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"] [data-open-directory-profile]`).click();
+  await openGuestProfile(page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"] [data-open-directory-profile]`));
   await expect(toolbar).toBeHidden();
   await page.locator('#directoryBackToGuestsBtn').click();
   await expect(toolbar).toBeVisible();

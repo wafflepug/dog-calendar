@@ -280,3 +280,122 @@ test('owner photo picker mixes device and stay files, preserves edited text and 
   await expect(page.locator('#p4OwnerPhotoPreview img')).toHaveCount(0);
   await expect(page.locator('#p4StayPhotoGallery')).toBeHidden();
 });
+
+test('selecting a guest previews the exact stay on desktop and mobile and restores the roster', async ({page}) => {
+  await page.setContent('<body data-waffle-page="directory"><div style="height:900px"></div><div id="directory-grid"></div><div id="past-directory-grid"></div><div style="height:900px"></div></body>');
+  await page.addStyleTag({content:read('waffle-runtime.css').slice(read('waffle-runtime.css').indexOf('.palz-guest-preview {'))});
+  await page.evaluate(() => {
+    for (const [index,grid] of ['directory-grid','directory-grid','past-directory-grid'].entries()) {
+      const card = document.createElement('article');
+      card.className = 'directory-card';
+      Object.assign(card.dataset,{directoryDogName:'Coco',directoryStayId:'stay-'+index,directoryDogId:'dog-'+index,directoryStayKey:'key-'+index,
+        directoryStartDate:'2026-12-14',directoryEndDate:'2026-12-17',guestHandover:'pickupTime'});
+      card.innerHTML = '<button data-open-directory-profile><span>Coco</span><small class="directory-dog-id">Dog ID #0000'+index+'</small></button>';
+      card.querySelector('button').onclick = () => { window.openedStay = card.dataset.directoryStayId; };
+      document.getElementById(grid).append(card);
+    }
+    window.queryAppsScript = async ({stayId,dogId}) => ({result:'success',record:{stayId,dogId,times:{pickupTime:'17:30'}}});
+  });
+  await page.addScriptTag({content:section('waffle-app.js','function displayHandoverTime','function todayQueueIdentity')});
+  await page.addScriptTag({path:'care-profile-segments.js'});
+  const tile = page.locator('[data-directory-stay-id="stay-1"] > button');
+  for (const width of [1160,360]) {
+    await page.setViewportSize({width,height:700});
+    await tile.scrollIntoViewIfNeeded();
+    const offset = await page.evaluate(()=>scrollY);
+    await tile.click();
+    const panel = page.getByRole('dialog',{name:'Coco'});
+    await expect(panel).toContainText('Dog ID #00001');
+    await expect(panel).toContainText('Pick-up · 5:30 pm');
+    const box = await panel.boundingBox();
+    if (width > 640) expect(box.x).toBeGreaterThan(400);
+    else expect(Math.abs(box.y+box.height-700)).toBeLessThan(2);
+    await page.keyboard.press('Escape');
+    await expect(tile).toBeFocused();
+    expect(await page.evaluate(()=>scrollY)).toBe(offset);
+    expect(await page.evaluate(()=>window.openedStay)).toBeUndefined();
+  }
+  await tile.click();
+  await page.getByRole('button',{name:'View profile'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.openedStay)).toBe('stay-1');
+  await page.locator('#past-directory-grid [data-open-directory-profile]').click();
+  await expect(page.getByRole('dialog')).toContainText('Dog ID #00002');
+  await expect(page.getByRole('dialog')).not.toContainText('Next handover');
+});
+
+test('Today reviews and accepts only the selected owner request and updates after confirmation',async ({page}) => {
+  await page.setContent('<body data-waffle-page="calendar"><section id="v10TodayAgenda"></section></body>');
+  await page.evaluate(() => {
+    const pending = {stayId:'stay-2',dogId:'dog-2',stayKey:'bobo|1',dogName:'Bobo',startDate:'2026-12-13',endDate:'2026-12-15',
+      times:{pickupTime:'16:00'},request:{id:'request-2',times:{pickupTime:'17:30'}},canApprove:true};
+    window.WAFFLE_MAINTENANCE_GATE = {endpoint:'https://example.test/review'};
+    let saved = false;
+    window.decisions = [];
+    window.fetch = async (_,options) => {
+      const request = JSON.parse(options.body.get('payloadJson'));
+      if (request.key !== 'fixture') throw Error('Access denied');
+      if (request.operation === 'handover_pending') return {ok:true,json:async()=>({result:'success',value:{requests:saved?[]:[pending]}})};
+      window.decisions.push(request);
+      await new Promise(resolve=>{window.confirmApproval=resolve;});
+      saved = true;
+      return {ok:true,json:async()=>({result:'success',value:{request:{id:'request-2',status:'approved'}}})};
+    };
+    window.addEventListener('waffle:handover-approved',e=>{window.accepted=e.detail;});
+  });
+  await page.addScriptTag({content:section('waffle-app.js','function displayHandoverTime','function todayQueueIdentity')});
+  await page.addScriptTag({path:'palz-owner-tools.js'});
+  await page.getByText('Owner time requests').click();
+  await page.getByLabel('Owner access key').fill('fixture');
+  await page.getByRole('button',{name:'Show requests'}).click();
+  const row = page.getByRole('listitem');
+  await expect(row).toContainText('Pick-up 4:00 pm → 5:30 pm');
+  await row.getByRole('button',{name:'Review'}).click();
+  await expect(row).toContainText('Check-out 2026-12-15');
+  await row.getByRole('button',{name:'Accept'}).click();
+  await expect(row).toContainText('4:00 pm');
+  expect(await page.evaluate(()=>window.accepted)).toBeUndefined();
+  expect(await page.evaluate(()=>window.decisions.map(({operation,stayId,requestId})=>[operation,stayId,requestId]))).toEqual([['handover_approve','stay-2','request-2']]);
+  await page.evaluate(()=>window.confirmApproval());
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveText('Bobo · Handover times updated.');
+  expect(await page.evaluate(()=>window.accepted.stayId)).toBe('stay-2');
+  await page.getByRole('button',{name:'Lock',exact:true}).click();
+  await expect(page.getByLabel('Owner access key')).toHaveValue('');
+});
+
+test('packing counts follow verified return marks on the open checklist and the Today row',async ({page}) => {
+  await page.route('https://example.test/bed.jpg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44"><rect width="44" height="44" fill="red"/></svg>'}));
+  await page.setContent('<div id="v10TodayAgenda"><div class="v10-agenda-row" data-today-photo-stay-key="key"><a data-today-stay-id="s" data-today-dog-id="d"><strong>Waffle</strong></a><button data-today-view-photos>View belongings</button></div></div><main></main>');
+  await page.addScriptTag({content:section('waffle-app.js','function mountBelongingsReturns','async function openTodayActionPhotos')});
+  await page.evaluate(() => {
+    const id = {stayId:'s',dogId:'d',stayKey:'key'};
+    const record = {...id,result:'success',items:[
+      {key:'bed',label:'Bedding',description:'Red blanket',present:true,returned:false,revision:'',signature:'one'},
+      {key:'lead',label:'Lead',present:true,returned:false,revision:'',signature:'two'}],photos:[{label:'Red blanket',previewUrl:'https://example.test/bed.jpg'}]};
+    window.v110PhotoThumbnailUrl = photo=>photo.previewUrl;
+    window.queryAppsScript = async()=>structuredClone(record);
+    window.sendPayloadToAppsScript = async change=>{
+      await new Promise(resolve=>{window.finishPacking=resolve;});
+      record.items.find(item=>item.key===change.itemKey).returned = change.returned;
+      return structuredClone(record);
+    };
+    hydrateTodayPacking(document.getElementById('v10TodayAgenda'));
+    document.querySelector('[data-today-view-photos]').onclick = () => mountBelongingsReturns(document.querySelector('main'),id,false,true);
+  });
+  const today = page.locator('[data-today-view-photos]');
+  await expect(today).toHaveText('2 items left · Red blanket, Lead');
+  await today.click();
+  const summary = page.locator('summary');
+  await expect(summary).toHaveText('2 items left · Red blanket, Lead');
+  await summary.click();
+  await expect(page.getByRole('img',{name:'Red blanket'})).toBeVisible();
+  await page.getByRole('checkbox',{name:/Bedding/}).click();
+  await expect(summary).toHaveText('2 items left · Red blanket, Lead');
+  await page.evaluate(()=>window.finishPacking());
+  await expect(today).toHaveText('1 item left · Lead');
+  await expect(summary).toHaveText('1 item left · Lead');
+  await page.getByRole('checkbox',{name:'Lead'}).click();
+  await page.evaluate(()=>window.finishPacking());
+  await expect(today).toHaveText('All belongings returned');
+  await expect(summary).toHaveText('All belongings returned');
+});

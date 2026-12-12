@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -320,7 +321,7 @@ test('the full directory API-first Milo action keeps exact IDs without cached bo
     };
   });
   const identityReadsBefore = fixture.reads.filter(action => action === 'list_dog_identities').length;
-  await milo.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(milo.locator('[data-open-directory-profile]'));
   const ownerAction = milo.locator('.directory-care-brief-actions > [data-care-owner-link-group] > [data-p4-dir="owner"]');
   await expect(ownerAction).toBeVisible();
   await ownerAction.click();

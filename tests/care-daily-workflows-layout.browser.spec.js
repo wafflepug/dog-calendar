@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const path=require('node:path');
 const fs=require('node:fs');
@@ -213,7 +214,7 @@ test('the complete Care runtime combines filters, truthful setup and optional ve
     }
   }
   await page.locator('body').evaluate(node=>node.classList.remove('dark-theme'));
-  await first.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(first.locator('[data-open-directory-profile]'));
   await expect(first).toHaveClass(/is-profile-active/);
   await expect(focus).toBeHidden();
   await expect(first.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');

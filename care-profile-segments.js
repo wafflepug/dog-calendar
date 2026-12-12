@@ -466,3 +466,81 @@
     scan();
   }
 })();
+
+// The guest tile previews its stay. Explicit profile links and existing quick actions still open directly.
+(() => {
+  if (document.body.dataset.wafflePage !== 'directory') return;
+  window.addEventListener('click', event => {
+    const tile = event.target.closest?.(':is(#directory-grid,#past-directory-grid) .directory-card > [data-open-directory-profile]');
+    if (!tile || !event.isTrusted || tile.closest('.is-profile-active,.is-profile-mode')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.WAFFLE_DIRECTORY_PROFILE_NAV?.invalidate();
+    const card = tile.closest('.directory-card');
+    const id = {stayId:card.dataset.directoryStayId, dogId:card.dataset.directoryDogId, stayKey:card.dataset.directoryStayKey};
+    const name = card.dataset.directoryDogName || tile.querySelector('.directory-guest-tile-name')?.textContent || 'Guest';
+    const gridId = card.closest(':is(#directory-grid,#past-directory-grid)').id;
+    const exactCard = () => {
+      const matches = [...document.getElementById(gridId).querySelectorAll('.directory-card')].filter(node =>
+        node.dataset.directoryStayKey === id.stayKey && node.dataset.directoryStayId === id.stayId && node.dataset.directoryDogId === id.dogId);
+      return matches.length === 1 ? matches[0] : null;
+    };
+    const panel = document.createElement('dialog');
+    panel.className = 'palz-guest-preview';
+    panel.setAttribute('aria-labelledby','palzGuestPreviewTitle');
+    panel.innerHTML = '<header><span class="wh-home-portrait" aria-hidden="true"></span><div><h2 id="palzGuestPreviewTitle"></h2><small></small></div><button type="button" data-close aria-label="Close guest preview" autofocus>×</button></header><dl></dl><button type="button" data-view>View profile</button><p role="status"></p>';
+    panel.querySelector('h2').textContent = name;
+    panel.querySelector('small').textContent = tile.querySelector('.directory-dog-id')?.textContent || '';
+    const portrait = panel.querySelector('.wh-home-portrait');
+    portrait.dataset.petSpecies = card.dataset.petSpecies || 'dog';
+    function showPhoto(url) {
+      if (!panel.open || !url || portrait.firstChild?.src === url) return;
+      const img = document.createElement('img');
+      img.alt = ''; img.src = url;
+      img.onerror = () => img.remove();
+      portrait.replaceChildren(img);
+    }
+    const list = panel.querySelector('dl');
+    function detail(label,value) {
+      const term = document.createElement('dt'), definition = document.createElement('dd');
+      term.textContent = label; definition.textContent = value; list.append(term,definition);
+      return definition;
+    }
+    const dates = tile.querySelectorAll('.directory-roster-dates strong');
+    detail('Check-in', dates[0]?.textContent || card.dataset.directoryStartDate || 'To confirm');
+    detail('Check-out', dates[1]?.textContent || card.dataset.directoryEndDate || 'To confirm');
+    let viewProfile = false;
+    panel.querySelector('[data-view]').onclick = () => {
+      if (!exactCard()) { panel.querySelector('[role=status]').textContent = 'This stay changed. Close the preview and select it again.'; return; }
+      viewProfile = true; panel.close();
+    };
+    panel.querySelector('[data-close]').onclick = () => panel.close();
+    panel.addEventListener('close', () => {
+      panel.remove();
+      const opener = exactCard()?.querySelector('[data-open-directory-profile]');
+      opener?.focus({preventScroll:true});
+      if (viewProfile) opener?.click();
+    },{once:true});
+    document.body.append(panel);
+    panel.showModal();
+    const photo = tile.querySelector('[data-directory-tile-photo] img,.directory-roster-avatar img');
+    if (photo) showPhoto(photo.currentSrc || photo.src);
+    else window.WAFFLE_HOME_GUESTS?.loadStayPortrait?.({...id,dogName:name},showPhoto)?.catch(() => {});
+    if (gridId === 'past-directory-grid' || !card.dataset.guestHandover) return;
+    const state = window.v110OperationDisplayState?.(card)?.code;
+    if (['collision','checked_out','completed'].includes(state)) return;
+    let kind = card.dataset.guestHandover;
+    if (state === 'checked_in') kind = 'pickupTime';
+    else if (state === 'expected' || (state === 'date_active' && card.dataset.directoryStartDate === window.getLocalTodayDateString?.())) kind = 'dropoffTime';
+    const label = kind === 'pickupTime' ? 'Pick-up' : 'Drop-off';
+    const next = detail('Next handover', label+' · Time to confirm');
+    if (!id.stayId || !id.dogId || !id.stayKey) return;
+    next.textContent = label+' · Checking time…';
+    window.queryAppsScript({action:'get_sitter_handover',...id},{maxAttempts:1}).then(result => {
+      const saved = result?.record;
+      if (result?.result !== 'success' || saved?.stayId !== id.stayId || saved?.dogId !== id.dogId) throw Error();
+      const time = saved.times?.[kind];
+      next.textContent = label+' · '+(time ? displayHandoverTime(time) : 'Time to confirm');
+    }).catch(() => { next.textContent = label+' · Time unavailable'; });
+  }, true);
+})();

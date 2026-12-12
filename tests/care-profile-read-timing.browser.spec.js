@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
@@ -95,7 +96,7 @@ async function runProfile(page, ledger, mode, testInfo) {
   const cardReadyAt = await page.evaluate(() => performance.now());
   const card = page.locator('.directory-card[data-directory-stay-key]').first();
   const clickStart = await page.evaluate(() => performance.now());
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   const shellActiveAt = await page.evaluate(() => performance.now());
   const shellProfileMode = await page.locator('.directory-dashboard-fused.is-profile-mode').count() > 0;
@@ -163,7 +164,7 @@ test('directory profile read at a seeded stale-while-revalidate cache boundary',
     await putWaffleCachedResponse(`directory:profile:${key}`, { result: 'success', record: { stayKey: key, intakeAttributes: {}, intakeAttributesSource: 'fixture' } });
   }, key);
   const clickStart = await page.evaluate(() => performance.now());
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   const shellActiveAt = await page.evaluate(() => performance.now());
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true', { timeout: 30000 });

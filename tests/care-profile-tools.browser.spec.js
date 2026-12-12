@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -68,7 +69,7 @@ test('coalesced late Care preparation still adopts controls added after startup'
   await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
   const opener = page.locator('#directory-grid [data-open-directory-profile]');
   await expect(opener).toHaveCount(1);
-  await opener.click();
+  await openGuestProfile(opener);
   const card = page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-v11160-tab="profile"]')).toBeVisible();
   // Wait for the actual bounded startup/wrapper timer queue to drain before
@@ -107,7 +108,7 @@ test('coalesced late Care preparation still adopts controls added after startup'
   await expect(backfill).toBeFocused();
 
   const profileOpener = page.locator('#directory-grid [data-open-directory-profile]');
-  await profileOpener.click();
+  await openGuestProfile(profileOpener);
   const reopenedCard = page.locator('.directory-card.is-profile-active');
   const ownerLink = reopenedCard.locator('.directory-care-brief-actions > [data-care-owner-link-group] > [data-p4-dir="owner"]');
   await expect(ownerLink).toBeVisible();
@@ -131,7 +132,7 @@ test('a repeated Care preparation preserves the profile and produces no repeated
     && typeof window.__carePrepareCard === 'function');
   const opener = page.locator('#directory-grid [data-open-directory-profile]');
   await expect(opener).toHaveCount(1);
-  await opener.click();
+  await openGuestProfile(opener);
   const card = page.locator('.directory-card.is-profile-active');
   const details = card.locator('[data-directory-detail="profile"]');
   await expect(details).toHaveAttribute('data-detail-loaded', 'true');
@@ -186,7 +187,7 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
     const opener = page.locator('#directory-grid [data-open-directory-profile]');
     await expect(opener).toHaveCount(1);
-    await opener.click();
+    await openGuestProfile(opener);
     const card = page.locator('.directory-card.is-profile-active');
     await expect(card).toHaveCount(1);
 

@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -49,7 +50,7 @@ test('selected Care identity, safety and note actions stay aligned at narrow and
     expect(roster.status.every(item=>item.scrollWidth<=item.clientWidth+1),JSON.stringify(roster)).toBe(true);
     await page.screenshot({path:path.join(screenshotDir,`roster-${testInfo.project.name}-${width}.png`),fullPage:false});
   }
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   await expect(card.locator('[data-care-brief-safety]')).toContainText('Food Allergy');
   await expect(card.locator('[data-care-brief-medication]')).toContainText(longMedication);

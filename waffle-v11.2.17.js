@@ -590,7 +590,7 @@
     modal.querySelector('[data-v11217-discard-prompt]').hidden = true;
     modal.querySelector('[data-v11217-feedback]').hidden = true;
     modal.hidden = false;
-    window.mountBelongingsReturns?.(modal.querySelector('[data-return-checklist]'), p);
+    window.mountBelongingsReturns?.(modal.querySelector('[data-return-checklist]'), p, false, true);
     sizeEarlyNote(modal);
     window.setTimeout(() => modal.querySelector('[data-v11217-note]')?.focus(), 0);
   }
@@ -994,7 +994,7 @@
     modal.querySelector('[data-v11217-guided-confirm]').textContent = 'Confirm check-out';
     modal.querySelectorAll('[data-v11217-guided-close]').forEach(button => { button.disabled = false; });
     modal.hidden = false;
-    window.mountBelongingsReturns?.(modal.querySelector('[data-return-checklist]'), exactStay);
+    window.mountBelongingsReturns?.(modal.querySelector('[data-return-checklist]'), exactStay, false, true);
     void showDeparturePickup(modal, payload, attempt);
     sizeGuidedNote(modal);
     title.focus();

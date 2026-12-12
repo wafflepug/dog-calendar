@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const {install,bookings}=require('./fixtures/care-daily-workflows');
 
@@ -89,7 +90,7 @@ test('Care reading layout keeps identity text readable and bounds wide desktop c
     }
   }
   expect(profileReads()).toBe(initialReads);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   await expect(card.locator('[data-care-brief-medication]')).toContainText('Keep the complete instructions visible.');

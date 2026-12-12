@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const {install,bookings}=require('./fixtures/care-daily-workflows');
 
@@ -5,7 +6,7 @@ test('routine edit stays beside its heading when there is room and wraps without
   const fixture=await install(page);
   await page.goto(`${baseURL}/directory.html?careRoutineHeadingFixture=1`,{waitUntil:'domcontentloaded'});
   const card=page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card.locator('[data-care-brief-freshness]')).toHaveAttribute('data-state','fresh');
   const heading=card.locator('.directory-care-brief-feeding-walks .directory-care-brief-note-heading');
   const edit=heading.locator('[data-care-brief-action="edit-routine"]');
@@ -56,7 +57,7 @@ test('guest Activity shows readable routine entries with a type icon and timesta
   await page.setViewportSize({width:320,height:800});
   await page.goto(`${baseURL}/directory.html`, {waitUntil:'domcontentloaded'});
   const card = page.locator(`#directory-grid [data-directory-stay-id="${stay.stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await card.getByRole('button', {name:'Activity',exact:true}).click();
   const row = card.locator('.care-routine-events li');
   await expect(row.getByText('Walk', {exact:true})).toBeVisible();

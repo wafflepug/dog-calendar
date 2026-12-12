@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -66,7 +67,7 @@ test('stay contact and handover is readable, editable and tied to the selected d
   await expect(card.locator('[data-v1118-care-signals]')).toContainText('Food allergy');
   const rosterIdentity = await card.locator('.directory-roster-copy').evaluate(node => node.textContent.replace(/\s+/g, ' ').trim());
   const selectedNote = bookings[0].notes;
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card.locator('[data-open-directory-profile]')).toBeHidden();
   const profileHeader = card.locator('.directory-card-header');
   await expect(profileHeader.locator('[data-directory-edit-field="dogName"]')).toHaveText('Milo');
@@ -226,7 +227,7 @@ test('stay contact and handover is readable, editable and tied to the selected d
   await expect(card.locator('[data-open-directory-profile] [data-v1118-status-chip]')).toHaveCount(1);
   await page.getByRole('tab', { name: /Staying/ }).click();
   await expect(emptyCard.locator('[data-open-directory-profile]')).toBeVisible();
-  await emptyCard.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(emptyCard.locator('[data-open-directory-profile]'));
   await expect(emptyCard.locator('.directory-care-more-actions-list')).toBeVisible();
   const emptyContact = emptyCard.locator('[data-directory-stay-contact]');
   await emptyContact.locator('summary').click();

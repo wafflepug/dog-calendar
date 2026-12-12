@@ -48,16 +48,22 @@ function palzOwnerStayIssue_(payload, id) {
   return {token:token,expires:expires};
 }
 
-function palzOwnerHandoverRequest_(id, next) {
+function palzOwnerHandoverSheet_(write) {
   var book = palzPrivateWorkbook_();
   var sheet = book.getSheetByName('Owner_Handover_Requests');
   var headers = ['Stay ID','Dog ID','Request JSON'];
-  if (!sheet && next) {
+  if (!sheet && write) {
     sheet = book.insertSheet('Owner_Handover_Requests');
     sheet.appendRow(headers);
   }
   if (!sheet) return null;
   if (JSON.stringify(sheet.getRange(1,1,1,3).getValues()[0]) !== JSON.stringify(headers)) throw new Error('Handover requests need review.');
+  return sheet;
+}
+
+function palzOwnerHandoverRequest_(id, next) {
+  var sheet = palzOwnerHandoverSheet_(Boolean(next));
+  if (!sheet) return null;
   var matches = sheet.getLastRow() > 1 ? sheet.getRange(2,1,sheet.getLastRow()-1,3).getValues()
     .map(function(row,index) { return {row:row,index:index+2}; })
     .filter(function(entry) { return entry.row[0] === id.stayId; }) : [];
@@ -68,9 +74,9 @@ function palzOwnerHandoverRequest_(id, next) {
   return next;
 }
 
-function palzOwnerHandoverState_(id, inventory) {
+function palzOwnerHandoverState_(id, inventory, matchedOperations) {
   var booking = id.booking;
-  var operations = readStayOperationsV11226_({stayIds:[id.stayId]}, inventory ? {inventory:inventory} : {});
+  var operations = matchedOperations || readStayOperationsV11226_({stayIds:[id.stayId]}, inventory ? {inventory:inventory} : {});
   var now = Utilities.formatDate(new Date(),Session.getScriptTimeZone(),'yyyy-MM-dd');
   return {
     canEdit:now <= booking.endDate && !operations.some(function(op){return op.status === 'checked_out' || op.identityConflict;}),
@@ -78,15 +84,20 @@ function palzOwnerHandoverState_(id, inventory) {
   };
 }
 
-function palzOwnerHandoverReview_(payload, id) {
-  var handover = sitterHandoverRead_(id), request = palzOwnerHandoverRequest_(id);
-  var availability = palzOwnerHandoverState_(id);
+function palzOwnerHandoverDecision_(request, id, handover, availability) {
   var sameDates = request && request.startDate === id.booking.startDate && request.endDate === id.booking.endDate;
   var eligible = request && request.status === 'pending' && sameDates && availability.canEdit &&
     (availability.canEditDropoff || request.times.dropoffTime === handover.times.dropoffTime);
   var alreadyApplied = eligible && sitterHandoverTimesMatch_(request.times, handover.times);
   var canApprove = Boolean(eligible && (request.baseRevision === handover.revision || alreadyApplied));
 
+  return {alreadyApplied:alreadyApplied, canApprove:canApprove};
+}
+
+function palzOwnerHandoverReview_(payload, id) {
+  var handover = sitterHandoverRead_(id), request = palzOwnerHandoverRequest_(id);
+  var decision = palzOwnerHandoverDecision_(request,id,handover,palzOwnerHandoverState_(id));
+  var alreadyApplied = decision.alreadyApplied, canApprove = decision.canApprove;
   if (payload.operation !== 'handover_review') {
     if (!request || request.id !== payload.requestId) throw new Error('This handover request changed. Review the latest request.');
     var status = payload.operation === 'handover_approve' ? 'approved' : 'declined';
@@ -104,6 +115,35 @@ function palzOwnerHandoverReview_(payload, id) {
     canApprove = false;
   }
   return {times:handover.times,request:request,canApprove:canApprove};
+}
+
+function palzPendingHandovers_() {
+  var sheet = palzOwnerHandoverSheet_(false);
+  if (!sheet || sheet.getLastRow() < 2) return {requests:[]};
+  var rows = sheet.getRange(2,1,sheet.getLastRow()-1,3).getValues();
+  var counts = Object.create(null);
+  var pending = rows.map(function(row) {
+    counts[row[0]] = (counts[row[0]] || 0) + 1;
+    return {stayId:row[0],dogId:row[1],request:JSON.parse(row[2])};
+  }).filter(function(entry){return entry.request.status === 'pending';});
+  if (!pending.length) return {requests:[]};
+  var inventory = stayOperationBookingIndexV11226_();
+  var operations = readStayOperationsV11226_({stayIds:pending.map(function(entry){return entry.stayId;})},{inventory:inventory});
+  var times = sitterHandoverRows_();
+  var requests = [];
+  pending.forEach(function(entry) {
+    var booking = inventory.byId[entry.stayId];
+    if (!booking || counts[entry.stayId] !== 1 || inventory.idCounts[entry.stayId] !== 1 || booking.dogId !== entry.dogId) return;
+    var id = {stayId:entry.stayId,dogId:entry.dogId,booking:booking};
+    var state = palzOwnerHandoverState_(id,inventory,operations.filter(function(op){return op.stayId === id.stayId || op.stayKey === booking.stayKey;}));
+    if (!state.canEdit) return;
+    var current = sitterHandoverRead_(id,times), req = entry.request;
+    requests.push({stayId:id.stayId,dogId:id.dogId,stayKey:booking.stayKey,dogName:booking.dogName,
+      startDate:booking.startDate,endDate:booking.endDate,times:current.times,request:{id:req.id,times:req.times},
+      canApprove:palzOwnerHandoverDecision_(req,id,current,state).canApprove});
+  });
+  requests.sort(function(a,b){return a.startDate.localeCompare(b.startDate) || a.dogName.localeCompare(b.dogName);});
+  return {requests:requests};
 }
 
 function palzOwnerStayRead_(payload) {
@@ -200,7 +240,8 @@ function palzOwnerStayResponse_(action, raw) {
     if (action === 'palz_operator' && payload.operation === 'care_identity_audit') {
       return jsonResponse_({result:'success',value:palzCareIdentityAudit_()});
     }
-    if (action === 'owner_stay' && ['read','handover'].indexOf(payload.operation) >= 0) result = palzOwnerStayRead_(payload);
+    if (action === 'palz_operator' && payload.operation === 'handover_pending') result = palzPendingHandovers_();
+    else if (action === 'owner_stay' && ['read','handover'].indexOf(payload.operation) >= 0) result = palzOwnerStayRead_(payload);
     else if (action === 'palz_operator') {
       var id = careRoutineLogResolveStay_(payload,false);
       if (['issue','revoke','link_status'].indexOf(payload.operation) >= 0) result = palzOwnerStayIssue_(payload,id);

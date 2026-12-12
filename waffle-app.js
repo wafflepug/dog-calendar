@@ -1366,6 +1366,13 @@ function v10EventRawDates(event) {
 }
 
 
+function displayHandoverTime(value) {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || ''));
+    if (!match) return 'To confirm';
+    const hour = Number(match[1]);
+    return (hour % 12 || 12) + ':' + match[2] + (hour < 12 ? ' am' : ' pm');
+}
+
 function todayQueueIdentity(event) {
     const props = event?.extendedProps || {};
     const dates = v10EventRawDates(event);
@@ -1514,7 +1521,7 @@ function todayQueueItem(event, type, title, meta, sort) {
 
 const todayBelongingsUploads = new Map();
 
-function mountBelongingsReturns(host, identity, readOnly = false) {
+function mountBelongingsReturns(host, identity, readOnly = false, packing = false) {
     if (!host) return;
     const {stayId, dogId, stayKey} = identity;
     if (!stayId || !dogId || !stayKey) { host.replaceChildren(); return; }
@@ -1524,18 +1531,19 @@ function mountBelongingsReturns(host, identity, readOnly = false) {
     host.replaceChildren(details);
     const heading = details.querySelector('summary'), list = details.querySelector('[data-return-items]');
     const status = details.querySelector('[role=status]'), refresh = details.querySelector('[data-return-reload]');
-    let busy = false;
+    let busy = false, loaded = false;
     function render(record) {
-        if (!record || record.result !== 'success' || record.queued ||
-            String(record.stayId).toLowerCase() !== stayId.toLowerCase() || String(record.dogId).toLowerCase() !== dogId.toLowerCase() ||
-            record.stayKey !== stayKey || !Array.isArray(record.items)) throw Error('Could not verify this stay.');
+        if (!verifiedPackingRecord(record, identity)) throw Error('Could not verify this stay.');
+        loaded = true;
         list.replaceChildren();
         const items = record.items, photos = Array.isArray(record.photos) ? record.photos : [];
         heading.textContent = items.length ? 'Return checklist · ' + items.filter(item => item.returned).length + ' of ' + items.length + ' returned' : 'Return checklist';
+        if (packing) heading.textContent = packingSummary(items);
+        rememberTodayPacking(identity, packingSummary(items));
         if (!items.length) list.textContent = 'No items recorded for this stay.';
         const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
         const rows = new Map();
-        for (const item of items) {
+        for (const item of (packing ? items.slice().sort((a,b) => Number(a.returned) - Number(b.returned)) : items)) {
             const row = document.createElement('label'), input = document.createElement('input'), name = document.createElement('span');
             input.type = 'checkbox';
             input.checked = item.returned;
@@ -1580,14 +1588,68 @@ function mountBelongingsReturns(host, identity, readOnly = false) {
             status.textContent = change ? 'Saved.' : '';
             if (change && details.open) [...list.querySelectorAll('input')].find(input => input.dataset.returnKey === change.itemKey)?.focus({preventScroll:true});
         } catch (_) {
+            if (packing && !loaded) heading.textContent = 'Packing checklist · Tap to retry';
             status.textContent = change ? 'Return status could not be confirmed. Refresh the checklist before trying again.' : 'Could not load the return checklist. Try refreshing.';
         } finally {
             busy = false;
             refresh.disabled = false;
         }
     }
-    details.ontoggle = () => { if (details.open) void sync(); };
+    details.ontoggle = () => { if (details.open && (!packing || !loaded)) void sync(); };
     refresh.onclick = () => void sync();
+    if (packing) {
+        heading.textContent = 'Checking items to pack…';
+        void sync();
+    }
+}
+
+const todayPacking = new Map();
+function packingSummary(items) {
+    if (!items.length) return 'No belongings recorded';
+    const left = items.filter(item => !item.returned);
+    if (!left.length) return 'All belongings returned';
+    const names = left.slice(0,2).map(item => {
+        const description = String(item.description || '').trim();
+        return description && description.length <= 38 ? description : item.label;
+    });
+    return left.length + (left.length === 1 ? ' item left' : ' items left') + ' · ' + names.join(', ') + (left.length > 2 ? '…' : '');
+}
+function verifiedPackingRecord(record, id) {
+    return record?.result === 'success' && !record.queued && record.stayKey === id.stayKey && Array.isArray(record.items) &&
+        String(record.stayId).toLowerCase() === id.stayId.toLowerCase() && String(record.dogId).toLowerCase() === id.dogId.toLowerCase();
+}
+function packingKey(id) { return JSON.stringify([id.stayId,id.dogId,id.stayKey]); }
+function rememberTodayPacking(id, text) {
+    const key = packingKey(id);
+    todayPacking.set(key,{text,at:Date.now()});
+    document.querySelectorAll('#v10TodayAgenda [data-packing-key]').forEach(button => {
+        if (button.dataset.packingKey === key) {
+            button.textContent = text;
+            button.setAttribute('aria-label','View belongings for '+button.dataset.packingName+' · '+text);
+        }
+    });
+}
+function hydrateTodayPacking(agenda) {
+    if (typeof window.queryAppsScript !== 'function') return;
+    for (const button of agenda.querySelectorAll('[data-today-view-photos]')) {
+        const row = button.closest('.v10-agenda-row');
+        const link = row.querySelector('a[data-today-stay-id]');
+        const id = {stayId:link?.dataset.todayStayId,dogId:link?.dataset.todayDogId,stayKey:row.dataset.todayPhotoStayKey};
+        if (!id.stayId || !id.dogId || !id.stayKey) continue;
+        const key = packingKey(id), cached = todayPacking.get(key);
+        button.dataset.packingKey = key;
+        button.dataset.packingName = link.querySelector('strong')?.textContent || 'guest';
+        if (cached?.text) {
+            button.textContent = cached.text;
+            button.setAttribute('aria-label','View belongings for '+button.dataset.packingName+' · '+cached.text);
+        }
+        if (cached && Date.now()-cached.at < 60000) continue;
+        const loading = {at:Date.now(),text:cached?.text || ''};
+        todayPacking.set(key,loading);
+        window.queryAppsScript({action:'get_belongings_returns',...id},{maxAttempts:1}).then(record => {
+            if (todayPacking.get(key) === loading && verifiedPackingRecord(record,id)) rememberTodayPacking(id,packingSummary(record.items));
+        }).catch(() => {});
+    }
 }
 
 async function openTodayActionPhotos(button) {
@@ -1711,7 +1773,8 @@ async function openTodayActionPhotos(button) {
     dialog.showModal();
     const returns = document.createElement('div');
     content.after(returns);
-    mountBelongingsReturns(returns, {stayId:identity.dataset.directoryStayId, dogId:identity.dataset.directoryDogId, stayKey:identity.dataset.directoryStayKey});
+    mountBelongingsReturns(returns, {stayId:identity.dataset.directoryStayId, dogId:identity.dataset.directoryDogId, stayKey:identity.dataset.directoryStayKey}, false, true);
+    returns.querySelector('details').open = true;
     try {
         const response = await window.WAFFLE_CARE_BELONGINGS_READS.read(identity);
         if (!dialog.open) return;
@@ -2229,6 +2292,7 @@ function renderV10OperationsHome(events) {
         orderTodayHandovers(agendaHost);
         if (focusedReceipt) todayActionReceipts.get(focusedReceipt)?.node.focus({preventScroll:true});
         hydrateTodayGuestPhotos(agendaHost);
+        hydrateTodayPacking(agendaHost);
     }
 
     const nextHost =
@@ -10800,7 +10864,7 @@ registerWaffleServiceWorker();
         const identifier = dogNumber
             ? `Dog Number ${dogNumber}. `
             : stableId ? `ID ${stableId}. ` : '';
-        return `Open ${dogName} care profile. ${identifier}${owner ? `${owner}. ` : ''}${context ? `${context}. ` : ''}${stayDates ? `${stayDates}. ` : ''}${statusLabel ? `${statusLabel}.` : ''}`.trim();
+        return `Preview ${dogName}. ${identifier}${owner ? `${owner}. ` : ''}${context ? `${context}. ` : ''}${stayDates ? `${stayDates}. ` : ''}${statusLabel ? `${statusLabel}.` : ''}`.trim();
     }
 
     function updateDirectoryRosterStatus(stayKey, label, stateClass) {
@@ -19206,6 +19270,7 @@ registerWaffleServiceWorker();
                                         data-directory-start-date="${escapeDashboardHtml(startParsed)}"
                                         data-directory-end-date="${escapeDashboardHtml(endParsed)}"
                                         data-directory-source-row="${escapeDashboardHtml(sourceRow)}"
+                                        data-guest-handover="${pastStay || hasBeenPickedUp ? '' : isCurrentlyAtHome ? 'pickupTime' : 'dropoffTime'}"
                                         data-v1088-breed="${escapeDashboardHtml(breedTxt)}"
                                         data-v1088-owner-name="${escapeDashboardHtml(ownerName ? ownerName.trim() : '')}"
                                         data-v1088-phone="${escapeDashboardHtml(phone ? phone.trim() : '')}"
@@ -19218,7 +19283,7 @@ registerWaffleServiceWorker();
                                         <button
                                             type="button"
                                             class="directory-guest-tile-open${pastStay ? ' v1082-past-tile' : ''}"
-                                            data-open-directory-profile
+                                            data-open-directory-profile aria-haspopup="dialog"
                                             aria-label="${escapeDashboardHtml(directoryProfileAccessibleLabel({ dogName: dogName.trim(), dogNumber, dogId, stayId, owner: ownerName, context: isCurrentlyAtHome ? rosterContext : breedTxt, stayDates: stayDateLabel, statusLabel: rosterStatus }))}">
                                             <span
                                                 class="directory-guest-tile-photo"

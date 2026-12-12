@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const {install,bookings}=require('./fixtures/care-daily-workflows');
 
@@ -39,7 +40,7 @@ test('a late returning-Jed past deeplink cannot replace the current roster card 
   await pastRequest.requestStarted;
   await page.locator('[data-v1082-stay-tab="current"]').click();
   await expect(current).toBeVisible();
-  await current.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(current.locator('[data-open-directory-profile]'));
   await expect(current).toHaveClass(/is-profile-active/);
   await expect(page.locator('[data-v1082-stay-tab="current"]')).toHaveClass(/is-active/);
   pastRequest.release();
@@ -93,4 +94,19 @@ test('a cold current-Jed link stays in Staying while the current roster is still
     await expect(current.locator('.directory-profile-stay-dates')).toContainText('20 Oct');
     await expect(page.locator('[data-v1082-stay-tab="current"]')).toHaveClass(/is-active/);
   }finally{releaseCurrent();pastRequest.release();}
+});
+
+test('Guests opens a preview before the full stay profile',async({page,baseURL})=>{
+  await install(page,{bookingOverrides:[currentStay]});
+  await page.goto(baseURL+'/directory.html',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
+  const card = page.locator('#directory-grid [data-directory-stay-id="'+currentStay.stayId+'"]');
+  const tile = card.locator(':scope > [data-open-directory-profile]');
+  await tile.click();
+  const preview = page.getByRole('dialog',{name:currentStay.dogName,exact:true});
+  await expect(preview).toBeVisible();
+  await expect(card).not.toHaveClass(/is-profile-active/);
+  await expect(preview.getByText('Next handover')).toBeVisible();
+  await preview.getByRole('button',{name:'View profile'}).click();
+  await expect(card).toHaveClass(/is-profile-active/);
 });

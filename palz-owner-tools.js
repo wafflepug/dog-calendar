@@ -51,6 +51,99 @@
       }
     });
   }
+  function mountTimeRequests(agenda) {
+    const panel = document.createElement('details');
+    panel.className = 'palz-care-schedule palz-time-requests';
+    panel.innerHTML = '<summary>Owner time requests<span data-count></span></summary><form><label>Owner access key <input type="password" name="key" autocomplete="current-password" required></label><button>Show requests</button></form><ul></ul><p role="status"></p><button type="button" data-refresh hidden>Refresh requests</button> <button type="button" data-lock hidden>Lock</button>';
+    agenda.after(panel);
+    const form = panel.querySelector('form'), list = panel.querySelector('ul'), status = panel.querySelector('[role=status]');
+    const refresh = panel.querySelector('[data-refresh]'), lock = panel.querySelector('[data-lock]');
+    let key = '', busy = false, snapshot = '', lastRead = 0;
+    function render(requests) {
+      const count = requests.length;
+      panel.querySelector('[data-count]').textContent = count ? ' · '+count+' to review' : '';
+      panel.dataset.palzTodayWork = String(count);
+      window.updatePalzTodayActionsAlert?.();
+      const signature = JSON.stringify(requests);
+      if (snapshot === signature) return;
+      snapshot = signature;
+      const focused = document.activeElement;
+      list.replaceChildren();
+      for (const request of requests) {
+        const row = document.createElement('li');
+        row.dataset.request = request.request.id;
+        row.innerHTML = '<strong></strong><span data-change></span><div><button type="button" data-accept>Accept</button> <button type="button" data-review aria-expanded="false">Review</button></div><div data-details hidden><p></p><button type="button" data-decline>Decline request</button></div>';
+        row.querySelector('strong').textContent = request.dogName;
+        const changes = [];
+        for (const [field,label] of [['dropoffTime','Drop-off'],['pickupTime','Pick-up']]) {
+          if (request.times[field] !== request.request.times[field]) changes.push(label+' '+displayHandoverTime(request.times[field])+' → '+displayHandoverTime(request.request.times[field]));
+        }
+        row.querySelector('[data-change]').textContent = changes.join(' · ') || 'Requested times match the confirmed times.';
+        const detail = row.querySelector('[data-details]'), review = row.querySelector('[data-review]');
+        const dates = [request.startDate,request.endDate].map(date => typeof formatStayDateShort === 'function' ? formatStayDateShort(date) : date);
+        detail.querySelector('p').textContent = 'Check-in '+dates[0]+' · Check-out '+dates[1]+(request.canApprove ? '' : '. Stay details changed. Ask the owner for an updated request.');
+        review.onclick = () => { detail.hidden = !detail.hidden; review.setAttribute('aria-expanded',String(!detail.hidden)); };
+        const accept = row.querySelector('[data-accept]');
+        accept.hidden = !request.canApprove;
+        accept.onclick = () => decide(request,'handover_approve');
+        row.querySelector('[data-decline]').onclick = () => decide(request,'handover_decline');
+        list.append(row);
+      }
+      if (focused && !focused.isConnected) (list.querySelector('button:not([hidden])') || refresh).focus({preventScroll:true});
+    }
+    async function load(candidate, note = '') {
+      if (busy || !candidate) return;
+      busy = true; lock.disabled = refresh.disabled = form.querySelector('button').disabled = true;
+      try {
+        const {requests} = await ownerTool({operation:'handover_pending',key:candidate});
+        key = candidate; form.reset(); form.hidden = true; lock.hidden = refresh.hidden = false;
+        render(requests);
+        status.textContent = note || (requests.length ? '' : 'No pending time requests.');
+        lastRead = Date.now();
+      } catch (error) { status.textContent = error.message; }
+      finally { busy = false; lock.disabled = refresh.disabled = form.querySelector('button').disabled = false; }
+    }
+    async function decide(entry,operation) {
+      if (busy) return;
+      busy = true;
+      const controls = panel.querySelectorAll('button');
+      controls.forEach(button => { button.disabled = true; });
+      status.textContent = 'Checking the request…';
+      let note;
+      try {
+        const {stayId,dogId,stayKey} = entry;
+        const approved = operation === 'handover_approve';
+        const result = await ownerTool({operation,key,stayId,dogId,stayKey,requestId:entry.request.id});
+        if (result.request?.id !== entry.request.id || result.request.status !== (approved ? 'approved' : 'declined')) throw Error('The decision could not be confirmed.');
+        if (approved) window.dispatchEvent(new CustomEvent('waffle:handover-approved',{detail:{stayId,dogId,stayKey}}));
+        const row = [...list.children].find(node => node.dataset.request === entry.request.id);
+        row?.remove(); snapshot = '';
+        panel.dataset.palzTodayWork = String(list.children.length);
+        panel.querySelector('[data-count]').textContent = list.children.length ? ' · '+list.children.length+' to review' : '';
+        window.updatePalzTodayActionsAlert?.();
+        note = entry.dogName+(approved ? ' · Handover times updated.' : ' · Request declined.');
+      } catch (error) { note = error.message; }
+      finally { busy = false; controls.forEach(button => { button.disabled = false; }); }
+      status.textContent = note;
+      await load(key,note);
+    }
+    form.onsubmit = event => { event.preventDefault(); void load(form.elements.key.value.trim()); };
+    refresh.onclick = () => load(key);
+    lock.onclick = () => {
+      key = ''; render([]); status.textContent = ''; form.hidden = false;
+      refresh.hidden = lock.hidden = true;
+      form.elements.key.focus();
+    };
+    function refreshIfDue() { if (key && !document.hidden && Date.now()-lastRead >= 60000) void load(key); }
+    panel.addEventListener('toggle', () => { if (panel.open) refreshIfDue(); });
+    document.addEventListener('visibilitychange',refreshIfDue);
+    window.setInterval(refreshIfDue,60000);
+  }
+  if (document.body.dataset.wafflePage === 'calendar') {
+    const agenda = document.querySelector('#v10TodayAgenda');
+    if (agenda) mountTimeRequests(agenda);
+    return;
+  }
   if (document.body.dataset.wafflePage !== 'directory') return;
   let queued = false;
 

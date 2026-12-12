@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -20,7 +21,7 @@ test('Care profile back bar, handover note and section tabs stay clear and reada
   const search=page.locator('#guestDirectorySearch');
   await search.fill('#12345');
   const card=page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   await expect(page.locator('#directoryProfileBreadcrumbName')).toHaveText(longName);
@@ -145,7 +146,7 @@ test('Care profile back bar, handover note and section tabs stay clear and reada
   if(!await focus.evaluate(node=>node.open))await focus.locator('summary').click();
   await focus.locator('[data-focus-mode="all"]').click();
   const shortCard=page.locator(`#directory-grid [data-directory-stay-id="${bookings[2].stayId}"]`);
-  await shortCard.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(shortCard.locator('[data-open-directory-profile]'));
   await expect(shortCard.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   const shortNote=shortCard.locator('[data-care-brief-handover-note]');
   await expect(shortNote).toHaveText(bookings[2].notes);

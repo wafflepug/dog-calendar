@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const {resolveLocalBackendAction}=require('../scripts/local-network-policy');
@@ -54,7 +55,7 @@ test('saved essentials paint while one shared fresh read waits, and anonymous ti
     await putWaffleCachedResponse('directory:profile:'+cacheKey,{result:'success',record:{stayKey:key,identity:{stayKey:key,stayId:d.directoryStayId,dogId:d.directoryDogId},resolution:{status:'resolved'},requestSource:'Other',intakeAttributes:{medicationInstructions:'Saved evening dose'},intakeAttributesSource:'fixture'}});
     window.WAFFLE_CARE_PERFORMANCE.clear();
   });
-  await card.locator(':scope > [data-open-directory-profile]').click();
+  await openGuestProfile(card.locator(':scope > [data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   const detail=card.locator('[data-directory-detail="profile"]');
   await expect(detail).toHaveAttribute('data-detail-loaded','true');
@@ -74,7 +75,7 @@ test('saved essentials paint while one shared fresh read waits, and anonymous ti
 });
 test('server timing metadata flows through transport into the anonymous live sample',async({page,baseURL})=>{
   await fixture(page,{serverMetadata:true});const card=await ready(page,baseURL);
-  await card.locator(':scope > [data-open-directory-profile]').click();
+  await openGuestProfile(card.locator(':scope > [data-open-directory-profile]'));
   const detail=card.locator('[data-directory-detail="profile"]');await expect(detail).toHaveAttribute('data-detail-loaded','true');await expect(detail).toContainText('Verified evening dose');
   await expect.poll(async()=>page.evaluate(()=>window.WAFFLE_CARE_PERFORMANCE.snapshot().some(s=>s.phase==='request-end'&&s.backendMs===8&&Number.isFinite(s.transportMs)&&s.serverCacheState==='miss'))).toBe(true);
   const samples=await page.evaluate(()=>window.WAFFLE_CARE_PERFORMANCE.snapshot());
@@ -83,21 +84,21 @@ test('server timing metadata flows through transport into the anonymous live sam
 test('cold open, dog switch, Back and warm return keep reads identity-scoped while changed data appears after invalidation',async({page,baseURL})=>{
   const f=await fixture(page,{multiple:true});await ready(page,baseURL);
   const first=page.locator('#directory-grid > .directory-card').nth(0),second=page.locator('#directory-grid > .directory-card').nth(1);
-  await first.locator(':scope > [data-open-directory-profile]').click();
+  await openGuestProfile(first.locator(':scope > [data-open-directory-profile]'));
   await expect(first).toHaveClass(/is-profile-active/);
   await expect(first.locator('[data-directory-detail="profile"]')).toContainText('Verified evening dose');
   await expect.poll(()=>f.reads.length).toBe(1);
   expect(f.reads[0]).toMatchObject({dogId,stayId});
 
   await page.locator('#directoryBackToGuestsBtn').click();
-  await second.locator(':scope > [data-open-directory-profile]').click();
+  await openGuestProfile(second.locator(':scope > [data-open-directory-profile]'));
   await expect(second).toHaveClass(/is-profile-active/);
   await expect(second.locator('[data-directory-detail="profile"]')).toContainText('Verified evening dose');
   await expect.poll(()=>f.reads.length).toBe(2);
   expect(f.reads[1]).toMatchObject({dogId:dogId2,stayId:stayId2});
 
   await page.locator('#directoryBackToGuestsBtn').click();
-  await first.locator(':scope > [data-open-directory-profile]').click();
+  await openGuestProfile(first.locator(':scope > [data-open-directory-profile]'));
   await expect(first).toHaveClass(/is-profile-active/);
   await expect(first.locator('[data-directory-detail="profile"]')).toContainText('Verified evening dose');
   expect(f.reads).toHaveLength(2,'returning to a fresh profile should reuse its identity-checked memory result');
@@ -111,7 +112,7 @@ test('cold open, dog switch, Back and warm return keep reads identity-scoped whi
   expect(f.reads).toHaveLength(3);
   expect(f.reads[2]).toMatchObject({dogId,stayId});
   await page.locator('#directoryBackToGuestsBtn').click();
-  await first.locator(':scope > [data-open-directory-profile]').click();
+  await openGuestProfile(first.locator(':scope > [data-open-directory-profile]'));
   await expect(first.locator('[data-directory-detail="profile"]')).toContainText('Changed after refresh');
   expect(f.reads).toHaveLength(3,'reopening after an explicit refresh should render the changed record without another read');
 });
@@ -141,7 +142,7 @@ test('online while hidden defers the directory roster read to one foreground ref
 });
 test('failed read has one explicit Retry; recovering makes one new request and retains identity',async({page,baseURL})=>{
   const f=await fixture(page,{fail:true});const card=await ready(page,baseURL);
-  await card.locator(':scope > [data-open-directory-profile]').click();
+  await openGuestProfile(card.locator(':scope > [data-open-directory-profile]'));
   const retry=card.locator('[data-retry-directory-profile-read]');await expect(retry).toHaveCount(1);
   await expect(retry).toBeVisible();expect(f.reads).toHaveLength(1);
   f.recover();await retry.click();

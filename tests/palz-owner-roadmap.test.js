@@ -204,6 +204,7 @@ test('owner proposals leave times confirmed until an authenticated sitter approv
   ctx.sitterHandoverValidate_ = input => input;
   ctx.sitterHandoverTimesMatch_ = (a,b) => a.dropoffTime === b.dropoffTime && a.pickupTime === b.pickupTime;
   ctx.sitterHandoverRead_ = () => handover;
+  ctx.sitterHandoverRows_ = () => [];
   ctx.saveSitterHandover_ = data => {
     assert.equal(data.expectedRevision,handover.revision);
     writes++;
@@ -226,17 +227,26 @@ test('owner proposals leave times confirmed until an authenticated sitter approv
 
   const review = (operation, credentials=key, requestId=request.id) => ctx.palzOwnerStayResponse_('palz_operator',
     JSON.stringify({operation,key:credentials,requestId,...booking}));
+  const inbox = access => ctx.palzOwnerStayResponse_('palz_operator',JSON.stringify({key:access,operation:'handover_pending'}));
+  assert.match(inbox('wrong').error,/access denied/);
+  const [pending] = inbox(key).value.requests;
+  assert.equal(pending.request.id,request.id);
+  assert.equal(pending.times.pickupTime,'16:00');
+  assert.equal(pending.request.times.pickupTime,'16:30');
+  assert.equal(pending.canApprove,true);
   assert.match(review('handover_approve','wrong').error,/access denied/);
   assert.match(review('handover_approve',key,'obsolete').error,/changed/);
   assert.equal(review('handover_review').value.canApprove,true);
   assert.equal(review('handover_approve').value.request.status,'approved');
   assert.equal(review('handover_approve').value.request.status,'approved');
   assert.equal(handover.times.pickupTime,'16:30');
+  assert.deepEqual(inbox(key).value.requests,[]);
   assert.equal(writes,1);
 
   const updated = ctx.palzOwnerStayRead_({...propose,requestId:request.id,revision:'r2',pickupTime:'17:00'}).handoverRequest;
   handover = {...handover,revision:'r3'};
   assert.equal(review('handover_review').value.canApprove,false);
+  assert.equal(inbox(key).value.requests[0].canApprove,false);
   assert.match(review('handover_approve',key,updated.id).error,/confirmed times changed/);
   assert.equal(review('handover_decline',key,updated.id).value.request.status,'declined');
   assert.equal(writes,1);
