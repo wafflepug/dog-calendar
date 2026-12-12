@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -12,7 +13,7 @@ test('streamlined profile places records, belongings and destructive actions tog
   await page.goto(`${baseURL}/directory.html`);
   const card = page.locator(`#directory-grid [data-directory-stay-id="${booking.stayId}"]`);
   await expect(card.locator('.directory-guest-tile-open [data-care-photo-status="arrival"]')).toHaveCSS('background-color', 'rgb(21, 128, 61)');
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state', 'fresh');
   await expect(card.getByRole('heading', { name: 'Pet Notes' })).toBeVisible();
   await expect(card.getByText('More actions', {exact: true})).toHaveCount(0);
@@ -114,7 +115,7 @@ test('streamlined profile places records, belongings and destructive actions tog
   await expect(rosterDepartureBadge).toHaveAccessibleName('Check-out today');
   await expect(rosterDepartureBadge).toHaveAttribute('data-tone', 'urgent');
   await expect(rosterDepartureBadge).toHaveCSS('background-color', 'rgb(220, 38, 38)');
-  await departure.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(departure.locator('[data-open-directory-profile]'));
   const departureBadge = departure.locator('.directory-card-header [data-care-photo-status="departure"]');
   await expect(departureBadge).toHaveAccessibleName('Check-out today');
   await expect(departureBadge.locator('[data-palz-icon="luggage"]')).toBeVisible();
@@ -188,7 +189,7 @@ test('touch handover picker keeps Set in view and changes only the draft until s
     await install(page);
     await page.goto(`${baseURL}/directory.html`);
     const card = page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-    await card.locator('[data-open-directory-profile]').click();
+    await openGuestProfile(card.locator('[data-open-directory-profile]'));
     const handover = card.locator('[data-sitter-handover]');
     const input = handover.locator('[name="pickupTime"]');
     await expect(input).toBeHidden();
@@ -251,7 +252,7 @@ test('compact profile aligns identity above actions and keeps stay confirmations
   await expectAccentStyle(estimate.getByRole('button', {name:'Save time'}));
   await estimate.getByRole('button', {name:'Cancel'}).click();
   const card = page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card.locator('.directory-card-header .directory-photo-shell')).toHaveCSS('width','64px');
   await expect(card.locator('.directory-card-header .directory-profile-name-line .directory-dog-name-btn')).toHaveText('Milo');
   await expect(card.locator('.directory-card-header [data-care-photo-status="arrival"]')).toHaveAccessibleName('Arriving today');
@@ -302,7 +303,7 @@ test('profile intake link copies only for the selected stay and opens preparatio
   await page.goto(`${baseURL}/directory.html`);
   const booking = bookings[0];
   const card = page.locator(`#directory-grid [data-directory-stay-id="${booking.stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   const tools = card.locator('[data-care-header-tools]');
   const shortcut = tools.getByRole('button', {name: 'Copy intake link', exact: true});
   await expect(shortcut).toBeVisible();
@@ -329,7 +330,7 @@ test('profile intake link copies only for the selected stay and opens preparatio
 
   await page.setViewportSize({width: 1280, height: 800});
   const other = page.locator(`#directory-grid [data-directory-stay-id="${bookings[1].stayId}"]`);
-  await other.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(other.locator('[data-open-directory-profile]'));
   const otherShortcut = other.locator('[data-care-header-tools]').getByRole('button', {name: 'Copy intake link', exact: true});
   await otherShortcut.click();
   await expect(page.locator('#p4Modal')).toBeVisible();
@@ -345,7 +346,7 @@ test('checking in hides Drop-off and a Pick-up edit preserves the saved Drop-off
   const fixture = await install(page);
   await page.goto(`${baseURL}/directory.html`);
   const card = page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   const handover = card.locator('[data-sitter-handover]');
   const dropoff = handover.locator('[name="dropoffTime"]');
   const pickup = handover.locator('[name="pickupTime"]');
@@ -374,7 +375,7 @@ test('Detailed Care opens in a viewport-sized modal and Escape returns to the Ed
   await install(page);
   await page.goto(`${baseURL}/directory.html`);
   const card = page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state', 'fresh');
   const edit = card.getByRole('button', {name:'Edit detailed care for Milo'});
   await edit.click();
@@ -409,7 +410,7 @@ test('Care quick actions stay compact, truthful and bound to the selected stay',
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true'&&window.WAFFLE_INTAKE_STATUS);
 
   const first=page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await first.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(first.locator('[data-open-directory-profile]'));
   await expect(first).toHaveClass(/is-profile-active/);
   await expect(first.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   const readsAfterProfile=profileReads.length;
@@ -500,7 +501,7 @@ test('Care quick actions stay compact, truthful and bound to the selected stay',
   const guestProfileReadsBeforeOtherCards=fixture.reads.filter(action=>action==='get_guest_profile').length;
   await page.locator('#directoryBackToGuestsBtn').click();
   const second=page.locator(`#directory-grid [data-directory-stay-id="${bookings[1].stayId}"]`);
-  await second.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(second.locator('[data-open-directory-profile]'));
   await expect(second.locator('[data-compact-intake-status]')).toHaveText('Not prepared');
   await expect(second.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   await page.evaluate(({dogName,startDate,endDate,dogId,stayId})=>window.dispatchEvent(new CustomEvent('waffle:owner-care-link-ready',{detail:{dogName,startDate,endDate,dogId,stayId,link:'https://care.example.test/prepared-fixture'}})),{dogName:bookings[1].dogName,startDate:bookings[1].startDate,endDate:bookings[1].endDate,dogId:bookings[1].dogId,stayId:bookings[1].stayId});
@@ -508,7 +509,7 @@ test('Care quick actions stay compact, truthful and bound to the selected stay',
   await expect(first.locator('[data-compact-intake-status]')).toHaveText('Form received');
   await page.locator('#directoryBackToGuestsBtn').click();
   const third=page.locator(`#directory-grid [data-directory-stay-id="${bookings[2].stayId}"]`);
-  await third.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(third.locator('[data-open-directory-profile]'));
   await expect(third.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   await third.locator('[data-directory-intake]').evaluate(node=>{node.setAttribute('aria-busy','false');node.innerHTML='<div class="directory-record-error">Digital intake unavailable</div>';});
   await expect(third.locator('[data-compact-intake-status]')).toHaveText('Status unknown');

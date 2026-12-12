@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const {install,bookings}=require('./fixtures/care-daily-workflows');
 const {settlePointerTargetAfterScroll}=require('./fixtures/care-pointer-readiness');
@@ -47,7 +48,7 @@ test('busy day: check in the correct Milo, review that stay’s care, then compl
   await expect(checkedIn.locator('[data-v11217-roster-checkout]')).toBeVisible();
   await expect(page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"] [data-v11217-roster-checkin]`)).toBeVisible();
 
-  await checkedIn.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(checkedIn.locator('[data-open-directory-profile]'));
   await expect(checkedIn).toHaveClass(/is-profile-active/);
   const profile=checkedIn.locator('[data-directory-detail="profile"]');
   await expect(profile).toHaveAttribute('data-profile-read-state','fresh');

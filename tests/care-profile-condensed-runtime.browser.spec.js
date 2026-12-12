@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -64,7 +65,7 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     const opener = page.locator('#directory-grid [data-open-directory-profile]');
     await expect(opener).toHaveCount(1);
     const before = reads.filter(x => x === 'get_guest_profile').length;
-    await opener.click();
+    await openGuestProfile(opener);
     const card = page.locator('.directory-card.is-profile-active');
     await expect(card).toHaveCount(1);
     await expect(card.locator('[data-care-brief-medication]')).toHaveText(record.intakeAttributes.medicationInstructions);
@@ -246,7 +247,7 @@ test('profile keeps due reminders and falls back to roster warnings while safety
   const reads=await fixture(page,{reminders:[{dogName:'Milo',reminderDate:'2026-10-17',status:'open'}]});
   await page.goto(`${baseURL}/directory.html?glanceReminderFixture=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-safety]')).toContainText('Food Allergy');
   const header=card.locator('[data-directory-profile-roster-badges]');
@@ -265,7 +266,7 @@ test('simple Care editor preserves optional drafts and category focus without ad
   const reads = await fixture(page,{profileRecord:saved});
   await page.goto(`${baseURL}/directory.html?simpleEditorFixture=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText(saved.intakeAttributes.medicationInstructions);
   await card.locator('[data-care-brief-action="full-profile"]').click();
@@ -319,7 +320,7 @@ test('Care text enlargement keeps daily information and editor actions readable'
   await fixture(page);
   await page.goto(`${baseURL}/directory.html?careLargeTextFixture=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText(record.intakeAttributes.medicationInstructions);
   // Deterministic text-only enlargement. This does not claim physical-device zoom coverage.
@@ -352,7 +353,7 @@ test('Care text enlargement keeps daily information and editor actions readable'
 async function openChangeReviewEditor(page,baseURL){
   await page.goto(`${baseURL}/directory.html?careChangeReviewFixture=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText(record.intakeAttributes.medicationInstructions);
   await expect(card.locator('[data-care-change-review]')).toBeHidden();
@@ -473,7 +474,7 @@ test('saved Care contact actions are readable and Emergency details focuses the 
  await page.setViewportSize({width:390,height:844});
  await page.goto(`${baseURL}/directory.html?contactAccessFixture=1`,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
- await page.locator('#directory-grid [data-open-directory-profile]').click();
+ await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
  const card=page.locator('.directory-card.is-profile-active');
  await expect(card.locator('[data-care-brief-freshness]')).toHaveAttribute('data-state','fresh');
  const before=reads.filter(action=>action==='get_guest_profile').length;
@@ -511,7 +512,7 @@ test('missing owner number opens only the selected phone editor and preserves ca
  const reads=await fixture(page);
  await page.goto(`${baseURL}/directory.html?missingContactFixture=1`,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
- await page.locator('#directory-grid [data-open-directory-profile]').click();
+ await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
  const card=page.locator('.directory-card.is-profile-active');
  await expect(card.locator('[data-care-brief-freshness]')).toHaveAttribute('data-state','fresh');
  const before=reads.filter(action=>action==='get_guest_profile').length;

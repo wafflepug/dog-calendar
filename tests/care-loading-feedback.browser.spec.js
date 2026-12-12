@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -103,7 +104,7 @@ async function openDirectory(page, baseURL, fixture, colorScheme = 'light') {
 
 async function openProfile(page, dogName = 'Milo') {
   const card = page.locator(`.directory-card[data-directory-dog-name="${dogName}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   return card;
 }
@@ -214,7 +215,7 @@ test('saved cached profile stays visible while delayed fresh data arrives', asyn
   const card = page.locator('.directory-card[data-directory-dog-name="Milo"]');
   const key = await card.getAttribute('data-directory-stay-key');
   await seedProfileCache(page, key);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   const details = card.locator('[data-directory-detail="profile"]');
   const status = details.locator('[data-directory-profile-read-status]');
   await expect(details.locator('[data-intake-attribute="medicationInstructions"]')).toHaveValue('Cached medication');
@@ -230,7 +231,7 @@ test('cached profile failure preserves saved content and one retry succeeds', as
   await openDirectory(page, baseURL, fixture, 'dark');
   const card = page.locator('.directory-card[data-directory-dog-name="Milo"]');
   await seedProfileCache(page, await card.getAttribute('data-directory-stay-key'));
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   const details = card.locator('[data-directory-detail="profile"]');
   const status = details.locator('[data-directory-profile-read-status]');
   await expect(status).toHaveAttribute('data-state', 'error', { timeout: 2_000 });

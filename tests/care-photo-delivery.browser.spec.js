@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -172,7 +173,7 @@ test('actual roster loads only its small preview until profile intent, and termi
   await expect.poll(()=>tile.evaluate(node=>node.naturalWidth)).toBe(320);
   expect(deliveries.map(x=>x.width)).toEqual([320]);
   const readCount=state.reads.filter(x=>x==='get_guest_profile').length;
-  await opener.click();
+  await openGuestProfile(opener);
   const profile=page.locator('.directory-card.is-profile-active .directory-dog-photo');
   await expect.poll(()=>profile.evaluate(node=>node.naturalWidth)).toBe(1600);
   expect(deliveries.map(x=>x.width)).toEqual([320,1600]);

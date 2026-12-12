@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -77,7 +78,7 @@ test('care essentials and the quiet routine shortcut stay readable across phone,
   const rosterFallbackSize=await rosterPhoto.evaluate(node=>{const rect=node.getBoundingClientRect();return{width:rect.width,height:rect.height}});
   expect(Math.round(rosterFallbackSize.width)).toBeGreaterThanOrEqual(64);
   expect(Math.round(rosterFallbackSize.height)).toBeGreaterThanOrEqual(64);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   const selectedPhoto=card.locator('.directory-photo-shell');
@@ -219,7 +220,7 @@ test('selected Care profile preserves whole labels and contact details at true 2
   for(const viewport of [{width:320,height:568},{width:390,height:844},{width:700,height:900},{width:1440,height:900}]){
     await page.setViewportSize(viewport);
     const card=await openFirstStay(page,baseURL,fixture);
-    await card.locator('[data-open-directory-profile]').click();
+    await openGuestProfile(card.locator('[data-open-directory-profile]'));
     await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded','true');
     for(const dark of [false,true]){
       await page.locator('body').evaluate((body,isDark)=>body.classList.toggle('dark-theme',isDark),dark);
@@ -303,7 +304,7 @@ test('long handover note keeps its own expandable full text and short notes stay
   ]});
   await page.setViewportSize({width:390,height:844});
   const first=await openFirstStay(page,baseURL,fixture);
-  await first.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(first.locator('[data-open-directory-profile]'));
   await expect(first.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   const longNote=first.locator('[data-care-brief-handover-note]');
   const disclosure=longNote.locator('details');
@@ -322,7 +323,7 @@ test('long handover note keeps its own expandable full text and short notes stay
 
   await page.locator('#directoryBackToGuestsBtn').click();
   const short=page.locator(`#directory-grid [data-directory-stay-id="${bookings[2].stayId}"]`);
-  await short.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(short.locator('[data-open-directory-profile]'));
   await expect(short.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state','fresh');
   const shortNote=short.locator('[data-care-brief-handover-note]');
   await expect(shortNote).toHaveText('Call Casey before pickup.');

@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 
@@ -422,7 +423,7 @@ test('full Arriving page consolidates loaded and later cards with dates and stab
   expect(reads.filter(p => p.action === 'get_guest_profile')).toHaveLength(0);
   await expect.poll(() => page.evaluate(() => { const s = getComputedStyle(document.body, '::before'); return s.content === '"Waffle House"' && s.visibility !== 'hidden' && Number(s.opacity) > 0; }), {timeout:10000}).toBe(false);
   await page.screenshot({path:testInfo.outputPath('arrivals-consolidated.png'),fullPage:true});
-  await benny.locator(':scope > [data-open-directory-profile]').click();
+  await openGuestProfile(benny.locator(':scope > [data-open-directory-profile]'));
   await expect(benny).toHaveClass(/is-profile-active/);
   await expect.poll(() => reads.filter(p => p.action === 'get_guest_profile').length).toBeGreaterThan(0);
   const profileReads = reads.filter(p => p.action === 'get_guest_profile');

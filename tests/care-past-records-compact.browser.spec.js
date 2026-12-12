@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
 const fs = require('node:fs');
@@ -78,7 +79,7 @@ test.describe('compact past contact and records', () => {
     await expect(tile.locator('.directory-guest-tile-name + [data-care-roster-stay-icon="checkout"] [data-palz-icon="checkout"]')).toBeVisible();
     await expect(tile.locator('.v1118-care-status')).toBeHidden();
     await expect(page.locator('#past-directory-grid .directory-profile-content')).toHaveCount(0);
-    await tile.click();
+    await openGuestProfile(tile);
     const card = page.locator('#directoryTabPanel .directory-card[data-v1082-past-stay="true"].is-profile-active');
     await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
     const pastReads = reads.filter(action => action === 'get_past_guest_directory').length;

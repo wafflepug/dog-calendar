@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
@@ -41,7 +42,7 @@ test('leaving a profile with a draft names its unfinished section and keeps the 
   await fixture(page);
   await page.goto(baseURL + '/directory.html?categoryChangeExitFixture=1',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
   await card.locator('[data-care-brief-action="edit"]').click();
@@ -54,7 +55,7 @@ test('leaving a profile with a draft names its unfinished section and keeps the 
   await expect(page.locator('.directory-dashboard-fused.is-profile-mode')).toHaveCount(0);
   await expect(page.locator('#v1118Toast')).toContainText('Health & Home');
   await expect(page.locator('#v1118Toast')).toContainText('Your draft is kept');
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const reopened=page.locator('.directory-card.is-profile-active');
   await reopened.locator('[data-profile-subtab="healthHome"]').click();
   await expect(reopened.locator('[data-intake-attribute="medicationInstructions"]')).toHaveValue('Draft medication instruction');
@@ -64,7 +65,7 @@ test('changed fields identify only their categories and survive collapse, refres
   const reads=await fixture(page);
   await page.goto(`${baseURL}/directory.html?categoryChangeFixture=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText(record.intakeAttributes.medicationInstructions);
   const urgentMedication=card.locator('.directory-care-brief-item[data-care-priority="attention"]');

@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -67,7 +68,7 @@ async function openProfile(page, baseURL, calls, width=390, theme='light') {
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
   const card=page.locator('.directory-card[data-directory-stay-key]:visible').filter({hasText:'Milo'}).first();
   await expect(card).toBeVisible();
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   const profileTab=card.locator('[data-v11160-tab="profile"]');
   await expect(profileTab).toBeVisible({timeout:15000});

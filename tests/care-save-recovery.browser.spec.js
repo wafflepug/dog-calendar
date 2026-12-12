@@ -1,10 +1,11 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const {installCarePolishFixture}=require('./fixtures/care-polish-fixture');
 async function openEditor(page,baseURL){
   await page.setViewportSize({width:390,height:844});
   await page.goto(`${baseURL}/directory.html?saveRecoveryFixture=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText('Give with dinner.');
   await page.waitForFunction(()=>window.__polishPendingProfileReads?.()===0);
@@ -96,7 +97,7 @@ test('the real offline queue retains one exact profile intent and blocks a secon
   await expect(card).toHaveAttribute('data-directory-dog-id','11111111-1111-4111-8111-111111111111');
   await expect(card).toHaveAttribute('data-directory-stay-id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
   await page.locator('#directoryBackToGuestsBtn').click();
-  await page.locator('#directory-grid [data-open-directory-profile]').click();
+  await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-editing/);
   await expect(card.locator('[data-intake-attribute="foodAmount"]')).toHaveValue('2 cups');
   await expect(save).toBeDisabled();

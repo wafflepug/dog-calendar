@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { install, bookings } = require('./fixtures/care-daily-workflows');
 
@@ -78,7 +79,7 @@ test('a confirmed stay refreshes Care in place and keeps the selected guest', as
   test.setTimeout(60000);
   const fixture = await openCare(page, baseURL);
   const selected = page.locator(`.directory-card[data-directory-stay-id="${bookings[0].stayId}"]`);
-  await selected.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(selected.locator('[data-open-directory-profile]'));
   await expect(selected).toHaveClass(/is-profile-active/);
   const url = page.url();
   let writes = 0;

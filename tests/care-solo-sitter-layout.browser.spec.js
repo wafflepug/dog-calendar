@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -22,7 +23,7 @@ async function openMilo(page,baseURL){
   await page.goto(`${baseURL}/directory.html?soloSitterLayoutFixture=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true'&&window.WAFFLE_INTAKE_STATUS);
   const card=page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
   await expect(card.locator('[data-care-brief-freshness]')).toHaveAttribute('data-state','fresh');
   return card;
@@ -293,7 +294,7 @@ test('profile heading, contact and action rows align with received form status a
   const fixture=await install(page);
   await page.goto(`${baseURL}/directory.html?careAlignmentFixture=1`,{waitUntil:'domcontentloaded'});
   const card=page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card.locator('[data-care-brief-freshness]')).toHaveAttribute('data-state','fresh');
   await expect(card.locator('[data-compact-intake-status]')).toHaveText('Form received');
   const reads=fixture.reads.filter(action=>['get_guest_profile','get_dog_history','get_belongings','get_guest_belongings'].includes(action));

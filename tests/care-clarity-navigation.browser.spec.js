@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
 const fs = require('node:fs');
@@ -175,7 +176,7 @@ test.describe('Care mobile spatial tab navigation', () => {
       const tile = page.locator('#past-directory-grid .directory-card[data-v1082-past-stay="true"] [data-open-directory-profile]');
       await expect(tile).toBeVisible();
       await expect.poll(() => actionReads.filter(item => item.action === 'get_past_guest_directory').length).toBeGreaterThan(0);
-      await tile.click();
+      await openGuestProfile(tile);
       const card = page.locator('#directoryTabPanel .directory-card[data-v1082-past-stay="true"].is-profile-active');
       await expect(card).toHaveCount(1);
       const activeTile = card.locator(':scope > .directory-guest-tile-open');

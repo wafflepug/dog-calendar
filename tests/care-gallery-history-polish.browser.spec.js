@@ -1,3 +1,4 @@
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
 const fs = require('node:fs');
@@ -85,7 +86,7 @@ test('selected Care keeps gallery group state and organizes history by visit sta
   const card = page.locator('.directory-card[data-directory-stay-key]');
   await expect(card).toHaveCount(1);
   await expect.poll(() => actionReads.filter(item => ['get_guest_belongings', 'get_dog_history'].includes(item.action)).length).toBe(0);
-  await card.locator('[data-open-directory-profile]').click();
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
   const profile = page.locator('.directory-card.is-profile-active');
   const nav = profile.locator('.v11160-desktop-tabs');
   const mediaTab = nav.locator('[data-v11160-tab="media"]');
