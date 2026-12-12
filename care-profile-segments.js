@@ -516,6 +516,7 @@
     };
     panel.querySelector('[data-close]').onclick = () => panel.close();
     panel.addEventListener('close', () => {
+      photoObserver.disconnect();
       panel.remove();
       const opener = exactCard()?.querySelector('[data-open-directory-profile]');
       opener?.focus({preventScroll:true});
@@ -523,9 +524,13 @@
     },{once:true});
     document.body.append(panel);
     panel.showModal();
-    const photo = tile.querySelector('[data-directory-tile-photo] img,.directory-roster-avatar img');
-    if (photo) showPhoto(photo.currentSrc || photo.src);
-    else window.WAFFLE_HOME_GUESTS?.loadStayPortrait?.({...id,dogName:name},showPhoto)?.catch(() => {});
+    const syncTilePhoto = () => {
+      const photo = exactCard()?.querySelector('[data-directory-tile-photo] img,.directory-roster-avatar img');
+      if (photo) showPhoto(photo.currentSrc || photo.src);
+    };
+    const photoObserver = new MutationObserver(syncTilePhoto);
+    photoObserver.observe(card, {childList:true, subtree:true, attributes:true, attributeFilter:['src','srcset']});
+    syncTilePhoto();
     if (gridId === 'past-directory-grid' || !card.dataset.guestHandover) return;
     const state = window.v110OperationDisplayState?.(card)?.code;
     if (['collision','checked_out','completed'].includes(state)) return;
