@@ -3149,6 +3149,7 @@ var READ_ONLY_SHEET_ACTIONS_ = {
   get_past_guest_directory: true,
   get_guest_profile: true,
   get_guest_belongings: true,
+  get_owner_update_stay_photos: true,
   get_stay_operations: true,
   get_dog_master_profile: true,
   get_dog_host_again: true,
@@ -3617,6 +3618,8 @@ function processReadOnlySheetAction_(data) {
       }
     );
   }
+
+  if (action === "get_owner_update_stay_photos") return ownerUpdateStayPhotos_(data);
 
   if (action === "get_guest_belongings") {
     return getVersionedWaffleRead_(

@@ -9,6 +9,8 @@
   async function read(payload) {if(navigator.onLine===false)throw Error('You are offline. Reconnect and retry.');const r=await window.queryAppsScript(payload,{maxAttempts:1,timeoutMs:25000});if(r?.result!=='success')throw Error(r?.error || 'Planning service unavailable. Retry once connected.');return r;}
   async function write(payload) {if(navigator.onLine===false)throw Error('You are offline. Nothing was saved.');const r=await window.sendPayloadToAppsScript(payload);if(r?.result!=='success' || r.queued)throw Error(r?.error || 'Save was not confirmed. Reload to check before retrying.');return r;}
   const css=document.createElement('style');css.textContent=`
+  .sitter-handover-hint {display:block; margin-block:4px; font-size:.82rem; line-height:1.4; font-weight:500; text-transform:none; color:var(--v10-text,currentColor); overflow-wrap:anywhere}
+  .sitter-handover-hint[hidden]{display:none}
   .sitter-planning{color:var(--wh-text,#172033);font-size:14px;line-height:1.5;box-sizing:border-box}.sitter-planning *{box-sizing:border-box}.sitter-planning button,.sitter-planning input{font:inherit;color:inherit}.sitter-planning button{min-height:44px;padding:9px 12px;border:1px solid var(--wh-border,#d6deeb);border-radius:10px;background:var(--wh-surface-soft,#f5f3ff);cursor:pointer}.sitter-planning button:focus-visible,.sitter-planning input:focus-visible{outline:3px solid var(--wh75-accent,#7c3aed);outline-offset:2px}.sitter-planning button:disabled{opacity:.6;cursor:wait}.sitter-planning label{display:grid;gap:5px;min-width:0;font-weight:700}.sitter-planning input{width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid var(--wh-border,#d6deeb);border-radius:9px;background:var(--wh-surface,#fff)}.sitter-planning-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.sitter-planning-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.sitter-planning [role=status]{margin:8px 0;overflow-wrap:anywhere}.sitter-planning h3{margin:0 0 8px;font-size:18px}.sitter-planning h4{margin:16px 0 8px}.sitter-planning p{margin:6px 0 12px}.sitter-planning-block{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-bottom:10px}.sitter-planning-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--wh-border,#d6deeb);border-radius:16px;padding:20px;background:var(--wh-surface,#fff);color:var(--wh-text,#172033);z-index:2147483000}.sitter-planning-dialog::backdrop{background:#0f172a99}.sitter-planning-head{display:flex;justify-content:space-between;gap:12px;align-items:start}.sitter-compose{margin:12px 0}.sitter-photo-preview{display:flex;gap:8px;flex-wrap:wrap}.sitter-photo-preview img{width:64px;height:64px;object-fit:cover;border-radius:10px}.sitter-planning [hidden]{display:none!important}@media(max-width:520px){.sitter-planning-block{grid-template-columns:1fr 1fr}.sitter-planning-block button{grid-column:1/-1}.sitter-planning-dialog{padding:14px}}
   .sitter-handover { margin: 8px 0 12px; }
   .sitter-handover > form { max-width: 340px; margin-inline: auto; }
@@ -55,6 +57,81 @@
   }
   const handoverSections = new WeakMap();
   let openHandoverSections = new Set();
+
+  const handoverDays = new Map();
+  const warningFor = new WeakMap();
+  function handoversOn(date) {
+    const cached = handoverDays.get(date);
+    if (cached && Date.now() < cached.expires) return cached.request;
+    const request = read({action:'get_sitter_day_handovers',date}).then(result => {
+      if (result.date !== date || !Array.isArray(result.entries)) throw Error('Unexpected handover date');
+      return result.entries;
+    }).catch(error => {
+      if (handoverDays.get(date)?.request === request) handoverDays.delete(date);
+      throw error;
+    });
+    handoverDays.set(date, {request,expires:Date.now()+30000});
+    return request;
+  }
+  function nearbyHandovers(input, getDate, stayId = '') {
+    let hint = warningFor.get(input);
+    if (!hint) {
+      hint = document.createElement('small');
+      hint.className = 'sitter-handover-hint';
+      hint.setAttribute('aria-live','polite');
+      hint.hidden = true;
+      const actions = input.closest('[data-sitter-handover]')?.querySelector('.sitter-planning-actions');
+      if (actions) actions.after(hint);
+      else (input.closest('.sitter-time-field') || input.closest('label')).append(hint);
+      warningFor.set(input,hint);
+    }
+    const date = getDate(), time = input.value;
+    const draft = [date,time,stayId].join('|');
+    if (hint.draft === draft) return;
+    hint.draft = draft;
+    const sequence = (hint.sequence || 0) + 1;
+    hint.sequence = sequence;
+    hint.hidden = true;
+    hint.textContent = '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return;
+    const minutes = value => Number(value.slice(0,2))*60 + Number(value.slice(3,5));
+    const proposed = minutes(time), offsets = [0];
+    if (proposed <= 14) offsets.push(-1);
+    if (proposed >= 1425) offsets.push(1);
+    const midnight = Date.parse(date+'T00:00:00Z');
+    if (!Number.isFinite(midnight)) return;
+    const current = () => input.isConnected && hint.sequence === sequence && input.value === time && getDate() === date;
+    Promise.all(offsets.map(async offset => {
+      const day = new Date(midnight + offset*86400000).toISOString().slice(0,10);
+      return (await handoversOn(day)).filter(row => row.stayId && row.stayId !== stayId && /^\d{2}:\d{2}$/.test(row.time))
+        .map(row => ({row,offset,distance:Math.abs(minutes(row.time)+offset*1440-proposed)}))
+        .filter(match => match.distance <= 15);
+    })).then(days => {
+      if (!current()) return;
+      const matches = days.flat().sort((a,b) => a.distance-b.distance);
+      if (!matches.length) return;
+      const {row,offset} = matches[0];
+      const when = offset < 0 ? ' the previous day' : offset > 0 ? ' the next day' : '';
+      hint.textContent = 'Nearby handover · ' + row.dogName + ' · ' + (row.type === 'Pickup' ? 'Pick-up' : 'Drop-off') + ' ' + row.time + when +
+        (matches.length > 1 ? ' (+' + (matches.length-1) + ' more)' : '') + '. You can keep this time.';
+      hint.hidden = false;
+    }).catch(() => {
+      if (current()) { hint.textContent = 'Nearby handovers could not be checked. You can still save.'; hint.hidden = false; }
+    });
+  }
+  function watchHandoverTime(input, date, stayId) {
+    const check = () => nearbyHandovers(input,date,stayId);
+    input.addEventListener('input',check);
+    input.addEventListener('change',check);
+  }
+  function checkBookingHandover(event) {
+    const dropoff = ['p4Start','p4DropoffTime'].includes(event.target.id);
+    if (!dropoff && !['p4End','p4PickupTime'].includes(event.target.id)) return;
+    const input = $(dropoff ? '#p4DropoffTime' : '#p4PickupTime');
+    if (input && (input.value || warningFor.has(input))) nearbyHandovers(input, () => $(dropoff ? '#p4Start' : '#p4End')?.value || '');
+  }
+  document.addEventListener('input',checkBookingHandover);
+  document.addEventListener('change',checkBookingHandover);
 
   function bindTouchTime(input, label, isCurrent) {
     const field = document.createElement('div');
@@ -157,6 +234,8 @@
     const isOpen = () => section.isConnected && current(card, id);
     const timeControls = [bindTouchTime(dropoff,'Drop-off time',isOpen), bindTouchTime(form.elements.pickupTime,'Pick-up time',isOpen)];
     const dropoffLabel = timeControls[0].field;
+    watchHandoverTime(dropoff, () => isOpen() && !dropoffLabel.hidden ? card.dataset.directoryStartDate || card.dataset.startDate : '', id.stayId);
+    watchHandoverTime(form.elements.pickupTime, () => isOpen() ? card.dataset.directoryEndDate || card.dataset.endDate : '', id.stayId);
     let record, loading, saving = false, needsReload = false;
     const editValue = field => field === dropoff && dropoffLabel.hidden
       ? record.times.dropoffTime || ''
@@ -184,6 +263,8 @@
       for (const field of fields) {
         if (!preserveDraft || field.value === (record?.times[field.name] || '')) {
           field.value = next.times[field.name] || '';
+          const hint = warningFor.get(field);
+          if (hint) { hint.sequence++; hint.draft = ''; hint.hidden = true; hint.textContent = ''; }
         }
       }
       record = next;
@@ -311,6 +392,7 @@
     const cancel = form.querySelector('[type=button]');
     const status = form.querySelector('[role=status]');
     const timeControl = bindTouchTime(input,'Pick-up time',() => editor.open && isCurrent());
+    watchHandoverTime(input, () => editor.open && isCurrent() ? card.dataset.directoryEndDate || card.dataset.endDate : '', identity.stayId);
     let record;
     let saving = false;
     cancel.onclick = () => editor.close();
@@ -622,6 +704,7 @@
     });
   });
   window.addEventListener('waffle:handover-saved', () => {
+    handoverDays.clear();
     todayHandoversRequestedFor = todayHandoversDate = '';
     todayHandovers = null;
     mountToday();

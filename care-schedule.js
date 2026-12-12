@@ -115,7 +115,7 @@
   const next = round.querySelector('[data-round-next]');
   let tasks = [], reading = false, saving = false, readAgain = false, selectedStay = '';
   let medicationToConfirm = '', uncertainTask = '';
-  let scope = 'due', scheduleDate = '', scheduleTime = '';
+  let scope = 'due', scheduleDate = '', scheduleTime = '', scheduleZone = 'Australia/Sydney';
   const remaining = () => tasks.filter(task => !task.completedAt && task.date === (scheduleDate || getLocalTodayDateString()));
   const minutes = time => {
     const [hours, mins] = time.split(':').map(Number);
@@ -135,6 +135,16 @@
       pets.get(task.stayId).push(task);
     }
     return [...pets.values()];
+  }
+  function lastActivityRow(task, expanded) {
+    const last = task.lastActivity;
+    if (last === undefined) return '';
+    const activity = labels[task.type].toLowerCase();
+    if (!last) return '<small class="palz-last-activity">No ' + esc(activity) + ' recorded for this stay</small>';
+    const when = new Intl.DateTimeFormat('en-AU', {timeZone:scheduleZone,day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}).format(new Date(last.recordedAt));
+    return '<details class="palz-last-activity" data-round-history="' + esc(task.eventId) + '"' +
+      (expanded.has(task.eventId) ? ' open' : '') + '><summary>Last ' + esc(activity) + ' recorded · ' + esc(when) +
+      '</summary><p>' + esc(last.note === null ? 'Original note unavailable.' : last.note || 'No note was added.') + '</p></details>';
   }
   function renderRound(focus = false) {
     const pets = groups();
@@ -156,6 +166,8 @@
     next.disabled = saving || index >= pets.length - 1;
     const ident = items[0];
     const profileLink = ident && 'directory.html?' + new URLSearchParams({stayId:ident.stayId, dogId:ident.dogId, stayKey:ident.stayKey});
+    const expanded = new Set([...list.querySelectorAll('[data-round-history][open]')].map(node => node.dataset.roundHistory));
+    const focusedHistory = document.activeElement?.closest('[data-round-history]')?.dataset.roundHistory;
     list.innerHTML = items.map(task => {
       const confirming = task.eventId === medicationToConfirm;
       const checking = task.eventId === uncertainTask;
@@ -164,8 +176,10 @@
         <small>${esc(task.time)}${task.overdue ? ' · Overdue' : ''}</small></span>
         ${confirming ? '<p class="palz-medication-confirm">Verify the medication instructions and confirm the dose was given.</p>' : ''}
         <button type="button" data-care-done="${esc(task.eventId)}" aria-label="${esc(label + ' for ' + task.dogName + ' · ' + labels[task.type] + ' ' + task.time)}" ${saving ? 'disabled' : ''}>${label}</button>
-        ${confirming ? '<button type="button" data-cancel-medication>Cancel</button>' : ''}</div>`;
+        ${confirming ? '<button type="button" data-cancel-medication>Cancel</button>' : ''}
+        ${lastActivityRow(task, expanded)}</div>`;
     }).join('') + (profileLink ? '<a href="' + esc(profileLink) + '">View care instructions</a>' : '');
+    if (!focus && focusedHistory) [...list.querySelectorAll('[data-round-history]')].find(node => node.dataset.roundHistory === focusedHistory)?.querySelector('summary')?.focus({preventScroll:true});
     if (focus) {
       const medicationButton = medicationToConfirm && [...list.querySelectorAll('[data-care-done]')].find(button => button.dataset.careDone === medicationToConfirm);
       (medicationButton || petTitle).focus();
@@ -190,6 +204,7 @@
       tasks = result.tasks;
       scheduleDate = result.date || '';
       scheduleTime = result.time || '';
+      scheduleZone = result.timeZone || 'Australia/Sydney';
       updateScheduleSummary();
       if (round.open) {
         const focused = document.activeElement?.dataset.careDone;
@@ -272,6 +287,12 @@
         throw Error('Care activity could not be confirmed.');
       }
       task.completedAt = receipt.recordedAt;
+      for (const other of tasks) {
+        if (other.stayId === task.stayId && other.dogId === task.dogId && other.type === task.type &&
+            (!other.lastActivity || other.lastActivity.recordedAt <= receipt.recordedAt)) {
+          other.lastActivity = {eventId:receipt.eventId, recordedAt:receipt.recordedAt, note:receipt.note ?? null};
+        }
+      }
       updateScheduleSummary();
       roundStatus.textContent = 'Saved.';
     } catch (error) {

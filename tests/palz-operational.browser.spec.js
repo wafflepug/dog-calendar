@@ -19,7 +19,7 @@ test('Care rounds isolate same-name stays and require explicit medication confir
     window.getLocalTodayDateString = () => '2026-12-10';
     window.getWaffleCachedResponse = async () => null;
     const tasks = [
-      { eventId:'walk-a', stayId:'stay-a', dogId:'dog-a', stayKey:'milo|a', dogName:'Milo', type:'walk', date:'2026-12-10', time:'08:00', overdue:true },
+      { eventId:'walk-a', stayId:'stay-a', dogId:'dog-a', stayKey:'milo|a', dogName:'Milo', type:'walk', date:'2026-12-10', time:'08:00', overdue:true, lastActivity:{eventId:'old-a',recordedAt:'2026-12-09T22:20:00Z',note:'Quiet walk by the creek.'} },
       { eventId:'med-b', stayId:'stay-b', dogId:'dog-b', stayKey:'milo|b', dogName:'Milo', type:'medication', date:'2026-12-10', time:'10:00' },
       { eventId:'late', stayId:'stay-c', dogId:'dog-c', stayKey:'c', dogName:'Luna', type:'feeding', date:'2026-12-10', time:'10:01' }
     ];
@@ -41,7 +41,11 @@ test('Care rounds isolate same-name stays and require explicit medication confir
   await expect(dialog).toBeVisible();
   expect((await dialog.boundingBox()).width).toBeLessThan(360);
   await expect(dialog.getByRole('link', {name:'View care instructions'})).toHaveAttribute('href', /stayId=stay-a/);
+  await dialog.getByText(/Last walk recorded/).click();
+  await expect(dialog.getByText('Quiet walk by the creek.')).toBeVisible();
+  expect(await page.evaluate(() => window.writes.length)).toBe(0);
   await dialog.getByRole('button', {name:/Done for Milo/}).click();
+  await expect(dialog.getByText('Quiet walk by the creek.')).toHaveCount(0);
   await expect(dialog.getByRole('link', {name:'View care instructions'})).toHaveAttribute('href', /stayId=stay-b/);
   await dialog.getByRole('button', {name:/Review medication/}).click();
   expect(await page.evaluate(() => window.writes.length)).toBe(1);
@@ -180,4 +184,65 @@ test('returning care shows dated previous and latest answers on a narrow screen'
   await expect(rows.nth(1).getByRole('cell').first()).toHaveText('Not recorded');
   await expect(rows.nth(2).getByRole('cell').last()).toHaveText('Half a cup <per meal>');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('handover advice follows date edits, ignores the same stay and includes a nearby midnight pickup', async ({page}) => {
+  await page.setContent('<label>Drop-off<input type="time" id="p4DropoffTime"></label><input type="date" id="p4Start"><button>Save</button>');
+  await page.evaluate(() => {
+    window.$ = selector => document.querySelector(selector);
+    window.read = async ({date}) => ({date,entries:date === '2026-12-11' ? [
+      {stayId:'other',dogName:'Milo',type:'Pickup',time:'23:55'}] : []});
+  });
+  await page.addScriptTag({content:section('sitter-planning.js','const handoverDays =','function bindTouchTime')});
+  await page.locator('#p4DropoffTime').fill('00:10');
+  await page.locator('#p4Start').fill('2026-12-12');
+  await expect(page.locator('.sitter-handover-hint')).toContainText('Milo · Pick-up 23:55 the previous day');
+  await expect(page.getByRole('button',{name:'Save'})).toBeEnabled();
+  await page.evaluate(() => nearbyHandovers(document.querySelector('#p4DropoffTime'),()=>'2026-12-12','other'));
+  await expect(page.locator('.sitter-handover-hint')).toBeHidden();
+  await page.locator('#p4Start').fill('2026-12-13');
+  await expect(page.locator('.sitter-handover-hint')).toBeHidden();
+  await page.locator('#p4Start').fill('2026-12-12');
+  await page.locator('#p4DropoffTime').fill('00:11');
+  await expect(page.locator('.sitter-handover-hint')).toBeHidden();
+});
+
+test('owner photo picker mixes device and stay files, preserves edited text and discards late photos on a stay change', async ({page}) => {
+  await page.setContent('<main></main>');
+  await page.route('https://drive.google.com/**', route=>route.abort());
+  await page.addScriptTag({content:section('phase4-booking.js','function ownerHtml()', "document.addEventListener('click', async event =>")});
+  await page.evaluate(() => {
+    window.$ = id=>document.getElementById(id);
+    document.querySelector('main').innerHTML=ownerHtml();
+    const row = {dogName:'Maple',dogId:'dog-a',stayId:'stay-a',stayKey:'key-a',startDate:'2026-12-10',endDate:'2026-12-14'};
+    window.C=()=>({rows:()=>[row]});
+    Object.assign(window,{ownerSourceDogId:row.dogId,ownerSourceStayId:row.stayId,ownerSourceOwner:'Alex',ownerSourceIdentityProvenance:'current-row'});
+    window.ownerValues=()=>({dogName:$('p4OwnerDog').value});
+    window.validBookingIdentityId=value=>Boolean(value);
+    window.currentStayRowsAgree=(values,stayId,dogId)=>values.dogName===row.dogName && stayId===row.stayId && dogId===row.dogId;
+    $('p4OwnerDog').value=row.dogName;
+    window.queryAppsScript=async ({photoId,...stay})=>{
+      if(photoId==='second') await new Promise(resolve=>window.finishPhoto=resolve);
+      return {result:'success',...stay,...(photoId ? {photo:{id:photoId,base64:'AQID',mimeType:'image/jpeg',name:'park.jpg'}} :
+        {photos:[{id:'first',label:'Park'},{id:'second',label:'Nap'}]})};
+    };
+    Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
+      window.shared={message:data.text,files:data.files?.map(f=>[f.name,f.type,f.size])};
+    }});
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
+    wireOwnerUpdates();
+  });
+  await page.locator('#p4OwnerPurpose').selectOption('update');
+  await page.locator('#p4OwnerUpdatePreview').fill('Maple loved the park today.');
+  await page.locator('#p4OwnerUpdatePhotos').setInputFiles({name:'device.png',mimeType:'image/png',buffer:Buffer.from([4,5])});
+  await page.getByRole('button',{name:'Choose from this stay'}).click();
+  await page.getByRole('button',{name:'Park 1'}).click();
+  await expect(page.locator('#p4OwnerPhotoPreview img')).toHaveCount(2);
+  await page.getByRole('button',{name:'Share update'}).click();
+  expect(await page.evaluate(()=>window.shared)).toEqual({message:'Maple loved the park today.',files:[['device.png','image/png',2],['park.jpg','image/jpeg',3]]});
+  await page.getByRole('button',{name:'Nap 2'}).click();
+  await expect(page.getByRole('button',{name:'Share update'})).toBeDisabled();
+  await page.evaluate(()=>{ownerSourceStayId='stay-b';renderOwnerUpdate();finishPhoto();});
+  await expect(page.locator('#p4OwnerPhotoPreview img')).toHaveCount(0);
+  await expect(page.locator('#p4StayPhotoGallery')).toBeHidden();
 });

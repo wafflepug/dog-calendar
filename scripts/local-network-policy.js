@@ -3,7 +3,7 @@
 const READ_ACTIONS = new Set([
   'maintenance_status', 'health', 'belongings_health', 'waffle_ai_health',
   'get_data_versions', 'get_booking_save_status', 'get_audit_log', 'get_guest_directory', 'get_potential_stays',
-  'get_past_guest_directory', 'get_guest_profile', 'get_guest_belongings',
+  'get_past_guest_directory', 'get_guest_profile', 'get_guest_belongings', 'get_owner_update_stay_photos', 'get_sitter_day_handovers',
   'get_stay_operations', 'get_care_routine_log', 'get_today_care_schedule', 'get_care_schedule', 'get_belongings_returns', 'get_prearrival_checks',
   'get_dog_master_profile', 'get_dog_history',
   'get_notification_centre', 'get_push_device', 'list_dog_identities', 'list_dog_stays_for_linking',

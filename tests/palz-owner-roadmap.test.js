@@ -42,7 +42,7 @@ function fixture() {
     sitterHandoverRead_:()=>({times:{dropoffTime:'09:00',pickupTime:'16:00'},revision:'r1'}),
     sitterDate_:value=>value,sitterTime_:value=>value,makeIntakeToken_:()=> 'a'.repeat(64)
   });
-  vm.runInContext(['PrivateSales.js','CareSchedule.js','BelongingsReturns.js','CareRecordIdentity.js','PalzOwnerStay.js'].map(source).join('\n'),ctx);
+  vm.runInContext(['PrivateSales.js','CareSchedule.js','OwnerUpdateStayPhotos.js','BelongingsReturns.js','CareRecordIdentity.js','PalzOwnerStay.js'].map(source).join('\n'),ctx);
   return {ctx,tabs,key};
 }
 
@@ -282,4 +282,43 @@ test('belongings return progress merges per-item edits and survives reopening an
   assert.throws(()=>save(toy,true),/inventory item changed/);
   record.identity = {...id,dogId:'another-dog'};
   assert.throws(read,/do not match/);
+});
+
+test('care rounds show only the latest matching activity for the same stay, dog and activity type', () => {
+  const {ctx} = fixture();
+  ctx.careScheduleSave_({slots:[{type:'walk',time:'16:00'},{type:'feeding',time:'17:00'}]});
+  const rows = [
+    ['later',stayId,dogId,'before-rename','walk','"A quiet walk"','2026-11-24T06:05:00Z'],
+    ['earlier',stayId,dogId,'old-key','walk','"Earlier walk"','2026-11-24T05:00:00Z'],
+    ['wrong-dog',stayId,'other-dog','old-key','walk','"Other dog"','2026-11-24T07:00:00Z'],
+    ['wrong-stay','other-stay',dogId,'old-key','feeding','"Other stay"','2026-11-24T07:00:00Z']
+  ];
+  ctx.careRoutineLogSheetReadOnly_ = () => ({getLastRow:()=>rows.length+1,getRange:()=>({getValues:()=>rows})});
+  const {tasks,timeZone} = ctx.careScheduleToday_();
+  assert.equal(timeZone,'Australia/Sydney');
+  assert.equal(tasks[0].lastActivity.eventId,'later');
+  assert.equal(tasks[0].lastActivity.note,'A quiet walk');
+  assert.equal(tasks[1].lastActivity,null);
+  assert.equal(tasks[0].completedAt,'');
+});
+
+test('owner update reads only shareable photos in the verified stay gallery', () => {
+  const {ctx} = fixture();
+  const record = {stayKey:booking.stayKey,identity:{stayId,dogId},photos:[{id:'bed'}],dogPhoto:{id:'portrait'},stayPhotos:[{id:'walk',label:'Park walk'}]};
+  ctx.getGuestBelongingsDetail_ = () => record;
+  let access = 'shared', reads = 0;
+  ctx.DriveApp = {Access:{ANYONE_WITH_LINK:'shared',ANYONE:'public'},getFileById:id=>{
+    assert.equal(id,'walk'); reads++;
+    return {isTrashed:()=>false,getSharingAccess:()=>access,getMimeType:()=>'image/jpeg',getSize:()=>3,
+      getName:()=>'walk.jpg',getBlob:()=>({getBytes:()=>[1,2,3]})};
+  }};
+  ctx.Utilities.base64Encode = bytes => Buffer.from(bytes).toString('base64');
+  assert.deepEqual(Array.from(ctx.ownerUpdateStayPhotos_(booking).photos,p=>p.id),['walk']);
+  for (const photoId of ['portrait','bed','another-stay']) assert.throws(()=>ctx.ownerUpdateStayPhotos_({...booking,photoId}),/no longer/);
+  assert.equal(reads,0);
+  assert.equal(ctx.ownerUpdateStayPhotos_({...booking,photoId:'walk'}).photo.base64,'AQID');
+  access = 'private';
+  assert.throws(()=>ctx.ownerUpdateStayPhotos_({...booking,photoId:'walk'}),/unavailable/);
+  record.identity.dogId = 'another-dog';
+  assert.throws(()=>ctx.ownerUpdateStayPhotos_(booking),/no longer matches/);
 });
