@@ -80,14 +80,19 @@
       hint.className = 'sitter-handover-hint';
       hint.setAttribute('aria-live','polite');
       hint.hidden = true;
-      (input.closest('.sitter-time-field') || input.closest('label')).append(hint);
+      const actions = input.closest('[data-sitter-handover]')?.querySelector('.sitter-planning-actions');
+      if (actions) actions.after(hint);
+      else (input.closest('.sitter-time-field') || input.closest('label')).append(hint);
       warningFor.set(input,hint);
     }
+    const date = getDate(), time = input.value;
+    const draft = [date,time,stayId].join('|');
+    if (hint.draft === draft) return;
+    hint.draft = draft;
     const sequence = (hint.sequence || 0) + 1;
     hint.sequence = sequence;
     hint.hidden = true;
     hint.textContent = '';
-    const date = getDate(), time = input.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return;
     const minutes = value => Number(value.slice(0,2))*60 + Number(value.slice(3,5));
     const proposed = minutes(time), offsets = [0];
@@ -259,7 +264,7 @@
         if (!preserveDraft || field.value === (record?.times[field.name] || '')) {
           field.value = next.times[field.name] || '';
           const hint = warningFor.get(field);
-          if (hint) { hint.sequence++; hint.hidden = true; hint.textContent = ''; }
+          if (hint) { hint.sequence++; hint.draft = ''; hint.hidden = true; hint.textContent = ''; }
         }
       }
       record = next;
