@@ -307,6 +307,17 @@ test('selecting a guest previews the exact stay on desktop and mobile and restor
     const panel = page.getByRole('dialog',{name:'Coco'});
     await expect(panel).toContainText('Dog ID #00001');
     await expect(panel).toContainText('Pick-up · 5:30 pm');
+    if (width === 1160) {
+      await tile.evaluate(button => {
+        const avatar = document.createElement('span');
+        avatar.className = 'directory-roster-avatar';
+        const photo = document.createElement('img');
+        photo.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>';
+        avatar.append(photo);
+        button.prepend(avatar);
+      });
+    }
+    await expect(panel.locator('.wh-home-portrait img')).toBeVisible();
     const box = await panel.boundingBox();
     if (width > 640) expect(box.x).toBeGreaterThan(400);
     else expect(Math.abs(box.y+box.height-700)).toBeLessThan(2);

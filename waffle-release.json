@@ -1,6 +1,6 @@
 {
   "release": "phase3d-2026.08.28.01",
-  "currentRelease": "2026.12.13.01",
+  "currentRelease": "2026.12.13.02",
   "currentReleaseName": "Guest Preview, Handover Requests and Packing",
   "currentImprovements": ["Preview a stay from Guests", "Review owner time requests in Today", "See belongings left to pack at check-out"],
   "latestMergedSha": "41c7d27",
