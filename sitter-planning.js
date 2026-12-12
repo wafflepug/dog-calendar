@@ -78,7 +78,7 @@
     if (!hint) {
       hint = document.createElement('small');
       hint.className = 'sitter-handover-hint';
-      hint.setAttribute('role','status');
+      hint.setAttribute('aria-live','polite');
       hint.hidden = true;
       (input.closest('.sitter-time-field') || input.closest('label')).append(hint);
       warningFor.set(input,hint);
@@ -258,6 +258,8 @@
       for (const field of fields) {
         if (!preserveDraft || field.value === (record?.times[field.name] || '')) {
           field.value = next.times[field.name] || '';
+          const hint = warningFor.get(field);
+          if (hint) { hint.sequence++; hint.hidden = true; hint.textContent = ''; }
         }
       }
       record = next;

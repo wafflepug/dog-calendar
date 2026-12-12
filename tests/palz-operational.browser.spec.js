@@ -196,10 +196,10 @@ test('handover advice follows date edits, ignores the same stay and includes a n
   await page.addScriptTag({content:section('sitter-planning.js','const handoverDays =','function bindTouchTime')});
   await page.locator('#p4DropoffTime').fill('00:10');
   await page.locator('#p4Start').fill('2026-12-12');
-  await expect(page.getByRole('status')).toContainText('Milo · Pick-up 23:55 the previous day');
+  await expect(page.locator('.sitter-handover-hint')).toContainText('Milo · Pick-up 23:55 the previous day');
   await expect(page.getByRole('button',{name:'Save'})).toBeEnabled();
   await page.evaluate(() => nearbyHandovers(document.querySelector('#p4DropoffTime'),()=>'2026-12-12','other'));
-  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.locator('.sitter-handover-hint')).toBeHidden();
   await page.locator('#p4Start').fill('2026-12-13');
   await expect(page.locator('.sitter-handover-hint')).toBeHidden();
   await page.locator('#p4Start').fill('2026-12-12');
