@@ -2488,9 +2488,31 @@ function findV10PotentialEvent(key, stayId) {
 }
 
 
+function clearMeetFieldError(field) {
+    if (!field.matches('input[aria-invalid="true"]')) return;
+    document.getElementById(field.getAttribute('aria-describedby'))?.remove();
+    field.removeAttribute('aria-invalid');
+    field.removeAttribute('aria-describedby');
+}
+
+function reportMeetFieldError(id, message) {
+    const field = document.getElementById(id);
+    clearMeetFieldError(field);
+    const error = document.createElement('span');
+    error.id = id + 'Error';
+    error.dataset.meetFieldError = '';
+    error.setAttribute('role', 'alert');
+    error.textContent = message;
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', error.id);
+    field.after(error);
+    field.focus();
+}
+
 function setV10MeetGreetMode(mode, title) {
     const modal = document.getElementById('customBookingModal');
     modal.dataset.meetGreetMode = mode;
+    modal.querySelectorAll('input[aria-invalid="true"]').forEach(clearMeetFieldError);
     const view = modal.querySelector('[data-meet-greet-view]');
     if (view) view.hidden = mode !== 'view';
     document.getElementById('modalTitle').innerText = '🤝 ' + title;
@@ -2649,6 +2671,13 @@ function openPalzCalendarDay(date, trigger) {
                 action.onclick = () => { dialog.close(); openV10MeetGreetView(event); };
             } else {
                 action.href = todayQueueItem(event, 'summary', name, '', 0).href;
+            }
+            if (!props.isMeetGreet) {
+                const operation = window.v110OperationForStay?.(event);
+                const badge = operation?.status === 'checked_out' ? 'checked-out'
+                    : operation?.status === 'checked_in' ? (heading === 'Pick-ups' && date === getLocalTodayDateString() ? 'leaving' : 'staying')
+                    : heading === 'Check-ins' ? 'arriving' : '';
+                action.insertAdjacentHTML('afterbegin', window.PALZ_ICONS?.status?.(badge) || '');
             }
             row.append(action);
             if (heading !== 'Staying') {
@@ -6126,7 +6155,7 @@ registerWaffleServiceWorker();
             await loadGuestDirectoryConsolidated({
                 button: this,
                 force: true
-            });
+            }).catch(() => {});
         });
 
         document.getElementById('refreshAuditBtn').addEventListener('click', function() {
@@ -7535,15 +7564,11 @@ registerWaffleServiceWorker();
             }
         });
 
+        document.getElementById('customBookingModal').addEventListener('input', event => clearMeetFieldError(event.target));
         document.getElementById('saveModalBtn').addEventListener('click', function() {
-            if (!activeEditingEvent) {
-                const requestedDate = document.getElementById('modalBookingDate')?.value || selectedClickDateStr;
-                if (!requestedDate) {
-                    alert('Please choose a Meet & Greet date.');
-                    return;
-                }
-                selectedClickDateStr = requestedDate;
-            }
+            const date = document.getElementById('modalBookingDate');
+            if (!date.value) return reportMeetFieldError(date.id, 'Choose a Meet & Greet date.');
+            if (!activeEditingEvent) selectedClickDateStr = date.value;
 
             const dogName = document.getElementById('modalDogName').value.trim();
             const ownerField = document.getElementById('modalMeetOwnerName');
@@ -7554,15 +7579,10 @@ registerWaffleServiceWorker();
             const bookingTime = document.getElementById('modalBookingTime').value.trim();
             const breed = document.getElementById('modalBreed').value.trim() || "N/A";
             
-            if (!dogName) {
-                alert("Please enter a dog name.");
-                return;
-            }
-            
-            for (const field of [ownerField, phoneField]) {
-                field.value = field.value.trim();
-                if (!field.reportValidity()) return;
-            }
+            if (!dogName) return reportMeetFieldError('modalDogName', 'Enter the pet name.');
+            if (!bookingTime) return reportMeetFieldError('modalBookingTime', 'Enter the Meet & Greet time.');
+            if (!ownerName) return reportMeetFieldError(ownerField.id, 'Enter the owner name.');
+            if (!phone) return reportMeetFieldError(phoneField.id, 'Enter the owner contact number.');
 
             document.getElementById('customBookingModal').style.display = "none";
             const displayTitle = `⏰ ${bookingTime} - Meet & Greet: ${dogName}`;
@@ -8112,14 +8132,16 @@ registerWaffleServiceWorker();
             });
     }
 
+    let calendarRefreshCount = 0;
     function syncSpreadsheetData(options = {}) {
-        const btn = options.button || null;
         const backupCache = localStorage.getItem('boardingDataCache');
 
-        if (btn) {
-            btn.innerText = "⏳ Syncing...";
-            btn.style.background = "#7f8c8d";
-            btn.disabled = true;
+        const refresh = options.button || document.querySelector('#manualRefreshBtn.palz-refresh-icon');
+        const feedback = document.querySelector('[data-calendar-refresh-feedback]');
+        if (refresh) {
+            calendarRefreshCount += 1;
+            refresh.disabled = true;
+            refresh.setAttribute('aria-busy', 'true');
         }
 
         return (options.read || fetchSpreadsheetCsv())
@@ -8135,15 +8157,7 @@ registerWaffleServiceWorker();
                 }
                 loadCareRiskDashboard(csvText).catch(() => {});
 
-                if (btn) {
-                    btn.innerText = "✅ Synced!";
-                    btn.style.background = "#2ecc71";
-                    setTimeout(() => {
-                        btn.innerText = "🔄 Sync Spreadsheet";
-                        btn.style.background = "#3498db";
-                        btn.disabled = false;
-                    }, 2000);
-                }
+                if (feedback) feedback.textContent = '';
 
                 try {
                     window.WaffleStatusSync?.recordAttempt(
@@ -8165,23 +8179,15 @@ registerWaffleServiceWorker();
                 } catch (_) { /* Status metadata must never affect the spreadsheet read. */ }
                 console.error(error);
 
-                if (backupCache) {
-                    localStorage.setItem('boardingDataCache', backupCache);
-                    refreshCalendarData();
-                }
-
-                if (btn) {
-                    alert("⚠️ SYNC FAILED\n\nReason: " + error.message);
-                    btn.innerText = "❌ Failed";
-                    btn.style.background = "#e74c3c";
-                    setTimeout(() => {
-                        btn.innerText = "🔄 Sync Spreadsheet";
-                        btn.style.background = "#3498db";
-                        btn.disabled = false;
-                    }, 3000);
-                }
-
+                if (feedback) feedback.textContent = backupCache
+                    ? 'Refresh failed. Showing the saved calendar.'
+                    : 'Calendar could not load. Try refreshing again.';
                 throw error;
+            }).finally(() => {
+                if (refresh && --calendarRefreshCount === 0) {
+                    refresh.disabled = false;
+                    refresh.removeAttribute('aria-busy');
+                }
             });
     }
 
@@ -10578,7 +10584,7 @@ registerWaffleServiceWorker();
             setDirectorySummaryAttribute(freshnessHost, 'aria-description', 'Update time refers to the shared saved record, including intake imports, photos and booking changes; it does not confirm care instructions were reviewed.');
             const profileReadStatus = card.querySelector('[data-directory-detail="profile"] [data-directory-profile-read-status]');
             const redundantReadStatus = !!profileReadStatus
-                && (['fresh', 'saved'].includes(profileReadState) || (freshness.state === 'offline' && profileReadState === 'saved'))
+                && (['fresh', 'saved'].includes(profileReadState) || freshness.state === 'refreshing' || (freshness.state === 'offline' && profileReadState === 'saved'))
                 && !profileReadStatus.querySelector('[data-retry-directory-profile-read]');
             setDirectorySummaryClass(profileReadStatus, 'is-visually-redundant', redundantReadStatus);
             if (profileReadStatus) setDirectorySummaryAttribute(profileReadStatus, 'aria-live', redundantReadStatus ? 'off' : 'polite');
@@ -12556,24 +12562,12 @@ registerWaffleServiceWorker();
             .includes(rosterDashboard?.dataset.directoryRosterLoadState);
         if (rosterDashboard && !hadRoster) rosterDashboard.dataset.directoryRosterLoadState = 'loading';
 
-        const button =
-            options.button ||
-            null;
-
-        const grid =
-            document.getElementById(
-                'directory-grid'
-            );
-
-        const previousButtonText =
-            button
-                ? button.textContent
-                : '';
-
+        const button = options.button || document.getElementById('refreshGuestDirectoryBtn');
+        const grid = document.getElementById('directory-grid');
+        const feedback = document.querySelector('[data-guest-refresh-feedback]');
         if (button) {
             button.disabled = true;
-            button.textContent =
-                '⏳ Refreshing...';
+            button.setAttribute('aria-busy', 'true');
         }
 
         if (
@@ -12640,10 +12634,14 @@ registerWaffleServiceWorker();
             }
 
             if (rosterDashboard) rosterDashboard.dataset.directoryRosterLoadState = rosterState;
+            if (feedback) feedback.textContent = rosterState === 'success' || rosterState === 'cached' ? ''
+                : navigator.onLine ? 'Refresh failed. Showing saved guests.' : 'Offline. Showing saved guests.';
             updateDirectoryEmptyState();
 
         } catch (error) {
             const keepRoster = hadRoster || cachedRendered;
+            if (feedback) feedback.textContent = keepRoster
+                ? (navigator.onLine ? 'Refresh failed. Showing saved guests.' : 'Offline. Showing saved guests.') : '';
             if (rosterDashboard) rosterDashboard.dataset.directoryRosterLoadState = keepRoster ? 'cached-failure' : 'failure';
             updateDirectoryEmptyState();
             console.error(
@@ -12671,9 +12669,7 @@ registerWaffleServiceWorker();
 
             if (button) {
                 button.disabled = false;
-                button.textContent =
-                    previousButtonText ||
-                    '🔄 Refresh';
+                button.removeAttribute('aria-busy');
             }
         }
     }
@@ -19271,6 +19267,7 @@ registerWaffleServiceWorker();
                                         data-directory-end-date="${escapeDashboardHtml(endParsed)}"
                                         data-directory-source-row="${escapeDashboardHtml(sourceRow)}"
                                         data-guest-handover="${pastStay || hasBeenPickedUp ? '' : isCurrentlyAtHome ? 'pickupTime' : 'dropoffTime'}"
+                                        data-guest-checked-out="${Boolean(pastStay?.checkedOut || hasBeenPickedUp)}"
                                         data-v1088-breed="${escapeDashboardHtml(breedTxt)}"
                                         data-v1088-owner-name="${escapeDashboardHtml(ownerName ? ownerName.trim() : '')}"
                                         data-v1088-phone="${escapeDashboardHtml(phone ? phone.trim() : '')}"

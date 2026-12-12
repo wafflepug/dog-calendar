@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.13.02",
-  "releaseName": "Guest Preview, Handover Requests and Packing",
+  "assetRevision": "2026.12.13.03",
+  "releaseName": "Mobile Editing, Stay Icons and Quiet Refresh",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

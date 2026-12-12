@@ -410,3 +410,69 @@ test('packing counts follow verified return marks on the open checklist and the 
   await expect(today).toHaveText('All belongings returned');
   await expect(summary).toHaveText('All belongings returned');
 });
+
+
+test('mobile edit actions stay visible and Meet & Greet validation identifies the field', async ({page}) => {
+  const modal = section('index.html', '<div id="customBookingModal"', '<!-- Modal: Add / Manage Potential Stay -->');
+  await page.setContent('<body class="dark-theme">'+modal+'</body>');
+  const css = read('waffle-runtime.css');
+  const layout = css.slice(css.lastIndexOf(':root', css.indexOf('--waffle-quick-add-modal-z:')), css.indexOf('/* Sitter Home:'));
+  await page.addStyleTag({content:layout+css.slice(css.indexOf('/* Shared stay indicators and quiet refresh feedback. */'))});
+  await page.addScriptTag({content:section('waffle-app.js', 'function clearMeetFieldError(', 'function setMeetGreetStayChoices(')});
+  await page.evaluate(() => {
+    const modal = document.getElementById('customBookingModal');
+    modal.style.display = 'block';
+    modal.style.position = 'fixed';
+    modal.style.inset = '0';
+    modal.dataset.meetGreetMode = 'edit';
+    const fields = modal.querySelector('.meet-greet-fields');
+    fields.style.minHeight = '1000px';
+    modal.addEventListener('input', event => clearMeetFieldError(event.target));
+    modal.querySelector('#saveModalBtn').onclick = () => reportMeetFieldError('modalDogName', 'Enter the pet name.');
+  });
+  const save = page.getByRole('button', {name:'Save', exact:true});
+  await expect(save).toBeInViewport();
+  await expect(page.getByRole('button', {name:'Cancel', exact:true})).toBeInViewport();
+  await save.click();
+  const name = page.locator('#modalDogName');
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription('Enter the pet name.');
+  await name.fill('Coco');
+  await expect(name).not.toHaveAttribute('aria-invalid');
+  await expect(save).toBeInViewport();
+});
+
+test('stay status icons expose the same labels and announce the intake receipt', async ({page}) => {
+  await page.setContent('<main></main>');
+  await page.addScriptTag({path:'palz-icons.js'});
+  await page.evaluate(() => {
+    document.querySelector('main').innerHTML = ['arriving','staying','checked-out','intake-received']
+      .map(PALZ_ICONS.status).join('');
+  });
+  for (const [name, icon] of [['Arriving', 'checkin'], ['Staying', 'home'], ['Checked out', 'checkout'], ['Form received', 'tasks']]) {
+    await expect(page.getByRole('img', {name,exact:true}).locator('svg')).toHaveAttribute('data-palz-icon', icon);
+  }
+});
+
+
+test('guest refresh keeps the visible roster and reports failures inline', async ({page}) => {
+  await page.setContent('<div class="directory-dashboard-fused" data-directory-roster-load-state="success"><button id="refreshGuestDirectoryBtn" aria-label="Refresh guests">Refresh</button><span data-guest-refresh-feedback role="status"></span><div id="directory-grid"><article class="directory-card">Coco</article></div></div>');
+  await page.addScriptTag({content:section('waffle-app.js', 'async function loadGuestDirectoryConsolidated(', 'function getDirectoryProfileCard(')});
+  await page.evaluate(() => {
+    window.WAFFLE_PAGE = 'directory';
+    window.directoryConsolidatedLoadInProgress = false;
+    window.directoryConsolidatedLastFetch = 0;
+    window.updateDirectoryEmptyState = () => {};
+    window.queryAppsScriptSWR = () => new Promise((resolve, reject) => {
+      window.failRefresh = () => reject(new Error('Network unavailable'));
+    });
+    window.refresh = loadGuestDirectoryConsolidated({force:true, quiet:true}).catch(() => {});
+  });
+  const button = page.getByRole('button', {name:'Refresh guests'});
+  await expect(button).toHaveAttribute('aria-busy','true');
+  await expect(page.getByText('Coco')).toBeVisible();
+  await page.evaluate(() => { window.failRefresh(); return window.refresh; });
+  await expect(button).toBeEnabled();
+  await expect(page.getByRole('status')).toHaveText('Refresh failed. Showing saved guests.');
+  await expect(page.getByText('Coco')).toBeVisible();
+});

@@ -422,7 +422,7 @@
     const stayKey = String(card?.dataset?.directoryStayKey || '');
     let op = null;
     try { if (typeof v110OperationForStay === 'function') op = v110OperationForStay(card); } catch (_) {}
-    if (String(op?.status || '') === 'checked_out') return 'CHECKED OUT';
+    if (op?.status === 'checked_out' || card?.dataset?.guestCheckedOut === 'true') return 'CHECKED OUT';
     if (card?.dataset?.v1082PastStay === 'true' || (end && end < currentDate)) return 'PAST STAY';
     if (start === currentDate && String(op?.status || '') !== 'checked_in') return 'ARRIVING TODAY';
     if (end === currentDate) return 'LEAVING TODAY';
@@ -465,6 +465,20 @@
     return signals;
   }
 
+  function updateCareStatusIcon(line, key, selector) {
+    if (!line) return;
+    const previous = line.querySelector(selector);
+    if (previous?.dataset.palzStatus === key) return;
+    if (!key) {
+      previous?.remove();
+      return;
+    }
+    const markup = window.PALZ_ICONS?.status?.(key);
+    if (!markup) return;
+    previous?.remove();
+    line.insertAdjacentHTML('beforeend', markup);
+  }
+
   function renderCareSignals(card) {
     const button = card?.querySelector('.directory-guest-tile-open');
     if (!button) return;
@@ -488,6 +502,9 @@
       destination = name.parentElement;
     }
     if (signalsHost.parentElement !== destination) destination.append(signalsHost);
+    const nameLine = button.querySelector('.directory-roster-name-line');
+    const receipt = window.WAFFLE_INTAKE_STATUS?.getState(card)?.code === 'complete' ? 'intake-received' : '';
+    updateCareStatusIcon(nameLine, receipt, '[data-palz-status="intake-received"]');
     const statusIcon = button.querySelector('.v1118-care-status:is(.is-at-home, .is-leaving-today)');
     if (name && statusIcon && statusIcon.parentElement !== destination) destination.append(statusIcon);
     const statusLabel = button.querySelector('[data-care-photo-status]')?.title || statusIcon?.title;
@@ -551,7 +568,14 @@
     if (!button) return;
     const host = card.querySelector('[data-directory-profile-roster-badges]') || button;
     const status = careCardStatus(card);
+    const statusKey = {
+      'UPCOMING':'arriving', 'ARRIVING TODAY':'arriving', 'AT HOME':'staying',
+      'LEAVING TODAY':'leaving', 'CHECKED OUT':'checked-out', 'PAST STAY':'completed'
+    }[status];
+    const nameLine = button.querySelector('.directory-roster-name-line');
     const rosterHasBadge = syncCarePhotoStatus(button, button.querySelector(':scope > .directory-guest-tile-photo'), status);
+    updateCareStatusIcon(nameLine, rosterHasBadge ? '' : statusKey,
+      '[data-care-roster-stay-icon], [data-palz-status]:not([data-palz-status="intake-received"])');
     button.querySelector('.directory-roster-status')?.toggleAttribute('data-care-photo-status-hidden', rosterHasBadge);
     let chip = host.querySelector('[data-v1118-status-chip]');
     if (!chip) {
@@ -561,7 +585,7 @@
     }
     const chipClass = 'v1118-status-chip v1118-care-status ' + statusClass(status);
     if (chip.className !== chipClass) chip.className = chipClass;
-    const rosterHasNameIcon = host === button && !!button.querySelector('[data-care-roster-stay-icon]');
+    const rosterHasNameIcon = host === button && !!button.querySelector('[data-care-roster-stay-icon],.directory-roster-name-line > [data-palz-status]');
     chip.toggleAttribute('data-care-photo-status-hidden', rosterHasBadge || rosterHasNameIcon);
     const iconLabel = status === 'AT HOME' ? 'At Home' : status === 'LEAVING TODAY' && host === button ? 'Leaving Today' : '';
     if (!iconLabel && chip.parentElement !== host) host.append(chip);
@@ -593,6 +617,13 @@
       if (statusHost && profileStatus.parentElement !== statusHost) statusHost.append(profileStatus);
       if (hasStatusIcon && profileStatus.title !== label) profileStatus.title = label;
       else if (!hasStatusIcon && profileStatus.hasAttribute('title')) profileStatus.removeAttribute('title');
+    }
+    if (card.classList.contains('is-profile-active')) {
+      const profileLine = card.querySelector('.directory-profile-name-line');
+      const tag = card.querySelector('.directory-card-header .directory-status-tag');
+      updateCareStatusIcon(profileLine, tag?.hasAttribute('data-care-photo-status-hidden') ? '' : statusKey,
+        '[data-palz-status]:not([data-palz-status="intake-received"])');
+      tag?.toggleAttribute('data-palz-status-replaced', !!profileLine?.querySelector('[data-palz-status]:not([data-palz-status="intake-received"])'));
     }
     renderCareSignals(card);
   }
