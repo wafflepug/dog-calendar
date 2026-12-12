@@ -61,9 +61,19 @@ function careScheduleToday_() {
   var now = new Date(), zone = Session.getScriptTimeZone(), date = Utilities.formatDate(now,zone,'yyyy-MM-dd');
   var time = Utilities.formatDate(now,zone,'HH:mm'), inventory = stayOperationBookingIndexV11226_();
   var operations = readStayOperationsV11226_({stayIds:schedules.map(function(row){return row.stayId;})},{inventory:inventory});
-  var log = careRoutineLogSheetReadOnly_(), completions = {};
+  var log = careRoutineLogSheetReadOnly_(), completions = {}, latest = {};
   if (log && log.getLastRow() > 1) log.getRange(2,1,log.getLastRow()-1,7).getValues().forEach(function(row) {
-    completions[String(row[0])] = row[6] instanceof Date ? row[6].toISOString() : String(row[6] || '');
+    var stayId = String(row[1] || '').toLowerCase(), dogId = String(row[2] || '').toLowerCase(), type = String(row[4]);
+    var recorded = new Date(row[6]), eventId = String(row[0] || '').toLowerCase();
+    if (!row[6] || !isFinite(recorded.getTime()) || !eventId || CARE_SCHEDULE_TYPES_.indexOf(type) < 0 ||
+        !inventory.byId[stayId] || inventory.idCounts[stayId] !== 1 || String(inventory.byId[stayId].dogId).toLowerCase() !== dogId) return;
+    var key = [stayId, dogId, type].join('|'), stamp = recorded.toISOString();
+    completions[key+'|'+eventId] = stamp;
+    if (!latest[key] || latest[key].recordedAt <= stamp) {
+      var note;
+      try { note = JSON.parse(row[5]); } catch (_) { note = null; }
+      latest[key] = {eventId:eventId, recordedAt:stamp, note:typeof note === 'string' ? note : null};
+    }
   });
   var tasks = [];
   schedules.forEach(function(plan) {
@@ -72,13 +82,14 @@ function careScheduleToday_() {
         booking.startDate > date || booking.endDate < date || inventory.byKey[booking.stayKey].length !== 1) return;
     if (!operations.some(function(op) { return op.stayId === plan.stayId && op.status === 'checked_in' && !op.identityConflict; })) return;
     plan.slots.forEach(function(slot) {
-      var eventId = careScheduleEventId_(plan.stayId,date,slot), completedAt = completions[eventId] || '';
+      var key = [plan.stayId,plan.dogId,slot.type].join('|');
+      var eventId = careScheduleEventId_(plan.stayId,date,slot), completedAt = completions[key+'|'+eventId] || '';
       tasks.push({stayId:plan.stayId,dogId:plan.dogId,stayKey:booking.stayKey,dogName:booking.dogName,date:date,
-        type:slot.type,time:slot.time,eventId:eventId,completedAt:completedAt,overdue:!completedAt && slot.time < time});
+        type:slot.type,time:slot.time,eventId:eventId,completedAt:completedAt,lastActivity:latest[key] || null,overdue:!completedAt && slot.time < time});
     });
   });
   tasks.sort(function(a,b) { return a.time.localeCompare(b.time) || a.dogName.localeCompare(b.dogName); });
-  return {result:'success',tasks:tasks,date:date,time:time};
+  return {result:'success',tasks:tasks,date:date,time:time,timeZone:zone};
 }
 
 function careScheduleComplete_(data) {

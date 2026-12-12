@@ -290,6 +290,13 @@ body .wh-home-departure-flag > span.palz-icon-host { color: inherit; }
 .palz-return-photos { display:flex; gap:6px; flex-wrap:wrap; }
 .palz-belongings-returns button { min-height:44px; font:inherit; color:inherit; background:transparent; border:1px solid var(--v10-border,#808a98); border-radius:10px; padding:0 12px; }
 .palz-belongings-returns p:empty { display:none; }
+.palz-care-round .palz-last-activity { flex:1 0 100%; min-width:0; overflow-wrap:anywhere; }
+.palz-last-activity summary { cursor:pointer; padding-block:10px; color:var(--v10-muted,#526174); }
+.palz-last-activity p { margin:0 0 8px; white-space:pre-wrap; }
+#p4StayPhotoGallery[hidden] { display:none; }
+#p4StayPhotoGallery button { padding:3px; line-height:0; border-radius:12px; }
+#p4StayPhotoGallery button[aria-pressed="true"] { outline:3px solid var(--wh75-accent,#7c3aed); outline-offset:1px; }
+#p4StayPhotoStatus:empty { display:none; }
 .palz-care-round a { display:inline-flex; min-height:44px; align-items:center; font-weight:700; }
 .palz-care-round button,.palz-booking-save-check button {
   min-height:44px; max-width:100%; padding:6px 12px; color:inherit; font:inherit;
