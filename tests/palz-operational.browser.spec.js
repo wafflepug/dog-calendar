@@ -14,13 +14,18 @@ test.use({ viewport: { width: 360, height: 740 }, colorScheme: 'dark' });
 
 test('Care rounds isolate same-name stays and require explicit medication confirmation', async ({ page }) => {
   await page.setContent('<body data-waffle-page="calendar"><div id="v10TodayAgenda"></div></body>');
-  await page.addStyleTag({ content: section('waffle-runtime.css', '.palz-care-schedule {', '.palz-care-slot {') });
+  await page.addStyleTag({ content: section('waffle-runtime.css', '.wh-home-portrait {', '.wh-home-guest:hover') });
   await page.evaluate(() => {
     window.getLocalTodayDateString = () => '2026-12-10';
     window.getWaffleCachedResponse = async () => null;
+    window.WAFFLE_HOME_GUESTS = {loadStayPortrait:(task,display)=>{
+      const url='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E#'+task.dogId;
+      if (task.dogId === 'dog-a') window.delayedPortrait=()=>display(url);
+      else display(url);
+    }};
     const tasks = [
-      { eventId:'walk-a', stayId:'stay-a', dogId:'dog-a', stayKey:'milo|a', dogName:'Milo', type:'walk', date:'2026-12-10', time:'08:00', overdue:true, lastActivity:{eventId:'old-a',recordedAt:'2026-12-09T22:20:00Z',note:'Quiet walk by the creek.'} },
-      { eventId:'med-b', stayId:'stay-b', dogId:'dog-b', stayKey:'milo|b', dogName:'Milo', type:'medication', date:'2026-12-10', time:'10:00' },
+      { eventId:'walk-a', stayId:'stay-a', dogId:'dog-a', dogNumber:'#00001',stayKey:'milo|a', dogName:'Milo', type:'walk', date:'2026-12-10', time:'08:00', overdue:true, lastActivity:{eventId:'old-a',recordedAt:'2026-12-09T22:20:00Z',note:'Quiet walk by the creek. '.repeat(40).trim()} },
+      { eventId:'med-b', stayId:'stay-b', dogId:'dog-b', dogNumber:'2',stayKey:'milo|b', dogName:'Milo', type:'medication', date:'2026-12-10', time:'10:00' },
       { eventId:'late', stayId:'stay-c', dogId:'dog-c', stayKey:'c', dogName:'Luna', type:'feeding', date:'2026-12-10', time:'10:01' }
     ];
     window.queryAppsScript = async ({action}) => action === 'get_today_care_schedule'
@@ -41,11 +46,26 @@ test('Care rounds isolate same-name stays and require explicit medication confir
   await expect(dialog).toBeVisible();
   expect((await dialog.boundingBox()).width).toBeLessThan(360);
   await expect(dialog.getByRole('link', {name:'View care instructions'})).toHaveAttribute('href', /stayId=stay-a/);
+  await expect(dialog.locator('[data-round-number]')).toHaveText('Dog ID #00001');
+  await expect(dialog.locator('.palz-round-identity')).toHaveCSS('position','sticky');
   await dialog.getByText(/Last walk recorded/).click();
-  await expect(dialog.getByText('Quiet walk by the creek.')).toBeVisible();
+  await expect(dialog.getByText(/^Quiet walk by the creek/)).toBeVisible();
+  await page.setViewportSize({width:360,height:400});
+  const stickyOffset = await dialog.evaluate(element => {
+    element.scrollTop = 230;
+    const heading = element.querySelector('.palz-round-identity');
+    return {scroll:element.scrollTop,offset:heading.getBoundingClientRect().top-element.getBoundingClientRect().top};
+  });
+  expect(stickyOffset.scroll).toBeGreaterThan(150);
+  expect(stickyOffset.offset).toBeGreaterThanOrEqual(0);
+  expect(stickyOffset.offset).toBeLessThan(20);
+  await dialog.evaluate(element => { element.scrollTop = 0; });
   expect(await page.evaluate(() => window.writes.length)).toBe(0);
   await dialog.getByRole('button', {name:/Done for Milo/}).click();
-  await expect(dialog.getByText('Quiet walk by the creek.')).toHaveCount(0);
+  await expect(dialog.getByText(/^Quiet walk by the creek/)).toHaveCount(0);
+  await page.evaluate(() => delayedPortrait());
+  await expect(dialog.locator('[data-round-number]')).toHaveText('Dog ID #00002');
+  await expect(dialog.locator('[data-round-portrait] img')).toHaveAttribute('src',/#dog-b$/);
   await expect(dialog.getByRole('link', {name:'View care instructions'})).toHaveAttribute('href', /stayId=stay-b/);
   await dialog.getByRole('button', {name:/Review medication/}).click();
   expect(await page.evaluate(() => window.writes.length)).toBe(1);
@@ -240,6 +260,20 @@ test('owner photo picker mixes device and stay files, preserves edited text and 
   await expect(page.locator('#p4OwnerPhotoPreview img')).toHaveCount(2);
   await page.getByRole('button',{name:'Share update'}).click();
   expect(await page.evaluate(()=>window.shared)).toEqual({message:'Maple loved the park today.',files:[['device.png','image/png',2],['park.jpg','image/jpeg',3]]});
+  await expect(page.locator('#p4OwnerPhotoCount')).toHaveText('2 of 4 photos');
+  const open = page.getByRole('button',{name:'Preview photo 2, park.jpg'});
+  await open.click();
+  const viewer=page.getByRole('dialog',{name:'Photo preview'});
+  await expect(viewer.locator('img')).toHaveAttribute('src',/^blob:/);
+  await expect(viewer.getByRole('link',{name:'Save photo'})).toHaveAttribute('download','park.jpg');
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await page.getByRole('button',{name:'Remove photo 2, park.jpg'}).click();
+  await expect(page.getByRole('button',{name:'Park 1'})).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('#p4OwnerPhotoCount')).toHaveText('1 of 4 photos');
+  await page.getByRole('button',{name:'Share update'}).click();
+  expect(await page.evaluate(()=>window.shared)).toEqual({message:'Maple loved the park today.',files:[['device.png','image/png',2]]});
   await page.getByRole('button',{name:'Nap 2'}).click();
   await expect(page.getByRole('button',{name:'Share update'})).toBeDisabled();
   await page.evaluate(()=>{ownerSourceStayId='stay-b';renderOwnerUpdate();finishPhoto();});

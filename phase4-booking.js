@@ -10,9 +10,9 @@ let datesOnlyBooking = null;
 let bookingSourceOwner='',bookingSourceDogNumber='',bookingRebookingContext=false,shotUrl='',observer=null,dogIdentities=[],identityListLoaded=false,identityLoadInProgress=false,identityLoadGeneration=0,identityResolveInProgress=false,identityResolvePromise=null,identityResolveGeneration=0,identityLoadFailed=false,identityLoadPromise=null,bookingActionGeneration=0,bookingExpectedDogId='',bookingIdentityGate='none',ownerSourceDogId='',ownerSourceStayId='',ownerSourceBreed='',ownerSourceSpecies='',ownerSourceOwner='',ownerSourceDogName='',ownerSourceDogNumber='',ownerSourceRequestSource='',ownerSourceIdentityProvenance='',bookingPlan=null,singleSaveInProgress=false,planStage=0,planFieldHomes=[],planModeVisibility=null,focusDatesAfterIdentity=false,ownerRequestGeneration=0,ownerLinkPromise=null,ownerLinkCache=null,ownerLinkSnapshot='',ownerHistoryRequest=null,ownerValidationAttempted=false,bookingOwnerShareGeneration=0,bookingOwnerSharePromise=null,bookingOwnerShareCache=null,bookingOwnerShareSnapshotKey='',bookingOwnerShareStayId='',bookingOwnerShareDogId='',bookingOwnerShareReceipt=null,editingPlanDogKey='',planDogEditFormBackup=null,careReviewGeneration=0,careReviewDogId='',careReviewHistory=null,careReviewPromise=null,planShareSelectionKey='',planShareManualCopyKey='',planRecoveryCheckInFlight=false,bookingIntakeHome=null,guestDetailsUserChanged=false;
 function bookingHtml(){return `<div class="p4-section"><h3>Fast Booking Intake</h3><p>Paste an enquiry or attach a booking screenshot. Waffle prepares the details for review before anything is saved.</p><details id="p4EnquiryTools"><summary>Paste an enquiry or attach a screenshot</summary><div class="p4-enquiry-tools"><label class="p4-field"><span>Marketplace message</span><textarea id="p4Paste" placeholder="Paste the owner’s message here…"></textarea></label><div class="p4-screenshot"><label class="p4-field"><span>Booking screenshot</span><input id="p4Screenshot" type="file" accept="image/*"></label><img id="p4ScreenshotPreview" alt="Booking screenshot preview" hidden><small>Automatic screenshot text extraction uses your browser’s on-device text detector when available. Otherwise attach the screenshot for reference and paste the message text.</small></div><div class="p4-actions"><button class="primary" id="p4ParseBooking" type="button">✨ Parse Booking</button></div></div></details></div><div class="p4-section"><div class="p4-grid"><label class="p4-field"><span>Pet name</span><input id="p4Dog" aria-describedby="p4DogError"><small id="p4DogEditIdentityNote" hidden></small><small id="p4DogError" class="p4-validation-error" hidden></small></label><label class="p4-field"><span>Species</span><select id="p4Species"><option value="dog">Dog</option><option value="cat">Cat</option></select></label><div id="p4BookingContext" class="p4-booking-context wide" hidden></div><label class="p4-field"><span>Start</span><input id="p4Start" type="date" aria-describedby="p4StartError"><small id="p4StartError" class="p4-validation-error" hidden></small></label><label class="p4-field"><span>End</span><input id="p4End" type="date" aria-describedby="p4EndError"><small id="p4EndError" class="p4-validation-error" hidden></small></label><p id="p4BookingOverlap" class="palz-booking-overlap" role="status" hidden></p><label class="p4-field"><span>Drop-off time (optional)</span><input id="p4DropoffTime" type="time"></label><label class="p4-field"><span>Pickup time (optional)</span><input id="p4PickupTime" type="time"></label><details id="p4IdentityBrowser" class="p4-identity-browser wide" open><summary id="p4IdentityBrowserSummary">Choose a pet identity</summary><div class="p4-identity-browser-body"><label class="p4-field"><span>Dog identity for confirmed bookings</span><select id="p4DogIdentity"><option value="">New pet (create a new identity)</option></select></label><label class="p4-field"><span>Search existing dogs</span><input id="p4IdentitySearch" type="search" placeholder="Search name, Dog ID, breed or owner" aria-label="Search existing dogs by name, Dog ID, breed or owner"></label><div class="p4-actions"><button id="p4LoadDogIdentities" type="button">Load existing dogs</button><button id="p4IdentityClearSearch" type="button" hidden>Clear search</button></div><div id="p4IdentityCards" class="p4-identity-picker" aria-label="Choose an existing dog identity"></div><div id="p4DogIdentityStatus" role="status" aria-live="polite"></div><div id="p4IdentityResultCount" role="status" aria-live="polite" aria-atomic="true"></div></div></details><details id="p4GuestDetails" class="p4-plan p4-guest-details wide"><summary>Guest details</summary><div class="p4-grid"><label class="p4-field"><span>Booking source</span><select id="p4Source" data-native-source aria-describedby="p4SourceError"><option value="">Choose a source…</option>${SOURCES.map(x=>`<option value="${x}">${x}</option>`).join('')}</select><small id="p4SourceError" class="p4-validation-error" hidden></small></label><label class="p4-field"><span>Breed</span><input id="p4Breed"></label><label class="p4-field"><span>Owner</span><input id="p4Owner" aria-describedby="p4OwnerError"><small id="p4OwnerError" class="p4-validation-error" hidden></small></label><label class="p4-field"><span>Phone</span><input id="p4Phone" inputmode="tel" aria-describedby="p4PhoneError"><small id="p4PhoneError" class="p4-validation-error" hidden></small></label><label class="p4-field wide"><span>Booking notes for this dog</span><textarea id="p4Notes"></textarea></label></div></details></div><div id="p4Duplicate" class="p4-warning" hidden></div><div id="p4ReturningMini"></div><div id="p4BookingLinkResult"></div><div id="p4BookingDecision"></div><p id="p4SaveStatus" role="status"></p><details id="p4PlanDisclosure" class="p4-plan"><summary tabindex="0">Plan multiple visits</summary><div class="p4-plan-body"><p>Each visit saves separately. Keep this page open to resume unfinished saves.</p><div class="p4-grid"><label class="p4-field"><span>Shared owner for every dog</span><small>One contact is shared across this plan.</small><input id="p4PlanOwner" autocomplete="name"></label><label class="p4-field"><span>Shared phone for every dog</span><input id="p4PlanPhone" inputmode="tel" autocomplete="tel"></label><label class="p4-field"><span>Visit type</span><select id="p4PlanMode"><option value="stay">Stay</option><option value="same-day">Same-day visit</option></select></label><label class="p4-field"><span>Start date</span><input id="p4PlanStart" type="date"></label><label class="p4-field p4-plan-end"><span>End date</span><input id="p4PlanEnd" type="date"></label><label class="p4-field p4-plan-weekly"><span>Repeat weekly through</span><input id="p4PlanUntil" type="date"></label></div><div class="p4-actions"><button type="button" id="p4PlanAddDog">Add current dog</button><button type="button" id="p4PlanDogUpdate" hidden>Update dog</button><button type="button" id="p4PlanDogCancel" hidden>Cancel edit</button><button type="button" id="p4PlanDogOmitCare" hidden>Use no saved care</button><button type="button" id="p4PlanAddVisit">Add dates</button><button type="button" id="p4PlanWeekly">Add weekly dates</button></div><div id="p4PlanDogs" class="p4-plan-list"></div><div id="p4PlanVisits" class="p4-plan-list"></div><div id="p4PlanRows" class="p4-plan-list"></div><div class="p4-actions"><button type="button" class="primary" id="p4PlanReview">Review plan</button><button type="button" id="p4PlanSave" disabled>Confirm planned visits</button><button type="button" id="p4PlanClear" disabled>Clear plan</button></div><div id="p4PlanPreview" aria-live="polite"></div><label id="p4PlanAckLabel" class="p4-care-confirm" hidden><input id="p4PlanCapacityAck" type="checkbox"> I have reviewed the capacity and overlap warnings.</label><div id="p4PlanStatus" role="status" aria-live="polite"></div></div></details><div class="p4-actions"><button id="p4SavePotential" type="button">❓ Save Potential</button><button class="primary" id="p4SaveConfirmed" type="button">🏡 Create Confirmed Stay</button></div></div>`}
 function capacityHtml(){const s=C().settings();return `<div class="p4-section"><h3>Can I take this dog?</h3><p>Advisory check using confirmed boardings only. Potential stays and Meet &amp; Greets do not consume capacity.</p><div class="p4-grid"><label class="p4-field"><span>Dog / label</span><input id="p4CapDog"></label><label class="p4-field"><span>Dogs in request</span><input id="p4CapCount" type="number" min="1" value="1"></label><label class="p4-field"><span>Start</span><input id="p4CapStart" type="date"></label><label class="p4-field"><span>End</span><input id="p4CapEnd" type="date"></label><label class="p4-field"><span>Preferred maximum</span><input id="p4Pref" type="number" min="1" value="${s.preferred}"></label><label class="p4-field"><span>Absolute maximum</span><input id="p4Abs" type="number" min="1" value="${s.absolute}"></label></div><div class="p4-actions"><button class="primary" id="p4CapCheck" type="button">Check Capacity</button></div><div id="p4CapResult"></div></div>`}
-function ownerHtml(){return `<div class="p4-section"><h3>Owner sharing</h3><div id="p4OwnerBookingContext" class="p4-booking-context" hidden></div><label class="p4-field p4-owner-purpose"><span>Share</span><select id="p4OwnerPurpose"><option value="form">Care form</option><option value="update">Owner update</option></select></label><div id="p4OwnerFormMode"><details id="p4OwnerDetails" class="p4-plan p4-owner-options"><summary>Review stay details</summary><div class="p4-grid"><label class="p4-field"><span>Dog</span><input id="p4OwnerDog" aria-describedby="p4OwnerDogError"><small id="p4OwnerDogError" hidden></small></label><label class="p4-field"><span>Owner phone (optional match)</span><input id="p4OwnerPhone" inputmode="tel"></label><label class="p4-field"><span>Stay start</span><input id="p4OwnerStart" type="date" aria-describedby="p4OwnerStartError"><small id="p4OwnerStartError" hidden></small></label><label class="p4-field"><span>Stay end</span><input id="p4OwnerEnd" type="date" aria-describedby="p4OwnerEndError"><small id="p4OwnerEndError" hidden></small></label></div></details><div class="p4-actions" id="p4OwnerPrepare"><button class="primary" id="p4OwnerLink" type="button">Prepare owner message</button></div><div id="p4OwnerStatus" role="status" aria-live="polite"></div><div id="p4LinkResult"></div></div><section id="p4OwnerUpdateMode" class="p4-owner-update" hidden><label class="p4-field"><span>Template</span><select id="p4OwnerUpdateTemplate"><option value="arrival">Arrival</option><option value="daily">Daily check-in</option><option value="pickup">Pickup</option></select></label><p class="p4-owner-update-note">Review and add only confirmed details before copying or sharing.</p><div class="p4-actions"><button type="button" id="p4OwnerUseCareActivity">Use saved activity for this stay</button></div><label class="p4-field"><span>Message preview (editable; nothing is sent automatically)</span><textarea id="p4OwnerUpdatePreview" rows="4"></textarea></label><label class="p4-field"><span>Photos for this update (optional, up to 4)</span><input id="p4OwnerUpdatePhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><button type="button" id="p4StayPhotoChoose" aria-controls="p4StayPhotoGallery" aria-expanded="false">Choose from this stay</button><div id="p4StayPhotoGallery" class="sitter-photo-preview" hidden></div><small id="p4StayPhotoStatus" role="status"></small><p id="p4OwnerPhotoNote">Choose saved stay photos or photos from your device. They are attached only when you use Share; copying includes text only.</p><div id="p4OwnerPhotoPreview" class="sitter-photo-preview"></div><button type="button" id="p4OwnerClearPhotos" hidden>Clear photos</button><div class="p4-actions"><button type="button" id="p4OwnerUpdateCopy">Copy update</button><button type="button" id="p4OwnerUpdateShare">Share update</button></div><div id="p4OwnerUpdateStatus" role="status" aria-live="polite"></div><details class="p4-plan p4-owner-options"><summary>Customise saved templates on this device</summary><p>These template texts are stored in this browser. Stay specific drafts are not saved.</p><label class="p4-field"><span>Arrival template</span><textarea id="p4OwnerTemplateArrival" rows="2"></textarea></label><label class="p4-field"><span>Daily check-in template</span><textarea id="p4OwnerTemplateDaily" rows="2"></textarea></label><label class="p4-field"><span>Pickup template</span><textarea id="p4OwnerTemplatePickup" rows="2"></textarea></label><button type="button" id="p4OwnerTemplateSave">Save templates on this device</button><span id="p4OwnerTemplateStatus" role="status" aria-live="polite"></span></details></section><details id="p4OwnerOtherOptions" class="p4-plan p4-owner-options"><summary>Other options</summary><div class="p4-actions"><button id="p4CheckReturn" type="button">Check Guest History</button><button id="p4BookAgain" type="button">Book Again</button></div><p><a href="docs/pet-onboarding-owner-link-guide.html" target="_blank" rel="noopener">Step-by-step guide</a></p><div id="p4Returning"></div></details></div>`}
+function ownerHtml(){return `<div class="p4-section"><h3>Owner sharing</h3><div id="p4OwnerBookingContext" class="p4-booking-context" hidden></div><label class="p4-field p4-owner-purpose"><span>Share</span><select id="p4OwnerPurpose"><option value="form">Care form</option><option value="update">Owner update</option></select></label><div id="p4OwnerFormMode"><details id="p4OwnerDetails" class="p4-plan p4-owner-options"><summary>Review stay details</summary><div class="p4-grid"><label class="p4-field"><span>Dog</span><input id="p4OwnerDog" aria-describedby="p4OwnerDogError"><small id="p4OwnerDogError" hidden></small></label><label class="p4-field"><span>Owner phone (optional match)</span><input id="p4OwnerPhone" inputmode="tel"></label><label class="p4-field"><span>Stay start</span><input id="p4OwnerStart" type="date" aria-describedby="p4OwnerStartError"><small id="p4OwnerStartError" hidden></small></label><label class="p4-field"><span>Stay end</span><input id="p4OwnerEnd" type="date" aria-describedby="p4OwnerEndError"><small id="p4OwnerEndError" hidden></small></label></div></details><div class="p4-actions" id="p4OwnerPrepare"><button class="primary" id="p4OwnerLink" type="button">Prepare owner message</button></div><div id="p4OwnerStatus" role="status" aria-live="polite"></div><div id="p4LinkResult"></div></div><section id="p4OwnerUpdateMode" class="p4-owner-update" hidden><label class="p4-field"><span>Template</span><select id="p4OwnerUpdateTemplate"><option value="arrival">Arrival</option><option value="daily">Daily check-in</option><option value="pickup">Pickup</option></select></label><p class="p4-owner-update-note">Review and add only confirmed details before copying or sharing.</p><div class="p4-actions"><button type="button" id="p4OwnerUseCareActivity">Use saved activity for this stay</button></div><label class="p4-field"><span>Message preview (editable; nothing is sent automatically)</span><textarea id="p4OwnerUpdatePreview" rows="4"></textarea></label><label class="p4-field"><span>Photos for this update (optional)</span><input id="p4OwnerUpdatePhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><button type="button" id="p4StayPhotoChoose" aria-controls="p4StayPhotoGallery" aria-expanded="false">Choose from this stay</button><div id="p4StayPhotoGallery" class="sitter-photo-preview" hidden></div><small id="p4StayPhotoStatus" role="status"></small><p id="p4OwnerPhotoNote">Choose saved stay photos or photos from your device. They are attached only when you use Share; copying includes text only.</p><small id="p4OwnerPhotoCount" role="status">0 of 4 photos</small><div id="p4OwnerPhotoPreview" class="sitter-photo-preview"></div><button type="button" id="p4OwnerClearPhotos" hidden>Clear photos</button><div class="p4-actions"><button type="button" id="p4OwnerUpdateCopy">Copy update</button><button type="button" id="p4OwnerUpdateShare">Share update</button></div><div id="p4OwnerUpdateStatus" role="status" aria-live="polite"></div><details class="p4-plan p4-owner-options"><summary>Customise saved templates on this device</summary><p>These template texts are stored in this browser. Stay specific drafts are not saved.</p><label class="p4-field"><span>Arrival template</span><textarea id="p4OwnerTemplateArrival" rows="2"></textarea></label><label class="p4-field"><span>Daily check-in template</span><textarea id="p4OwnerTemplateDaily" rows="2"></textarea></label><label class="p4-field"><span>Pickup template</span><textarea id="p4OwnerTemplatePickup" rows="2"></textarea></label><button type="button" id="p4OwnerTemplateSave">Save templates on this device</button><span id="p4OwnerTemplateStatus" role="status" aria-live="polite"></span></details></section><details id="p4OwnerOtherOptions" class="p4-plan p4-owner-options"><summary>Other options</summary><div class="p4-actions"><button id="p4CheckReturn" type="button">Check Guest History</button><button id="p4BookAgain" type="button">Book Again</button></div><p><a href="docs/pet-onboarding-owner-link-guide.html" target="_blank" rel="noopener">Step-by-step guide</a></p><div id="p4Returning"></div></details></div>`}
 const ownerUpdateDefaults={arrival:'Hi {owner}, {dog}’s stay is scheduled from {start} to {end}. Is there anything you’d like us to know for arrival?',daily:'Hi {owner}, here’s {dog}’s daily check-in: [add a verified observation or activity before sending].',pickup:'Hi {owner}, {dog}’s stay ends {end}. What pickup time works for you?'};
-const ownerUpdateStorageKey='waffle.owner-update-templates.v1';let ownerUpdatePhotos=[],ownerPhotoUrls=[],ownerUpdateTemplates=null,ownerUpdateSignature='',ownerUpdateDirty=false,ownerUpdateDrafts={},ownerUpdateLastTemplate='arrival';
+const ownerUpdateStorageKey='waffle.owner-update-templates.v1';const ownerPhotoUrls=new Map();let ownerUpdatePhotos=[],ownerUpdateTemplates=null,ownerUpdateSignature='',ownerUpdateDirty=false,ownerUpdateDrafts={},ownerUpdateLastTemplate='arrival';
 function loadOwnerUpdateTemplates(){if(ownerUpdateTemplates)return ownerUpdateTemplates;ownerUpdateTemplates={...ownerUpdateDefaults};try{const saved=JSON.parse(localStorage.getItem(ownerUpdateStorageKey)||'{}');for(const key of Object.keys(ownerUpdateDefaults))if(typeof saved[key]==='string'&&saved[key].trim())ownerUpdateTemplates[key]=saved[key]}catch(_){}return ownerUpdateTemplates}
 function ownerUpdateIdentity(){return JSON.stringify([ownerSourceDogId,ownerSourceStayId,ownerSourceOwner.trim(),$('p4OwnerDog')?.value||'', $('p4OwnerStart')?.value||'', $('p4OwnerEnd')?.value||''])}
 function ownerUpdateMessage(){const values={dog:$('p4OwnerDog')?.value.trim()||'your dog',owner:ownerSourceOwner.trim()||'there',start:$('p4OwnerStart')?.value||'the planned start date',end:$('p4OwnerEnd')?.value||'the planned end date'};return loadOwnerUpdateTemplates()[$('p4OwnerUpdateTemplate')?.value||'arrival'].replace(/\{(dog|owner|start|end)\}/g,(_,key)=>values[key])}
@@ -37,6 +37,7 @@ function samePhotoStay(a,b) {
   return Boolean(a && b && a.stayId === b.stayId && a.dogId === b.dogId && a.stayKey === b.stayKey);
 }
 function clearOwnerUpdatePhotos() {
+  $('p4PhotoDialog')?.close();
   ownerPhotoGeneration++;
   pendingSavedPhoto = false;
   savedPhotoFiles.clear();
@@ -51,19 +52,71 @@ function clearOwnerUpdatePhotos() {
   }
   renderSelectedPhotos();
 }
+function previewOwnerPhoto(file, opener) {
+  const url = ownerPhotoUrls.get(file);
+  if (!url || $('p4PhotoDialog')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'p4PhotoDialog';
+  dialog.setAttribute('role','dialog');
+  dialog.setAttribute('aria-modal','true');
+  dialog.setAttribute('aria-labelledby','p4PhotoTitle');
+  dialog.innerHTML = '<header><h3 id="p4PhotoTitle">Photo preview</h3><button type="button" aria-label="Close photo preview" autofocus>×</button></header><img><a>Save photo</a>';
+  const image = dialog.querySelector('img'), link = dialog.querySelector('a');
+  image.src = url;
+  image.alt = file.name;
+  link.href = url;
+  link.download = file.name;
+  dialog.querySelector('button').onclick = () => dialog.close();
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (opener.isConnected && !opener.closest('[hidden]')) opener.focus({preventScroll:true});
+  },{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function removeOwnerPhoto(file) {
+  ownerUpdatePhotos = ownerUpdatePhotos.filter(selected => selected !== file);
+  for (const [id,entry] of savedPhotoFiles) {
+    if (entry.file !== file) continue;
+    savedPhotoFiles.delete(id);
+    for (const button of $('p4StayPhotoGallery').querySelectorAll('[data-photo-id]')) {
+      if (button.dataset.photoId === id) button.setAttribute('aria-pressed','false');
+    }
+  }
+  $('p4StayPhotoStatus').textContent = '';
+  renderSelectedPhotos();
+}
 function renderSelectedPhotos() {
-  for (const url of ownerPhotoUrls) URL.revokeObjectURL(url);
-  ownerPhotoUrls = [];
   const preview = $('p4OwnerPhotoPreview');
+  for (const [file,url] of ownerPhotoUrls) {
+    if (ownerUpdatePhotos.includes(file)) continue;
+    URL.revokeObjectURL(url);
+    ownerPhotoUrls.delete(file);
+  }
   if (!preview) return;
+  const count = ownerUpdatePhotos.length+' of 4 photos';
+  if ($('p4OwnerPhotoCount').textContent !== count) $('p4OwnerPhotoCount').textContent = count;
   preview.replaceChildren();
-  ownerUpdatePhotos.forEach(file => {
-    const url = URL.createObjectURL(file), link = document.createElement('a'), img = document.createElement('img');
-    ownerPhotoUrls.push(url);
-    img.src = url; img.alt = 'Save a copy of '+file.name;
-    link.href = url; link.download = file.name; link.append(img); preview.append(link);
+  ownerUpdatePhotos.forEach((file,index) => {
+    if (!ownerPhotoUrls.has(file)) ownerPhotoUrls.set(file,URL.createObjectURL(file));
+    const tile = document.createElement('div'), open = document.createElement('button'), remove = document.createElement('button');
+    const image = document.createElement('img');
+    open.type = remove.type = 'button';
+    open.setAttribute('aria-label','Preview photo '+(index+1)+', '+file.name);
+    open.setAttribute('aria-haspopup','dialog');
+    open.onclick = () => previewOwnerPhoto(file,open);
+    image.src = ownerPhotoUrls.get(file); image.alt = '';
+    open.append(image);
+    remove.className = 'p4-remove-photo';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label','Remove photo '+(index+1)+', '+file.name);
+    remove.onclick = () => {
+      removeOwnerPhoto(file);
+      (preview.children[Math.min(index,preview.children.length-1)]?.querySelector('.p4-remove-photo') || $('p4OwnerUpdatePhotos')).focus({preventScroll:true});
+    };
+    tile.append(open,remove); preview.append(tile);
   });
-  $('p4OwnerClearPhotos').hidden = !ownerUpdatePhotos.length;
+  $('p4OwnerClearPhotos').hidden = ownerUpdatePhotos.length < 2;
 }
 function addOwnerUpdatePhotos(files) {
   if (ownerUpdatePhotos.length + files.length > 4 ||
@@ -106,6 +159,7 @@ async function chooseStayPhotos() {
       const button = document.createElement('button'), img = document.createElement('img');
       button.type = 'button';
       button.setAttribute('aria-label',(photo.label || 'Stay photo')+' '+(index+1));
+      button.dataset.photoId = photo.id;
       button.setAttribute('aria-pressed',String(savedPhotoFiles.has(photo.id)));
       img.alt = ''; img.loading = 'lazy';
       img.src = 'https://drive.google.com/thumbnail?sz=w200&id='+encodeURIComponent(photo.id);
@@ -114,11 +168,7 @@ async function chooseStayPhotos() {
         if (!current() || pendingSavedPhoto) return;
         const selected = savedPhotoFiles.get(photo.id);
         if (selected) {
-          ownerUpdatePhotos = ownerUpdatePhotos.filter(file => file !== selected.file);
-          savedPhotoFiles.delete(photo.id);
-          renderSelectedPhotos();
-          button.setAttribute('aria-pressed','false');
-          status.textContent = 'Photo removed.';
+          removeOwnerPhoto(selected.file);
           return;
         }
         if (ownerUpdatePhotos.length >= 4) { status.textContent = 'Four photos selected. Remove one to choose another.'; return; }
@@ -134,7 +184,7 @@ async function chooseStayPhotos() {
           addOwnerUpdatePhotos([file]);
           savedPhotoFiles.set(photo.id,{file,stay});
           button.setAttribute('aria-pressed','true');
-          status.textContent = ownerUpdatePhotos.length+' of 4 photos selected.';
+          status.textContent = '';
         } catch (error) { if (current()) status.textContent = error.message || 'Photo unavailable. Try again.'; }
         finally {
           if (generation === ownerPhotoGeneration) { pendingSavedPhoto = false; $('p4OwnerUpdateShare').disabled = false; }
@@ -145,10 +195,10 @@ async function chooseStayPhotos() {
 }
 function wireOwnerUpdates(){const purpose=$('p4OwnerPurpose'),form=$('p4OwnerFormMode'),updates=$('p4OwnerUpdateMode');if(!purpose||purpose.dataset.wired)return;purpose.dataset.wired='1';const shareButton=$('p4OwnerUpdateShare');if(shareButton&&!navigator.share)shareButton.hidden=true;const photos=$('p4OwnerUpdatePhotos');if(!navigator.share)$('p4OwnerPhotoNote').textContent='Copy the text and attach the photos manually in the owner chat. This browser does not offer native sharing.';$('p4OwnerClearPhotos').onclick=()=>clearOwnerUpdatePhotos();$('p4StayPhotoChoose').onclick=chooseStayPhotos;
 photos.addEventListener('change',()=>{
-  const chosen=[...photos.files],status=$('p4OwnerUpdateStatus');
+  const chosen=[...photos.files],status=$('p4StayPhotoStatus');
   try {
     addOwnerUpdatePhotos(chosen);
-    status.textContent=ownerUpdatePhotos.length+' of 4 photos selected.';
+    status.textContent='';
   } catch(error){status.textContent=error.message;}
   photos.value='';
 });

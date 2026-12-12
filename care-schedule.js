@@ -101,7 +101,10 @@
       <button type="button" data-round-scope="day" aria-pressed="false">Full day</button>
     </div>
     <p data-round-progress></p>
-    <h3 data-round-pet tabindex="-1"></h3>
+    <div class="palz-round-identity">
+      <span class="wh-home-portrait" data-round-portrait aria-hidden="true" hidden></span>
+      <div><h3 data-round-pet tabindex="-1"></h3><small data-round-number hidden></small></div>
+    </div>
     <div data-round-tasks></div>
     <p data-round-status role="status"></p>
     <footer><button type="button" data-round-prev>Previous pet</button>
@@ -146,11 +149,36 @@
       (expanded.has(task.eventId) ? ' open' : '') + '><summary>Last ' + esc(activity) + ' recorded · ' + esc(when) +
       '</summary><p>' + esc(last.note === null ? 'Original note unavailable.' : last.note || 'No note was added.') + '</p></details>';
   }
+  const portrait = round.querySelector('[data-round-portrait]'), numberLabel = round.querySelector('[data-round-number]');
+  let portraitKey = '';
+  function showRoundIdentity(task) {
+    const number = String(task?.dogNumber || '').replace(/^#/,'');
+    numberLabel.hidden = !(task && /^\d{1,5}$/.test(number) && Number(number) > 0);
+    numberLabel.textContent = numberLabel.hidden ? '' : 'Dog ID #' + number.padStart(5,'0');
+    portrait.hidden = !task;
+    portrait.dataset.petSpecies = task?.species === 'cat' ? 'cat' : 'dog';
+    const key = task ? JSON.stringify([task.stayId,task.dogId,task.stayKey]) : '';
+    if (key === portraitKey) return;
+    portraitKey = key;
+    portrait.replaceChildren();
+    if (!task) return;
+    const show = url => {
+      if (!round.open || key !== portraitKey || !url || portrait.firstChild?.src === url) return;
+      const image = document.createElement('img');
+      image.alt = '';
+      image.decoding = 'async';
+      image.onerror = () => image.remove();
+      image.src = url;
+      portrait.replaceChildren(image);
+    };
+    Promise.resolve(window.WAFFLE_HOME_GUESTS?.loadStayPortrait(task,show)).catch(() => {});
+  }
   function renderRound(focus = false) {
     const pets = groups();
     const index = Math.max(0, pets.findIndex(pet => pet[0].stayId === selectedStay));
     const items = pets[index] || [];
     selectedStay = items[0]?.stayId || '';
+    showRoundIdentity(items[0]);
     const taskCount = roundTasks().length;
     const later = !items.length && remaining()[0];
     progress.textContent = items.length ? 'Pet ' + (index + 1) + ' of ' + pets.length + ' · ' + taskCount + (scope === 'due' ? ' overdue or due within 2 hours' : ' remaining today') :
@@ -250,7 +278,7 @@
     renderRound(true);
     void refresh();
   };
-  round.addEventListener('close', () => { medicationToConfirm = ''; (launch.disabled ? summary : launch).focus(); });
+  round.addEventListener('close', () => { portraitKey = ''; medicationToConfirm = ''; (launch.disabled ? summary : launch).focus(); });
   list.onclick = async event => {
     if (event.target.closest('[data-cancel-medication]')) {
       medicationToConfirm = '';

@@ -6,7 +6,7 @@ const {test} = require('node:test');
 
 const stayId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001';
 const dogId = 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001';
-const booking = {dogName:'Maple',stayId,dogId,stayKey:'maple|2026-11-24|2026-11-26',startDate:'2026-11-24',endDate:'2026-11-26'};
+const booking = {dogName:'Maple',dogNumber:'#00017',species:'cat',stayId,dogId,stayKey:'maple|2026-11-24|2026-11-26',startDate:'2026-11-24',endDate:'2026-11-26'};
 const sale = {channel:'direct',priceType:'fixed',rate:15000,total:15000,dueDate:'2026-11-26',expenses:500,payments:[],bookkeepingNote:'Food'};
 const source = file => fs.readFileSync('apps-script/'+file,'utf8');
 const digest = (_, value) => Array.from(crypto.createHash('sha256').update(value).digest(), byte => byte > 127 ? byte-256 : byte);
@@ -296,6 +296,8 @@ test('care rounds show only the latest matching activity for the same stay, dog 
   ctx.careRoutineLogSheetReadOnly_ = () => ({getLastRow:()=>rows.length+1,getRange:()=>({getValues:()=>rows})});
   const {tasks,timeZone} = ctx.careScheduleToday_();
   assert.equal(timeZone,'Australia/Sydney');
+  assert.equal(tasks[0].dogNumber,booking.dogNumber);
+  assert.equal(tasks[0].species,booking.species);
   assert.equal(tasks[0].lastActivity.eventId,'later');
   assert.equal(tasks[0].lastActivity.note,'A quiet walk');
   assert.equal(tasks[1].lastActivity,null);

@@ -227,7 +227,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   await expect(done).toBeVisible();
   await info.attach('meet-greet-done', { body: await page.screenshot(), contentType: 'image/png' });
   await done.click();
-  await expect(page.locator('#v10TodayActionFeedback')).toHaveText('Meet & Greet marked done.');
+  await expect(page.locator('#v10TodayAgenda [data-today-completed]')).toContainText(/Scout · Meet & Greet done · \d/);
   await expect(page.locator('[data-today-open-meet]')).toHaveCount(0);
   await page.reload();
   await expect(page.locator('#v10TodayAgenda .v10-agenda-item')).toHaveCount(3);
