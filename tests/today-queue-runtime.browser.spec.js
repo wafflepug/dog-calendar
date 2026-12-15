@@ -38,7 +38,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
     ['Scout','Collie','16/10/2026','16/10/2026','Meet & Greet','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','','','Meet at 10:30'],
     [arrival.dogName,arrival.breed,'17/10/2026','20/10/2026','Boarding',arrival.dogId,arrival.stayId,'#00004','']
   ];
-  const csv = 'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type,Source,Dog ID,Stay ID,Dog Number\n' + rows.map(([dog,breed,start,end,type,dogId,stayId,number,notes]) => ['2026-10-01',dog,breed,start,end,'Fixture owner','0400123456','','',notes,'',type,'Direct',dogId,stayId,number].join(',')).join('\n');
+  const csv = 'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type,Source,Dog ID,Stay ID,Dog Number\n' + rows.map(([dog,breed,start,end,type,dogId,stayId,number,notes]) => ['2026-10-01',dog,breed,start,end,'Fixture owner',dog === 'Coco' ? '0400123457' : '0400123456','','',notes,'',type,'Direct',dogId,stayId,number].join(',')).join('\n');
   await page.route('**/*', async route => {
     const req = route.request(), url = req.url();
     if (!['GET','HEAD'].includes(req.method())) { writes.push(req.method()); return route.fulfill({status:405,body:'Read-only fixture'}); }

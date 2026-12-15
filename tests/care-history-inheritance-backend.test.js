@@ -155,16 +155,18 @@ console.log('Care history and inheritance backend fixtures passed.');
   const latest = booking('Milo','2026-09-04','2026-09-06',stayId);
   const records = [
     {stayKey:key('Milo',older[3],older[4]),endDate:older[4],
-      intakeAttributes:{foodAmount:'One cup',medicationInstructions:'With breakfast',sleepLocation:'Bed'},riskFlags:{}},
+      intakeAttributes:{foodAmount:'One cup',medicationInstructions:'With breakfast',sleepLocation:'Bed',emergencyContact:'Casey',emergencyPhone:'0400100020'},riskFlags:{}},
     {stayKey:key('Milo',latest[3],latest[4]),endDate:latest[4],
-      intakeAttributes:{foodAmount:'Half a cup',medicationInstructions:'With dinner',sleepLocation:'Bed'},riskFlags:{escapeRisk:true}}
+      intakeAttributes:{foodAmount:'Half a cup',medicationInstructions:'With dinner',sleepLocation:'Bed',emergencyContact:'Morgan',emergencyPhone:'0400100030'},riskFlags:{escapeRisk:true}}
   ];
   const profile = build([headers,older,latest],records,[]).sandbox.history({dogId}).latestCompletedProfile;
   assert.deepEqual(JSON.parse(JSON.stringify(profile.careComparison)), {
     previousEndDate:older[4],changes:[
       {label:'Medication',previous:'With breakfast',current:'With dinner'},
       {label:'Escape risk',previous:'',current:'Yes'},
-      {label:'Food amount',previous:'One cup',current:'Half a cup'}
+      {label:'Food amount',previous:'One cup',current:'Half a cup'},
+      {label:'Emergency contact',previous:'Casey',current:'Morgan'},
+      {label:'Emergency phone',previous:'0400100020',current:'0400100030'}
     ]
   });
 }

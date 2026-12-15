@@ -382,7 +382,7 @@ function v110EnsureCareOperationBar(card){
     (state.code==='date_active'&&p.endDate<=today));
   const canExtend=canCheckout && Boolean(p.endDate);
   const canCheckIn=
-    !['checked_in','checked_out','completed'].includes(state.code);
+    !['checked_in','checked_out','completed','collision'].includes(state.code);
 
   /*
    * V11.0.2 Care crash fix:
@@ -417,7 +417,7 @@ function v110EnsureCareOperationBar(card){
   bar.dataset.v110RenderSignature=signature;
   bar.dataset.state=state.code;
 
-  bar.innerHTML=`<div class="v110-operation-state"><span class="v110-operation-icon" aria-hidden="true">${state.icon}</span><div><strong>${v110Escape(state.label)}</strong>${state.meta?`<span>${v110Escape(state.meta)}</span>`:''}</div></div><div class="v110-operation-actions">${canCheckIn?'<button type="button" class="v110-checkin-button" data-v110-checkin>🛬 Check-in</button>':''}${canCheckout?'<button type="button" class="v110-checkout-button" data-v110-checkout>👋 Check-out</button>':''}${canExtend?'<button type="button" class="v11113-extend-stay-button" data-v11113-extend-stay>Extend stay</button>':''}</div>`;
+  bar.innerHTML=`<div class="v110-operation-state"><span class="v110-operation-icon" aria-hidden="true">${state.icon}</span><div><strong>${v110Escape(state.label)}</strong>${state.meta?`<span>${v110Escape(state.meta)}</span>`:''}</div></div><div class="v110-operation-actions">${canCheckIn?'<button type="button" class="v110-checkin-button" data-v110-checkin>🛬 Check-in</button>':''}${canCheckout?'<button type="button" class="v110-checkout-button" data-v110-checkout>Review departure</button>':''}${canExtend?'<button type="button" class="v11113-extend-stay-button" data-v11113-extend-stay>Extend stay</button>':''}</div>`;
 }
 
 function v110LeavingEvents(){const today=getLocalTodayDateString();return(Array.isArray(v110LatestCalendarEvents)?v110LatestCalendarEvents:[]).filter(e=>{const p=e?.extendedProps||{};if(p.isPotential===true||p.isMeetGreet===true)return false;return v10EventRawDates(e).end===today&&!v110IsCheckedOutEvent(e);});}
@@ -713,7 +713,17 @@ document.addEventListener('click',async e=>{
   const dep=e.target.closest('[data-v10-jump="departures"]');if(dep&&WAFFLE_PAGE==='calendar'){e.preventDefault();e.stopPropagation();await v110OpenLeavingModal();return;}
   const tab=e.target.closest('[data-v110-tab]');if(tab){e.preventDefault();e.stopPropagation();v110OpenCustomPanel(tab.closest('.directory-card'),tab.dataset.v110Tab);return;}
   const ci=e.target.closest('[data-v110-checkin]');if(ci){const card=ci.closest('.directory-card'),p=v110OperationalPayloadFromCard(card);await v110RunOperationalAction(card,ci,p,'checked_in');return;}
-  const co=e.target.closest('[data-v110-checkout]');if(co){const card=co.closest('.directory-card'),p=v110OperationalPayloadFromCard(card);if(!confirm(`Check-out ${p.dogName}?`))return;await v110RunOperationalAction(card,co,p,'checked_out');return;}
+  const checkout = e.target.closest('[data-v110-checkout]');
+  if (checkout) {
+    const review = window.WAFFLE_EARLY_CHECKOUT_V11217?.reviewDeparture;
+    if (review && checkout.closest('.is-profile-active')) {
+      await review(e, checkout);
+      return;
+    }
+    const card = checkout.closest('.directory-card'), payload = v110OperationalPayloadFromCard(card);
+    if (confirm(`Check-out ${payload.dogName}?`)) await v110RunOperationalAction(card,checkout,payload,'checked_out');
+    return;
+  }
   const sm=e.target.closest('[data-v110-save-master]');if(sm){await v110SaveMasterFromCard(sm.closest('.directory-card'),sm);return;}
   const retryMaster=e.target.closest('[data-v110-master-retry]');if(retryMaster){v110LoadMasterProfile(retryMaster.closest('.directory-card'),{force:true});return;}
   const mediaToggle=e.target.closest('[data-v110-media-toggle]');if(mediaToggle){const host=mediaToggle.closest('[data-v110-media-host]');if(host?.dataset.v110FallbackRequestId)return;const expanded=mediaToggle.getAttribute('aria-expanded')==='true',content=mediaToggle.closest('.v110-media-section')?.querySelector('.v110-media-group-content');mediaToggle.setAttribute('aria-expanded',expanded?'false':'true');if(content)content.hidden=expanded;v110RememberMediaDisclosures(host);return;}

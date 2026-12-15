@@ -1387,7 +1387,7 @@ function todayQueueIdentity(event) {
 const todayActionReceipts = new Map();
 function todayActionPosition(button) {
     const row = button.closest('.v10-agenda-row');
-    const rows = [...row.parentElement.querySelectorAll(':scope > .v10-agenda-row')];
+    const rows = [...row.closest('#v10TodayAgenda').querySelectorAll('.v10-agenda-row')];
     const index = rows.indexOf(row);
     return {index, next:rows[index+1]?.dataset.todayRow, height:row.getBoundingClientRect().height};
 }
@@ -1431,8 +1431,67 @@ function confirmTodayAction(identity, action, message, timestamp, position) {
     return node;
 }
 
+// Require both a full contact number and matching owner name. A shared
+// surname, a masked number or an unassigned booking cannot identify a household.
+function todayHouseholdKey(owner, phone, action) {
+    const name = String(owner || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const contact = String(phone || '').trim();
+    if (!action || !name || !/^\+?[\d\s().-]+$/.test(contact)) return '';
+    const digits = contact.replace(/\D/g, '').replace(/^61(?=\d{9}$)/, '0');
+    return digits.length >= 8 && digits.length <= 15 ? JSON.stringify([action, name, digits]) : '';
+}
+
+const todayHouseholdRows = new WeakMap();
+const todayHouseholdCards = new WeakMap();
+
+function groupTodayHouseholds(agenda, ordered) {
+    const groups = new Map();
+    for (const row of ordered) {
+        const key = todayHouseholdRows.get(row)?.key;
+        if (!key) continue;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+    }
+    const wrappers = new Map();
+    for (const wrapper of agenda.querySelectorAll(':scope > [data-today-household-card]')) {
+        wrappers.set(todayHouseholdCards.get(wrapper), wrapper);
+    }
+    const grouped = [];
+    for (const node of ordered) {
+        const key = todayHouseholdRows.get(node)?.key;
+        const members = groups.get(key);
+        if (!members || members.length < 2 ||
+            new Set(members.map(row => row.querySelector('a[data-today-dog-id]').dataset.todayDogId.toLowerCase())).size !== members.length) {
+            grouped.push(node);
+            continue;
+        }
+        if (members[0] !== node) continue;
+        let wrapper = wrappers.get(key);
+        if (!wrapper) {
+            wrapper = document.createElement('div');
+            wrapper.className = 'v10-household-card';
+            wrapper.dataset.todayHouseholdCard = '';
+            todayHouseholdCards.set(wrapper, key);
+            wrapper.setAttribute('role', 'group');
+            wrapper.append(document.createElement('h3'));
+        }
+        const action = node.querySelector('[data-today-action]').dataset.todayAction;
+        const label = todayHouseholdRows.get(node).owner + ' · ' + (action === 'checkin' ? 'Arrival' : 'Departure');
+        if (wrapper.firstElementChild.textContent !== label) wrapper.firstElementChild.textContent = label;
+        if (wrapper.getAttribute('aria-label') !== label) wrapper.setAttribute('aria-label', label);
+        let after = wrapper.firstElementChild;
+        for (const member of members) {
+            if (after.nextElementSibling !== member) after.after(member);
+            after = member;
+        }
+        grouped.push(wrapper);
+        wrappers.delete(key);
+    }
+    return {nodes: grouped, unused: wrappers.values()};
+}
+
 function orderTodayHandovers(agenda) {
-    const rows = Array.from(agenda.querySelectorAll(':scope > .v10-agenda-row'));
+    const rows = Array.from(agenda.querySelectorAll('.v10-agenda-row'));
     if (!rows.length) {
         const empty = agenda.querySelector('.v10-all-clear');
         for (const {node,height,date} of todayActionReceipts.values()) {
@@ -1452,10 +1511,6 @@ function orderTodayHandovers(agenda) {
         heading.textContent = 'Time to confirm';
         agenda.insertBefore(heading, agenda.querySelector('#v10TodayActionFeedback'));
     }
-    const firstMissing = ordered.find(row => group(row) === 2);
-    heading.hidden = !firstMissing;
-    if (firstMissing) ordered.splice(ordered.indexOf(firstMissing), 0, heading);
-    else ordered.push(heading);
     for (const [identity,receipt] of todayActionReceipts) {
         if (receipt.date !== getLocalTodayDateString()) continue;
         const followOn = rows.find(row => row.dataset.todayRow === identity);
@@ -1472,10 +1527,15 @@ function orderTodayHandovers(agenda) {
     }
     const focused = agenda.contains(document.activeElement) && document.activeElement;
     let next = agenda.querySelector('#v10TodayActionFeedback');
-    for (const node of ordered.reverse()) {
-        if (node.nextElementSibling !== next) agenda.insertBefore(node, next);
+    const {nodes, unused} = groupTodayHouseholds(agenda, ordered);
+    const firstMissing = nodes.findIndex(node => group(node.querySelector('.v10-agenda-row') || node) === 2);
+    heading.hidden = firstMissing < 0;
+    nodes.splice(firstMissing < 0 ? nodes.length : firstMissing, 0, heading);
+    for (const node of nodes.reverse()) {
+        if (node.parentElement !== agenda || node.nextElementSibling !== next) agenda.insertBefore(node, next);
         next = node;
     }
+    for (const wrapper of unused) wrapper.remove();
     if (focused?.isConnected && document.activeElement !== focused) focused.focus({preventScroll: true});
 }
 
@@ -1515,7 +1575,9 @@ function todayQueueItem(event, type, title, meta, sort) {
     const lockKey = stayId.toLowerCase();
     const activeActions = typeof v110ActiveOperationalActions !== 'undefined' ? v110ActiveOperationalActions : window.todayQueueActionLocks;
     const actionPending = !!action && !!activeActions?.has(lockKey);
-    return { identity, href, action, actionLabel, actionPending, stayId, dogId, stayKey, type: actionType, title, meta, sort, species: props.species, isMeet: type === 'meet', sameDayCare,
+    const owner = String(props.ownerName || props.owner || '').trim();
+    const household = todayHouseholdKey(owner, props.phone, action);
+    return { identity, href, action, actionLabel, actionPending, stayId, dogId, stayKey, type: actionType, title, meta, sort, species: props.species, isMeet: type === 'meet', sameDayCare, owner, household,
         meetTime: !props.timeUnconfirmed && /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(props.time || '') ? props.time.padStart(5, '0') : '' };
 }
 
@@ -2284,6 +2346,7 @@ function renderV10OperationsHome(events) {
         agendaHost.querySelectorAll(':scope > .v10-agenda-row').forEach((row, index) => {
             const item = queue[index];
             row.dataset.todayRow = item.identity;
+            if (item.household) todayHouseholdRows.set(row, {key: item.household, owner: item.owner});
             if (!item.isMeet) return;
             row.dataset.handoverTime = item.meetTime;
             row.dataset.handoverKnown = 'true';

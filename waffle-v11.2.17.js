@@ -229,13 +229,38 @@
     const actions = card?.querySelector?.('[data-v110-operation-bar] .v110-operation-actions');
     if (!actions) return;
 
-    const checkIn = actions.querySelector(':scope > [data-v110-checkin]');
-    const secondary = Array.from(actions.querySelectorAll(
-      '[data-v110-checkout], [data-v11217-early-checkout]'
-    ));
+    const bar = actions.closest('[data-v110-operation-bar]');
+    const checkIn = actions.querySelector('[data-v110-checkin]');
+    const checkout = actions.querySelector('[data-v110-checkout]');
+    const early = actions.querySelector('[data-v11217-early-checkout]');
+    const extend = actions.querySelector('[data-v11113-extend-stay]');
+    const profileActive = card.classList.contains('is-profile-active');
+    const showActivity = profileActive && bar.dataset.state === 'checked_in' && !checkout &&
+      Boolean(card.querySelector('[data-care-profile-segment-button="activity"]'));
+    let activity = actions.querySelector('[data-care-profile-activity]');
+    if (showActivity && !activity) {
+      activity = document.createElement('button');
+      activity.type = 'button';
+      activity.dataset.careProfileActivity = '';
+      activity.textContent = 'Care activity';
+      activity.onclick = () => {
+        const tab = card.querySelector('[data-care-profile-segment-button="activity"]');
+        tab?.click();
+        tab?.focus();
+      };
+      actions.prepend(activity);
+    } else if (!showActivity && activity) {
+      activity.remove();
+      activity = null;
+    }
+
+    const primary = checkIn || checkout || activity || early;
+    if (profileActive && primary && !primary.hasAttribute('data-care-primary-action')) primary.dataset.carePrimaryAction = '';
+    const secondary = (profileActive ? [checkout, early, extend] : [checkout, early])
+      .filter(button => button && button !== primary);
     let more = actions.querySelector(':scope > .v11217-profile-more-actions');
 
-    if (checkIn && secondary.length) {
+    if (primary && secondary.length && (profileActive || checkIn)) {
       if (!more) {
         more = document.createElement('details');
         more.className = 'v11217-profile-more-actions';
@@ -243,6 +268,7 @@
         actions.appendChild(more);
       }
       const list = more.querySelector('.v11217-profile-more-actions-list');
+      if (primary.parentElement === list) more.before(primary);
       secondary.forEach(button => {
         if (button.parentElement !== list) list.appendChild(button);
       });
@@ -252,6 +278,9 @@
       more.remove();
     }
 
+    actions.querySelectorAll('[data-care-primary-action]').forEach(button => {
+      if (!profileActive || button !== primary) button.removeAttribute('data-care-primary-action');
+    });
     if (!actions.dataset.profileMoreActionsGuard) {
       actions.dataset.profileMoreActionsGuard = 'true';
       actions.addEventListener('click', event => {
@@ -724,7 +753,8 @@
           ? { message: 'This card changed while saving. The current stay was not moved; review its identity in Care.', retryable: false }
           : false;
       }
-      activeButton = card.querySelector(status === 'checked_in' ? '[data-v11217-roster-checkin]' : '[data-v11217-roster-checkout]') || activeButton;
+      activeButton = card.querySelector(status === 'checked_in' ? '[data-v11217-roster-checkin]' :
+        profileCheckoutButton ? '[data-v110-checkout]' : '[data-v11217-roster-checkout]') || activeButton;
       if (!activeButton?.isConnected) {
         if (status === 'checked_in' && continuity) { try { window.WAFFLE_CARE_ROSTER_FOCUS?.cancelCheckIn?.(continuity); } catch (_) {} }
         if (typeof window.v110ShowActionFeedback === 'function') window.v110ShowActionFeedback(card, `${actionName} is no longer available for this stay. Refresh Care and review its current status.`);
@@ -740,7 +770,7 @@
         : ['date_active', 'checked_in'].includes(currentState?.code);
       if (!card.isConnected || card.dataset?.v1082PastStay === 'true' ||
           current.stayId !== payload.stayId || current.stayKey !== payload.stayKey || current.dogId !== payload.dogId ||
-          current.startDate > todayKey() || current.endDate < todayKey() || !statusStillAvailable || currentState?.code === 'collision') {
+          current.startDate > todayKey() || (!profileCheckoutButton && current.endDate < todayKey()) || !statusStillAvailable || currentState?.code === 'collision') {
         throw new Error('This roster card changed. Reload the current stay before trying again.');
       }
       if (typeof window.v110SaveOperationalStatus !== 'function') throw new Error('Stay operations service is unavailable.');
@@ -1280,6 +1310,7 @@
     reasonCode: REASON_CODE,
     reason: REASON,
     preservesOriginalBookingDates: true,
-    refresh: scheduleEnhance
+    refresh: scheduleEnhance,
+    reviewDeparture: handleGuidedRosterAction
   });
 })();
