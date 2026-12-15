@@ -508,3 +508,40 @@ test('Care visual cleanup keeps one status, compact filters and themed readable 
   }
   expect(fixture.reads.filter(x=>x==='get_guest_profile').length).toBe(readsBefore);
 });
+
+test('the pet profile leads with departure review and then Book again after check-out', async ({ page, baseURL }) => {
+  const fixture = await install(page);
+  await page.goto(`${baseURL}/directory.html?profileNextActionFixture=1`, { waitUntil:'domcontentloaded' });
+  await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
+  const stayId = bookings[2].stayId;
+  const card = page.locator(`#directory-grid [data-directory-stay-id="${stayId}"]`);
+  await openGuestProfile(card.locator('[data-open-directory-profile]'));
+  const review = card.getByRole('button', { name:'Review departure' });
+  await expect(review).toHaveAttribute('data-care-primary-action', '');
+  await expect(card.locator('[data-v11113-extend-stay]')).toBeHidden();
+  await page.exposeFunction('__confirmProfileCheckout', payload => fixture.recordCheckout(payload));
+  await page.evaluate(() => {
+    window.v110SaveOperationalStatus = async (payload, status) => {
+      if (status !== 'checked_out') throw new Error('Unexpected action');
+      return window.__confirmProfileCheckout(payload);
+    };
+  });
+  await review.click();
+  const dialog = page.getByRole('dialog', { name:'Check-out for Fern' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name:'Confirm check-out' }).click();
+  await expect(dialog).toBeHidden();
+
+  const past = page.locator(`#past-directory-grid [data-directory-stay-id="${stayId}"]`);
+  if (!await past.filter({visible:true}).count()) {
+    const back = page.locator('#directoryBackToGuestsBtn');
+    if (await back.isVisible()) await back.click();
+    await page.getByRole('tab', { name:/Past/ }).click();
+  }
+  if (!await past.locator('[data-care-past-next-action]').isVisible()) {
+    await openGuestProfile(past.locator('[data-open-directory-profile]'));
+  }
+  const again = past.locator('[data-care-past-next-action]').getByRole('button', { name:'Book Again for Fern' });
+  await expect(again).toBeVisible();
+  await expect(past.locator('[data-care-header-tools] [data-p4-dir="again"]')).toHaveCount(0);
+});

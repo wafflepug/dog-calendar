@@ -351,3 +351,56 @@ test('Today queue stays readable, touchable, and within the viewport in light an
     }
   }
 });
+
+test('Today groups matching household arrivals and departures while saving only the selected stay', async ({ page }) => {
+  await loadQueue(page);
+  await page.evaluate(() => {
+    const book = (name, phone, start, end, number) => ({
+      title: name,
+      extendedProps: {
+        dogName: name, dogId: 'dog-' + number, stayId: 'stay-' + number, stayKey: name.toLowerCase() + '|' + start + '|' + end,
+        ownerName: 'Casey Jones', phone, bookingType: 'Boarding', start, end
+      }
+    });
+    const today = '2026-10-16', earlier = '2026-10-15', later = '2026-10-18';
+    const stays = [
+      book('Pip', '0400 123 456', today, later, 1),
+      book('Luna', '+61 400 123 456', today, later, 2),
+      book('Milo', '0400 123 457', today, later, 3),
+      book('Waffle', '0400 123 456', earlier, today, 4),
+      book('Bubbles', '+61 400 123 456', earlier, today, 5),
+      book('Scout', '', today, later, 6)
+    ];
+    const operations = new Map(stays.slice(3, 5).map(stay => [stay.extendedProps.stayId, 'checked_in']));
+    window.householdWrites = [];
+    window.globalCalendar = { getEvents: () => stays };
+    window.v110OperationForStay = target => {
+      const status = operations.get(target.extendedProps.stayId);
+      return status ? { status } : null;
+    };
+    window.queryAppsScript = async () => ({ result:'success', records:[] });
+    window.v110IndexOperations = () => {};
+    window.confirm = () => true;
+    window.v110SaveOperationalStatus = async (payload, status) => {
+      operations.set(payload.stayId, status);
+      window.householdWrites.push([payload.stayId, payload.dogId, status]);
+      return { result:'success' };
+    };
+    renderV10OperationsHome(stays);
+  });
+  const arrival = page.getByRole('group', { name: 'Casey Jones · Arrival' });
+  const departure = page.getByRole('group', { name: 'Casey Jones · Departure' });
+  await expect(arrival.locator('[data-today-action]')).toHaveCount(2);
+  await expect(departure.locator('[data-today-action]')).toHaveCount(2);
+  await expect(arrival.getByRole('button', { name: 'Check-in Milo' })).toHaveCount(0);
+  await expect(arrival.getByRole('button', { name: 'Check-in Scout' })).toHaveCount(0);
+  await arrival.getByRole('button', { name: 'Check-in Pip' }).click();
+  await expect(page.getByText(/Pip checked in/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check-in Luna' })).toBeVisible();
+  await departure.getByRole('button', { name: 'Check-out Bubbles' }).click();
+  await expect(page.getByText(/Bubbles checked out/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check-out Waffle' })).toBeVisible();
+  expect(await page.evaluate(() => window.householdWrites)).toEqual([
+    ['stay-1', 'dog-1', 'checked_in'], ['stay-5', 'dog-5', 'checked_out']
+  ]);
+});

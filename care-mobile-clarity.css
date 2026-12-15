@@ -1232,6 +1232,7 @@ body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v110-oper
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v110-operation-actions [data-v110-checkout]:not([data-v11217-early-checkout]),
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .care-roster-primary-action > [data-v11217-roster-checkin],
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v11217-roster-actions [data-v11217-roster-checkout],
+body[data-waffle-page="directory"] #directoryTabPanel .directory-card :is([data-care-primary-action], .palz-profile-past-action > button),
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .directory-care-brief-action.is-primary{
  border-color:var(--care-primary-fill)!important;background:var(--care-primary-fill)!important;color:var(--care-primary-ink)!important;box-shadow:none;
 }
@@ -1239,6 +1240,7 @@ body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v110-oper
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v110-operation-actions [data-v110-checkout]:not([data-v11217-early-checkout]):hover,
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .care-roster-primary-action > [data-v11217-roster-checkin]:hover,
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v11217-roster-actions [data-v11217-roster-checkout]:hover,
+body[data-waffle-page="directory"] #directoryTabPanel .directory-card :is([data-care-primary-action], .palz-profile-past-action > button):hover,
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .directory-care-brief-action.is-primary:hover{
  border-color:var(--care-primary-hover)!important;background:var(--care-primary-hover)!important;color:var(--care-primary-ink)!important;
 }
@@ -3171,4 +3173,35 @@ body.dark-theme[data-waffle-page="directory"] .directory-card.is-profile-active 
 [data-care-header-remove-stay][aria-busy="true"] { opacity: .55; cursor: wait; }
 @media (max-width: 390px) {
   [data-care-header-document-actions] { gap: 10px; }
+}
+
+/* Match the profile's next action across past and active stays. */
+body[data-waffle-page="directory"] .directory-card.is-profile-active .palz-profile-past-action {
+  display: flex;
+  justify-content: flex-end;
+  margin-block: 7px 8px;
+}
+body[data-waffle-page="directory"] #directoryTabPanel .directory-card.is-profile-active
+  :is(.v110-operation-actions > [data-care-primary-action], .palz-profile-past-action > button[data-care-header-book-again]) {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-weight: 750;
+}
+body[data-waffle-page="directory"] .palz-profile-past-action [data-care-header-book-again] > span {
+  display: inline;
+}
+.palz-profile-past-action [data-care-header-book-again] > small {
+  display: none;
+}
+@media (max-width: 600px) {
+  body[data-waffle-page="directory"] #directoryTabPanel .directory-card.is-profile-active .palz-profile-past-action > button {
+    flex: 1;
+  }
 }

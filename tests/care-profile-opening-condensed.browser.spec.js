@@ -111,8 +111,8 @@ test('selected Care profile keeps Check-in primary and groups secondary checkout
         });
         window.v110EnsureCareOperationBar(document.querySelector('[data-directory-stay-id="stay-b"]'));
       });
-      await expect(longerStay.locator('[data-v110-checkin], .v11217-profile-more-actions')).toHaveCount(0);
-      await expect(longerStay.locator('[data-v11217-early-checkout]')).toBeVisible();
+      await expect(longerStay.locator('[data-v110-checkin]')).toHaveCount(0);
+      await expect(longerStay.locator('[data-care-primary-action][data-v11217-early-checkout]')).toBeVisible();
 
       await page.evaluate(() => {
         window.operations.set('stay-a', {
@@ -121,7 +121,7 @@ test('selected Care profile keeps Check-in primary and groups secondary checkout
         window.v110EnsureCareOperationBar(document.querySelector('[data-directory-stay-id="stay-a"]'));
       });
       await expect(dueToday.locator('.v110-operation-actions > [data-v110-checkout]')).toBeVisible();
-      await expect(dueToday.locator('.v11217-profile-more-actions')).toHaveCount(0);
+      await expect(dueToday.locator('.v11217-profile-more-actions [data-v11113-extend-stay]')).toBeHidden();
 
       await page.evaluate(() => {
         window.operations.delete('stay-a');

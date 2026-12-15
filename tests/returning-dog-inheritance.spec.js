@@ -141,7 +141,7 @@ test('reviewed fields are editable, unchecked inheritance stays off, and retries
   await fillRequiredBooking(page);
   await page.locator('#p4DogIdentity').selectOption(dogA);
   await loadCareCollapsed(page);
-  const comparison = page.getByRole('table', {name:'What changed between stays'});
+  const comparison = page.getByRole('table', {name:'Since the previous completed stay'});
   await expect(comparison.getByRole('cell')).toHaveText(['Not known','Chicken']);
   await page.locator('.p4-care-disclosure summary').click();
   await page.locator('[data-p4-care-profile="feedingTimes"]').fill('6:30 am');

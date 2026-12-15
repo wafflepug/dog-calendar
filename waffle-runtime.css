@@ -4558,3 +4558,27 @@ body.dark-theme [data-meet-field-error] { color: #fca5a5; }
     white-space: normal;
   }
 }
+
+/* Today keeps each pet's controls together inside the shared handover. */
+.v10-household-card {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--v10-border, #cbd5e1);
+  border-radius: 14px;
+  background: var(--v10-card, #fff);
+}
+.v10-household-card > h3 {
+  margin: 0 0 6px;
+  padding: 4px 6px;
+  color: var(--wh75-accent-ink, var(--wh-text, #17243b));
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.v10-household-card > .v10-agenda-row + .v10-agenda-row {
+  margin-block-start: 6px;
+}
+.palz-care-changes thead,
+.palz-care-changes tbody td:last-child {
+  background: var(--wh75-accent-soft, #f3e8ff);
+  color: var(--wh75-accent-ink, #4c1d95);
+}

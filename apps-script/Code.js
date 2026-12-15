@@ -4339,7 +4339,12 @@ function getV108DogHistory_(data) {
     if (completed) completedStayByKey[stay.stayKey] = stay;
   });
   var latestCompletedCare = null;
-  var routineCareFields = { feedingTimes:"Feeding times", foodAmount:"Food amount", foodBrandType:"Food", walksPerDay:"Walks per day", sleepLocation:"Sleep location" };
+  var routineCareFields = {
+    feedingTimes:"Feeding times", foodAmount:"Food amount", foodBrandType:"Food",
+    otherFeedingInstructions:"Feeding instructions", walksPerDay:"Walks per day", sleepLocation:"Sleep location",
+    emergencyContact:"Emergency contact", emergencyPhone:"Emergency phone",
+    emergencyVet:"Emergency vet", medicalEmergencyInstructions:"Emergency instructions"
+  };
   function careAnswer(value) {
     if (value === true) return "Yes";
     if (value === false) return "No";
@@ -13987,7 +13992,13 @@ function processIntakeSubmissionLocked_(prepared) {
   });
   touchWaffleDataVersion_("directory");
   if (previousCareAnswers) recordStayReviewChange_(mutationStayId, identity.dogId, bookingAfter.dogName, "Owner care update",
-    previousCareAnswers, answers, {feedingTimes:"Feeding times",foodAmount:"Food amount",foodAllergies:"Food allergies",medicationInstructions:"Medication",walksPerDay:"Walks per day",sleepLocation:"Sleep location"},
+    previousCareAnswers, answers, {
+      feedingTimes:"Feeding times", foodAmount:"Food amount", foodBrandType:"Food",
+      foodAllergies:"Food allergies", otherFeedingInstructions:"Feeding instructions",
+      medicationInstructions:"Medication", emergencyContact:"Emergency contact", emergencyPhone:"Emergency phone",
+      emergencyVet:"Emergency vet", medicalEmergencyInstructions:"Emergency instructions",
+      walksPerDay:"Walks per day", sleepLocation:"Sleep location"
+    },
     "Owner intake", "Owner");
   notifyPushIntakeCompleted_(newStayKey, bookingAfter.dogName);
   return intakeSubmissionResultFromReceipt_(completedReceipt);
