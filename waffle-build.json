@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.13.03",
-  "releaseName": "Mobile Editing, Stay Icons and Quiet Refresh",
+  "assetRevision": "2026.12.16.01",
+  "releaseName": "Household Handovers, Returning Care and Profile Actions",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,
