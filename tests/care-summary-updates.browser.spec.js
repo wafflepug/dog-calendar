@@ -48,6 +48,8 @@ test('canonical aggregate skips identical writes and distinguishes unavailable s
 });
 
 test('identical digital and legacy summaries retain action nodes and transient failure feedback', async ({ page }) => {
+  await page.route('https://intake-status.test/', route => route.fulfill({contentType:'text/html', body:'<!doctype html>'}));
+  await page.goto('https://intake-status.test/');
   await page.setContent(`
     <article class="directory-card" data-directory-dog-name="Milo" data-directory-stay-key="stay-a" data-directory-dog-id="dog-a" data-directory-stay-id="booking-a" data-directory-start-date="2026-10-20" data-directory-end-date="2026-10-22">
       <div data-directory-intake="stay-a"></div>
