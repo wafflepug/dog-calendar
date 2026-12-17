@@ -86,13 +86,15 @@ function installFixture(page, options = {}) {
         const requestedStayKey = String(payload.stayKey || params.get('stayKey') || '');
         const matchingBookings = bookings.filter(booking => stayKey(booking) === requestedStayKey);
         const uniquelyResolved = matchingBookings.length === 1;
+        const verified = options.digitalIntakes?.some(record => record.stayId && record.stayKey === requestedStayKey)
+          ? verifiedIntakeBooking : null;
         response = {
           result: 'success',
           record: {
             stayKey: requestedStayKey,
-            identity: { stayKey: requestedStayKey, stayId: '', dogId: '' },
+            identity: { stayKey: requestedStayKey, stayId: verified?.stayId || '', dogId: verified?.dogId || '' },
             resolution: uniquelyResolved
-              ? { status: 'resolved', method: 'legacy-key-unique' }
+              ? { status: 'resolved', method: verified ? 'stable-identifiers' : 'legacy-key-unique' }
               : { status: 'unresolved', method: 'ambiguous-legacy-key', reason: matchingBookings.length ? 'multiple-bookings-share-stay-key' : 'no-booking-proves-stay-key' },
             intakeAttributes: {},
             intakeAttributesSource: '',

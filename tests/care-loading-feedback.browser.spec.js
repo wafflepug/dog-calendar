@@ -68,10 +68,12 @@ function installReadOnlyRuntimeFixture(page, options = {}) {
           if (behavior.delay) await new Promise(resolve => setTimeout(resolve, behavior.delay));
           return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(errorResponse)});` });
         }
-        response = {
-          result: 'success',
-          record: behavior.record || profileRecord(key, behavior.label || 'Fresh')
-        };
+        const record = behavior.record || profileRecord(key, behavior.label || 'Fresh');
+        if (options.digitalIntakes?.some(intake => intake.stayId && intake.stayKey === key)) {
+          record.identity = { stayKey:key, stayId:verifiedIntakeBooking.stayId, dogId:verifiedIntakeBooking.dogId };
+          record.resolution = { status:'resolved', method:'stable-identifiers' };
+        }
+        response = { result:'success', record };
         if ((options.holdProfile || behavior.hold) && behavior.kind === 'success' && !released.has(`${key}:${call}`)) {
           await new Promise(resolve => gates.set(`${key}:${call}`, resolve));
         }
