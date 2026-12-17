@@ -821,3 +821,21 @@ test('the profile rejects an old cached intake that has the new key but lacks th
   Object.assign(cached, {token:'new-token', startDate:'2026-12-25', endDate:'2027-01-08'});
   assert.equal(context.getCurrentDirectoryOwnerCareLink(card).link, 'form:new-token');
 });
+
+test('historical intake status accepts a legacy date change with the same proven booking', () => {
+  const h = fixture({ audit:[movedAudit()] });
+  h.bookings.rows[1][3] = '2026-11-01';
+  h.bookings.rows[1][4] = '2026-11-11';
+  h.context.stableStayIdAtV11225_ = (rows, index) => rows[index][14];
+  const old = [new Date(), new Date(), new Date(), 'Complete', 'legacy-date-token', 'cino|2026-11-01|2026-11-10',
+    'Confirmed Boarding', 'Cino', 'Jack Russell', '2026-11-01', '2026-11-10', 'Owner One',
+    '0400000000', '{}', 'pdf', 'https://example.test/previous.pdf', 'sig', 2, '', ''];
+  h.setIntakeSheet(sheet('Dog_Intake_Records', [h.context.INTAKE_HEADERS_, old], h.bookings.getParent()));
+  const key = 'cino|2026-11-01|2026-11-11';
+  const result = h.context.getIntakeStatusRecords_([key], []);
+  assert.equal(result[0].stayId, stayIdA);
+  assert.equal(result[0].token, 'legacy-date-token');
+  assert.equal(result[0].endDate, '2026-11-11');
+  h.auditSheet.rows.splice(1, 1);
+  assert.equal(h.context.getIntakeStatusRecords_([key], []).length, 0);
+});
