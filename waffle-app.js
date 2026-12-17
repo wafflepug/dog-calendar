@@ -17777,7 +17777,7 @@ registerWaffleServiceWorker();
 
     function directoryIntakeMatchesCard(record, card) {
         const id = value => String(value || '').trim().toLowerCase();
-        if (!record || !card?.dataset.directoryStayId || !card.dataset.directoryDogId) return false;
+        if (!record || record.storedProfileFallback || !card?.dataset.directoryStayId || !card.dataset.directoryDogId) return false;
         return id(record.stayId) === id(card.dataset.directoryStayId) &&
             id(record.dogId) === id(card.dataset.directoryDogId) &&
             record.stayKey === card.dataset.directoryStayKey &&

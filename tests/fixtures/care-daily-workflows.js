@@ -11,7 +11,7 @@ function profile(booking,overrides={}) {
   return {stayKey:booking.stayKey,identity:{stayKey:booking.stayKey,stayId:booking.stayId,dogId:booking.dogId},resolution:{status:'resolved',method:'fixture'},updatedAt:'2026-10-18T00:00:00Z',riskFlags:{},intakeAttributesSource:'Saved profile',intakeAttributes:{feedingTimes:'8am and 6pm',foodAmount:'1 cup',foodBrandType:'Sensitive formula',notes:booking.notes,...(overrides[booking.stayId]||{})}};
 }
 async function install(page,{bookingOverrides=[],profileOverrides={},holdProfileRead=false,fernMedication='',intakePdfUrl=''}={}) {
-  const digitalIntakes=[{stayKey:bookings[0].stayKey,status:'Complete',submittedAt:'2026-10-18T00:00:00Z',pdfUrl:intakePdfUrl}];
+  const digitalIntakes=[{...bookings[0],status:'Complete',submittedAt:'2026-10-18T00:00:00Z',pdfUrl:intakePdfUrl}];
   const fixtureBookings=bookings.map(booking=>({...booking,...(bookingOverrides.find(override=>override.stayId===booking.stayId)||{})}));
   const reads=[];
   const profileLookups=[];

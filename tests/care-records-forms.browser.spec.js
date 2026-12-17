@@ -234,7 +234,7 @@ test('failed legacy read retries only the selected stay', async ({ page, baseURL
 test('resolved digital and legacy records keep their status, PDF link, review and upload actions', async ({ page, baseURL }) => {
   const key = stayKey(bookings[0]);
   const fixture = installFixture(page, {
-    digitalIntakes: [{ stayKey: key, status: 'Awaiting Owner', token: 'fixture-token' }],
+    digitalIntakes: [{ ...bookings[0], stayKey: key, status: 'Awaiting Owner', token: 'fixture-token' }],
     legacyIntakes: [{ stayKey: key, count: 1, latest: { stayKey: key, documentId: 'legacy-milo', uploadedAt: '2026-09-18T10:00:00Z', aiStatus: 'Review Required', conflictCount: 1, pdfUrl: 'https://example.test/milo.pdf' } }]
   });
   await openDirectory(page, baseURL, fixture, 390, 'light');

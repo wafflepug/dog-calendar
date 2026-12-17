@@ -460,7 +460,7 @@ test('Records & forms shows resolved safety and document states with one primary
   const key = stayKey(bookings[0]);
   const fixture = installReadOnlyRuntimeFixture(page, {
     summaryRiskFlags: booking => booking.dogName === 'Milo' ? { foodAllergy: true } : {},
-    digitalIntakes: [{ stayKey: key, status: 'Awaiting Owner', token: 'fixture-token' }],
+    digitalIntakes: [{ ...bookings[0], stayKey: key, status: 'Awaiting Owner', token: 'fixture-token' }],
     legacyIntakes: [{
       stayKey: key,
       count: 1,
