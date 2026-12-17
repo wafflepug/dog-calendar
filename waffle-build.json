@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.16.01",
-  "releaseName": "Household Handovers, Returning Care and Profile Actions",
+  "assetRevision": "2026.12.18.01",
+  "releaseName": "Intake Links for the Exact Stay",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

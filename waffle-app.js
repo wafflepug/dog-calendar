@@ -17775,6 +17775,17 @@ registerWaffleServiceWorker();
         return url.href;
     }
 
+    function directoryIntakeMatchesCard(record, card) {
+        const id = value => String(value || '').trim().toLowerCase();
+        if (!record || !card?.dataset.directoryStayId || !card.dataset.directoryDogId) return false;
+        return id(record.stayId) === id(card.dataset.directoryStayId) &&
+            id(record.dogId) === id(card.dataset.directoryDogId) &&
+            record.stayKey === card.dataset.directoryStayKey &&
+            id(record.dogName) === id(card.dataset.directoryDogName) &&
+            record.startDate === card.dataset.directoryStartDate &&
+            record.endDate === card.dataset.directoryEndDate;
+    }
+
     function getCurrentDirectoryOwnerCareLink(card) {
         if (!card?.matches?.('.directory-card')) return null;
         const stayKey = String(card.dataset.directoryStayKey || card.dataset.stayKey || '');
@@ -17788,9 +17799,7 @@ registerWaffleServiceWorker();
             String(candidate.dataset.directoryStayKey || candidate.dataset.stayKey || '') === stayKey);
         if (stayMatches.length !== 1 || stayMatches[0] !== card) return null;
         const record = directoryIntakeStatusCache[stayKey];
-        if (!record?.token || String(record.stayKey || '') !== stayKey
-            || (record.stayId && String(record.stayId) !== stayId)
-            || (record.dogId && String(record.dogId) !== dogId)) return null;
+        if (!record?.token || !directoryIntakeMatchesCard(record, card)) return null;
         const link = buildExternalIntakeLink(record.token);
         if (!link) return null;
         return { link, stayKey, stayId, dogId, dogName, startDate, endDate };
@@ -17880,21 +17889,12 @@ registerWaffleServiceWorker();
     }
 
     function getEffectiveDirectoryDigitalIntakeRecord(stayKey) {
-        const cached =
-            directoryIntakeStatusCache[stayKey] || null;
-
-        if (
-            cached &&
-            String(cached.status || '')
-                .toLowerCase() === 'complete'
-        ) {
-            return cached;
-        }
-
-        return (
-            getStoredDigitalProfileIntakeStatus(stayKey) ||
-            cached
-        );
+        const cached = directoryIntakeStatusCache[stayKey];
+        const cards = Array.from(document.querySelectorAll('.directory-card[data-directory-stay-key]'))
+            .filter(card => card.dataset.directoryStayKey === stayKey);
+        if (cards.length === 1 && directoryIntakeMatchesCard(cached, cards[0])) return cached;
+        if (cached?.storedProfileFallback) return { ...cached, token:'', pdfUrl:'' };
+        return getStoredDigitalProfileIntakeStatus(stayKey);
     }
 
     function reconcileDirectoryDigitalIntakeFromProfile(
@@ -17930,34 +17930,18 @@ registerWaffleServiceWorker();
         const existing =
             directoryIntakeStatusCache[stayKey] || null;
 
-        if (
-            existing &&
-            String(existing.status || '')
-                .toLowerCase() === 'complete'
-        ) {
-            return;
-        }
+        if (existing) return;
 
         directoryIntakeStatusCache[stayKey] = {
             stayKey,
             status: 'Complete',
-            token: existing?.token || '',
-            dogName:
-                profileRecord.dogName ||
-                existing?.dogName ||
-                '',
-            submittedAt:
-                existing?.submittedAt ||
-                profileRecord.updatedAt ||
-                '',
-            pdfUrl: existing?.pdfUrl || '',
+            token: '',
+            dogName: profileRecord.dogName || '',
+            submittedAt: profileRecord.updatedAt || '',
+            pdfUrl: '',
             storedProfileFallback: true
         };
-
-        setDirectoryIntakeStatus(
-            stayKey,
-            directoryIntakeStatusCache[stayKey]
-        );
+        setDirectoryIntakeStatus(stayKey, directoryIntakeStatusCache[stayKey]);
     }
 
 
@@ -18042,7 +18026,7 @@ registerWaffleServiceWorker();
         const unavailable = card => window.dispatchEvent(new CustomEvent('waffle:owner-care-link-unavailable', {
             detail: { stayKey: key, stayId: String(card.dataset.directoryStayId || ''), dogId: String(card.dataset.directoryDogId || '') }
         }));
-        const authoritative = !!record && String(record.stayKey || '') === key && !!record.token;
+        const authoritative = !!record?.token && directoryIntakeMatchesCard(record, matches[0]);
         if (!authoritative || matches.length !== 1) {
             matches.forEach(unavailable);
             return;
@@ -18050,10 +18034,6 @@ registerWaffleServiceWorker();
         const card = matches[0];
         const dogId = String(card.dataset.directoryDogId || '');
         const stayId = String(card.dataset.directoryStayId || '');
-        if (!dogId || !stayId || (record.dogId && String(record.dogId) !== dogId) || (record.stayId && String(record.stayId) !== stayId)) {
-            unavailable(card);
-            return;
-        }
         const detail = {
             stayKey: key,
             stayId,
@@ -18068,9 +18048,6 @@ registerWaffleServiceWorker();
     }
 
     function setDirectoryIntakeStatus(stayKey, record) {
-        record = record || getStoredDigitalProfileIntakeStatus(stayKey);
-        notifyOwnerCareLinkAvailability(stayKey, record);
-
         const strip = Array.from(
             document.querySelectorAll('[data-directory-intake]')
         ).find(element =>
@@ -18078,6 +18055,12 @@ registerWaffleServiceWorker();
             String(stayKey || '')
         );
 
+        const card = strip?.closest('.directory-card');
+        if (!directoryIntakeMatchesCard(record, card)) {
+            const stored = record?.storedProfileFallback ? record : getStoredDigitalProfileIntakeStatus(stayKey);
+            record = stored ? { ...stored, token:'', pdfUrl:'', storedProfileFallback:true } : null;
+        }
+        notifyOwnerCareLinkAvailability(stayKey, record);
         if (!strip) return;
         setDirectorySummaryAttribute(strip, 'aria-busy', 'false');
         const dogName = strip.closest('.directory-card')?.dataset.directoryDogName || 'this dog';
@@ -18326,51 +18309,30 @@ registerWaffleServiceWorker();
             card.dataset.directoryStayKey || ''
         ).trim();
 
-        const existing =
-            directoryIntakeStatusCache[stayKey] || null;
+        const stayId = String(card.dataset.directoryStayId || '').trim();
+        const dogId = String(card.dataset.directoryDogId || '').trim();
+        if (!stayId || !dogId) throw new Error('Refresh the profile to verify the pet and stay before preparing an intake link.');
 
-        if (existing && existing.token) {
-            const existingLink =
-                buildExternalIntakeLink(existing.token);
-
-            await copyIntakeLinkToClipboard(existingLink);
-
-            alert(
-                existing.status === 'Complete'
-                    ? `✅ Intake link copied for ${dogName}. The latest signed PDF remains available from this card.`
-                    : `✅ Intake link copied for ${dogName}.`
-            );
-
+        const existing = getCurrentDirectoryOwnerCareLink(card);
+        if (existing) {
+            await copyIntakeLinkToClipboard(existing.link);
+            alert(`Intake link copied for ${dogName}.`);
             return;
         }
 
         const response = await sendPayloadToAppsScript({
-            action: 'create_intake_link',
-            dogName,
-            startDate,
-            endDate
+            action: 'create_intake_link', dogName, startDate, endDate, stayId, dogId
         });
-
         const intake = response.intake;
-
-        if (!intake || !intake.token) {
-            throw new Error(
-                'The intake link was not returned by Apps Script.'
-            );
+        if (!card.isConnected || !intake?.token || !directoryIntakeMatchesCard(intake, card)) {
+            throw new Error('The intake link could not be verified for this booking. Refresh the profile and try again.');
         }
 
         directoryIntakeStatusCache[stayKey] = intake;
-        directoryIntakeStatusCacheLastFetch =
-            Date.now();
-
+        directoryIntakeStatusCacheLastFetch = Date.now();
         setDirectoryIntakeStatus(stayKey, intake);
-
-        await copyIntakeLinkToClipboard(intake.link);
-
-        alert(
-            `✅ Digital intake link ready for ${dogName}.\n\n` +
-            `Send the copied link to the owner.`
-        );
+        await copyIntakeLinkToClipboard(buildExternalIntakeLink(intake.token));
+        alert(`Digital intake link ready for ${dogName}.`);
     }
 
     function showPotentialStayModal() {
