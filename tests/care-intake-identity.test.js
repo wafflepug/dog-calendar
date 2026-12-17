@@ -839,3 +839,26 @@ test('historical intake status accepts a legacy date change with the same proven
   h.auditSheet.rows.splice(1, 1);
   assert.equal(h.context.getIntakeStatusRecords_([key], []).length, 0);
 });
+
+test('a verified form survives a duplicate display key but conflicting form identities are withheld', () => {
+  const h = fixture();
+  h.bookings.rows[1][3] = '2026-11-01';
+  h.bookings.rows[1][4] = '2026-11-11';
+  const other = h.bookings.rows[1].slice();
+  other[12] = dogIdB; other[14] = stayIdB;
+  h.bookings.rows.push(other);
+  h.context.stableStayIdAtV11225_ = (rows, index) => rows[index][14];
+  const key = 'cino|2026-11-01|2026-11-11';
+  const first = [new Date(), new Date(), new Date(), 'Complete', 'first-token', key,
+    'Confirmed Boarding', 'Cino', 'Jack Russell', '2026-11-01', '2026-11-11', 'Owner One',
+    '0400000000', '{}', 'pdf', 'https://example.test/previous.pdf', 'sig', 2, stayIdA, dogIdA];
+  const intake = sheet('Dog_Intake_Records', [h.context.INTAKE_HEADERS_, first], h.bookings.getParent());
+  h.setIntakeSheet(intake);
+  const [status] = h.context.getIntakeStatusRecords_([key], []);
+  assert.equal(status.token, 'first-token');
+  assert.equal(status.dogId, dogIdA);
+  const second = first.slice();
+  second[4] = 'second-token'; second[18] = stayIdB; second[19] = dogIdB;
+  intake.appendRow(second);
+  assert.equal(h.context.getIntakeStatusRecords_([key], []).length, 0);
+});
