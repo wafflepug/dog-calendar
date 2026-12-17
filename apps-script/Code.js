@@ -2885,7 +2885,7 @@ function waffleReadVariant_(action, data) {
   }
   if (actionName === "get_guest_profile") variantPayload.intakeCareSchemaVersion = 2;
   if (["get_intake_statuses", "get_guest_directory", "get_past_guest_directory"].indexOf(actionName) !== -1) {
-    variantPayload.intakeStayIdentityVersion = 1;
+    variantPayload.intakeStayIdentityVersion = 2;
   }
 
   if (["get_stay_operations", "get_guest_directory", "get_past_guest_directory"].indexOf(actionName) !== -1) {
@@ -12425,6 +12425,7 @@ function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows) {
   var byKey = new Map();
   var byStayId = new Map();
   var latest = new Map();
+  var mainSheet, auditRows;
   function index(map, key, target) {
     if (key) map.set(key, map.has(key) ? null : target);
   }
@@ -12444,12 +12445,39 @@ function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows) {
     index(byStayId, stayId, target);
   }
 
+  var requestedDogNames = new Set();
+  byKey.forEach(function(candidate, key) {
+    if (candidate && candidate.confirmed && (!requested.size || requested.has(key))) {
+      requestedDogNames.add(identity(candidate.dogName));
+    }
+  });
+
   var sheet = getIntakeSheet_();
   if (sheet.getLastRow() >= 2) {
     sheet.getRange(2, 1, sheet.getLastRow() - 1, INTAKE_HEADERS_.length).getValues().forEach(function(row, index) {
       var record = intakeRowToObject_(row, index + 2);
       var stayId = identity(record.stayId), dogId = identity(record.dogId);
       var target = stayId ? byStayId.get(stayId) : byKey.get(record.stayKey);
+      if (!stayId && !dogId && record.stayKey && record.dogName &&
+          (!target || identity(record.dogName) !== identity(target.dogName) ||
+           record.startDate !== target.startDate || record.endDate !== target.endDate) &&
+          requestedDogNames.has(identity(record.dogName))) {
+        // The exact legacy date-change resolver can prove that a signed form
+        // follows its own stay. A reused row by itself is never evidence.
+        if (!mainSheet) {
+          mainSheet = getTargetSheet_();
+          var auditSheet = mainSheet.getParent().getSheetByName("Audit_Log");
+          auditRows = auditSheet && auditSheet.getLastRow() >= 2 ?
+            auditSheet.getRange(2, 1, auditSheet.getLastRow() - 1, AUDIT_LOG_HEADERS_.length).getValues() : [];
+        }
+        try {
+          var resolved = resolveIntakeBookingForRecord_(mainSheet, rows, record, auditRows);
+          target = byStayId.get(identity(resolved.booking.stayId));
+          if (!target || target.dogId !== identity(v108DogIdentityAt_(rows, resolved.row - 1).dogId)) return;
+          stayId = target.stayId;
+          dogId = target.dogId;
+        } catch (_) { return; }
+      }
       if (!target || !target.confirmed || !target.stayId || !target.dogId || byKey.get(target.stayKey) !== target ||
           byStayId.get(target.stayId) !== target || (requested.size && !requested.has(target.stayKey))) return;
 
