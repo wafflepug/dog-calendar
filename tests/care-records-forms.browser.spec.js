@@ -149,8 +149,12 @@ async function openRecords(page) {
   await expect(card).toHaveClass(/is-profile-active/);
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state', 'fresh');
   const records = card.locator('.directory-care-records-disclosure');
-  await revealSecondaryTools(page);
-  if (!await records.evaluate(node => node.open)) await records.locator(':scope > summary').click();
+  const recordsTab = card.locator('[data-care-profile-segment-button="records"]');
+  if (await recordsTab.isVisible()) await recordsTab.click();
+  else await revealSecondaryTools(page);
+  const summary = records.locator(':scope > summary');
+  if (!await records.evaluate(node => node.open) && await summary.isVisible()) await summary.click();
+  await expect(records).toBeVisible();
   return { card, records };
 }
 
