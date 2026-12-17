@@ -56,6 +56,7 @@ test('identical digital and legacy summaries retain action nodes and transient f
   `);
   await page.addScriptTag({ content: `
     function getStoredDigitalProfileIntakeStatus() { return null; }
+    function buildExternalIntakeLink(token) { return 'https://example.test/form#' + token; }
     function escapeDashboardHtml(value) { return String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); }
     function formatAuditTimestamp(value) { return String(value); }
     function applyDirectoryIntakeMethodVisibility() {}
@@ -120,6 +121,7 @@ test('digital receipt metadata is bound to the current identity and clears on fa
   `);
   await page.addScriptTag({ content: `
     function getStoredDigitalProfileIntakeStatus() { return null; }
+    function buildExternalIntakeLink(token) { return 'https://example.test/form#' + token; }
     function escapeDashboardHtml(value) { return String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); }
     function formatAuditTimestamp(value) { return String(value); }
     function applyDirectoryIntakeMethodVisibility() {}

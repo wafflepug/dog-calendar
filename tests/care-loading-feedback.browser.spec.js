@@ -10,6 +10,8 @@ const bookings = [
   { timestamp: '2026-09-18', dogName: 'Nala', breed: 'Labrador', startDate: '2026-09-17', endDate: '2026-09-22', ownerName: 'Bea Owner', phone: '0400000002', notes: 'Saved Nala care note', bookingType: 'Boarding' }
 ];
 
+const verifiedIntakeBooking = {...bookings[0],
+  stayId:'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', dogId:'bbbbbbbb-bbbb-4bbb-8bbb-000000000001'};
 const stayKey = booking => `${booking.dogName.toLowerCase()}|${booking.startDate}|${booking.endDate}`;
 const csv = () => [
   'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type',
@@ -48,7 +50,7 @@ function installReadOnlyRuntimeFixture(page, options = {}) {
       if (action === 'get_guest_directory') {
         response = {
           result: 'success',
-          bookings,
+          bookings: options.digitalIntakes?.some(record => record.stayId) ? [verifiedIntakeBooking, ...bookings.slice(1)] : bookings,
           summaries: options.summaryRecords || bookings.map(b => ({
             stayKey: stayKey(b),
             riskFlags: options.summaryRiskFlags?.(b) || {}
@@ -460,7 +462,7 @@ test('Records & forms shows resolved safety and document states with one primary
   const key = stayKey(bookings[0]);
   const fixture = installReadOnlyRuntimeFixture(page, {
     summaryRiskFlags: booking => booking.dogName === 'Milo' ? { foodAllergy: true } : {},
-    digitalIntakes: [{ ...bookings[0], stayKey: key, status: 'Awaiting Owner', token: 'fixture-token' }],
+    digitalIntakes: [{ ...verifiedIntakeBooking, stayKey: key, status: 'Awaiting Owner', token: 'fixture-token' }],
     legacyIntakes: [{
       stayKey: key,
       count: 1,

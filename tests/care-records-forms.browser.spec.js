@@ -33,6 +33,8 @@ const bookings = [
   { timestamp: '2026-09-18', dogName: 'Milo', breed: 'Border Collie', startDate: '2026-09-17', endDate: '2026-09-22', ownerName: 'Alex Owner', phone: '0400000001', notes: 'Saved Milo care note', bookingType: 'Boarding' },
   { timestamp: '2026-09-18', dogName: 'Nala', breed: 'Labrador', startDate: '2026-09-17', endDate: '2026-09-22', ownerName: 'Bea Owner', phone: '0400000002', notes: 'Saved Nala care note', bookingType: 'Boarding' }
 ];
+const verifiedIntakeBooking = {...bookings[0],
+  stayId:'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', dogId:'bbbbbbbb-bbbb-4bbb-8bbb-000000000001'};
 const stayKey = booking => `${booking.dogName.toLowerCase()}|${booking.startDate}|${booking.endDate}`;
 const csv = () => ['Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type', ...bookings.map(b => [b.timestamp, b.dogName, b.breed, '17/09/2026', '22/09/2026', b.ownerName, b.phone, '', '', b.notes, '', b.bookingType].join(','))].join('\n');
 
@@ -75,7 +77,8 @@ function installFixture(page, options = {}) {
       }
       let response = { result: 'success', records: [], enabled: false };
       if (action === 'get_guest_directory') response = {
-        result: 'success', bookings,
+        result: 'success',
+        bookings: options.digitalIntakes?.some(record => record.stayId) ? [verifiedIntakeBooking, ...bookings.slice(1)] : bookings,
         summaries: options.summaryRecords || bookings.map(b => ({ stayKey: stayKey(b), riskFlags: b.dogName === 'Milo' ? { foodAllergy: true } : {} })),
         digitalIntakes: options.digitalIntakes || [], legacyIntakes: options.legacyIntakes || []
       };
@@ -234,7 +237,7 @@ test('failed legacy read retries only the selected stay', async ({ page, baseURL
 test('resolved digital and legacy records keep their status, PDF link, review and upload actions', async ({ page, baseURL }) => {
   const key = stayKey(bookings[0]);
   const fixture = installFixture(page, {
-    digitalIntakes: [{ ...bookings[0], stayKey: key, status: 'Awaiting Owner', token: 'fixture-token' }],
+    digitalIntakes: [{ ...verifiedIntakeBooking, stayKey: key, status: 'Awaiting Owner', token: 'fixture-token' }],
     legacyIntakes: [{ stayKey: key, count: 1, latest: { stayKey: key, documentId: 'legacy-milo', uploadedAt: '2026-09-18T10:00:00Z', aiStatus: 'Review Required', conflictCount: 1, pdfUrl: 'https://example.test/milo.pdf' } }]
   });
   await openDirectory(page, baseURL, fixture, 390, 'light');
