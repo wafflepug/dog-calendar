@@ -198,8 +198,8 @@ function directoryRuntimeFixture(kind, reuseSnapshot) {
   ];
   const rows = [headings, row('Today Dog', offset(0), offset(2), 1), row('Past Dog', offset(-5), offset(-2), 2)];
   const intakeRecords = [
-    { stayKey: `today dog|${offset(0)}|${offset(2)}`, status: 'Complete', token: 'synthetic-today', dogName: 'Today Dog' },
-    { stayKey: `past dog|${offset(-5)}|${offset(-2)}`, status: 'Awaiting Owner', token: 'synthetic-past', dogName: 'Past Dog' }
+    { stayKey: `today dog|${offset(0)}|${offset(2)}`, status: 'Complete', token: 'synthetic-today', dogName: 'Today Dog', startDate: offset(0), endDate: offset(2) },
+    { stayKey: `past dog|${offset(-5)}|${offset(-2)}`, status: 'Awaiting Owner', token: 'synthetic-past', dogName: 'Past Dog', startDate: offset(-5), endDate: offset(-2) }
   ];
   const calls = { bookingDataRange: 0 };
   const sheet = {

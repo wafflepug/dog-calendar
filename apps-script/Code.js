@@ -2884,6 +2884,9 @@ function waffleReadVariant_(action, data) {
     if (data.rosterOnly === true) variantPayload.rosterOnly = true;
   }
   if (actionName === "get_guest_profile") variantPayload.intakeCareSchemaVersion = 2;
+  if (["get_intake_statuses", "get_guest_directory", "get_past_guest_directory"].indexOf(actionName) !== -1) {
+    variantPayload.intakeStayIdentityVersion = 1;
+  }
 
   if (["get_stay_operations", "get_guest_directory", "get_past_guest_directory"].indexOf(actionName) !== -1) {
     variantPayload.stayOperationIdentityVersion = typeof STAY_OPERATION_IDENTITY_VERSION_V11226_ === "undefined" ? 0 : STAY_OPERATION_IDENTITY_VERSION_V11226_;
@@ -12415,461 +12418,80 @@ function createIntakeLinkForBooking_(mainSheet, rows, data) {
 
 
 function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows) {
-  var requestedKeys =
-    (Array.isArray(stayKeys)
-      ? stayKeys
-      : [])
-      .map(function(key) {
-        return String(key || "").trim();
-      })
-      .filter(Boolean);
+  var requested = new Set((Array.isArray(stayKeys) ? stayKeys : []).map(function(key) {
+    return String(key || "").trim();
+  }).filter(Boolean));
+  var rows = Array.isArray(bookingRows) ? bookingRows : getTargetSheet_().getDataRange().getValues();
+  var byKey = new Map();
+  var byStayId = new Map();
+  var latest = new Map();
+  function index(map, key, target) {
+    if (key) map.set(key, map.has(key) ? null : target);
+  }
+  function identity(value) { return String(value || "").trim().toLowerCase(); }
 
-  var requested = {};
-
-  requestedKeys.forEach(function(key) {
-    requested[key] = true;
-  });
-
-  var mainValues = Array.isArray(bookingRows)
-    ? bookingRows
-    : getTargetSheet_().getDataRange().getValues();
-
-  var targets = [];
-
-  for (
-    var rowIndex = 1;
-    rowIndex < mainValues.length;
-    rowIndex++
-  ) {
-    var row = mainValues[rowIndex];
-
-    var bookingType =
-      String(row[11] || "")
-        .trim()
-        .toLowerCase();
-
-    if (
-      bookingType === "meet & greet" ||
-      bookingType === "potential stay"
-    ) {
-      continue;
-    }
-
-    var dogName =
-      String(row[1] || "").trim();
-
-    var startDate =
-      normalizeDateValue_(row[3]);
-
-    var endDate =
-      normalizeDateValue_(
-        row[4] || row[3]
-      );
-
-    if (
-      !dogName ||
-      !startDate ||
-      !endDate
-    ) {
-      continue;
-    }
-
-    var stayKey =
-      makeGuestStayKey_(
-        dogName,
-        startDate,
-        endDate
-      );
-
-    if (
-      requestedKeys.length &&
-      !requested[stayKey]
-    ) {
-      continue;
-    }
-
-    targets.push({
-      stayKey: stayKey,
-      bookingRow: rowIndex + 1,
-      dogName: dogName,
-      breed:
-        String(row[2] || "").trim(),
-      startDate: startDate,
-      endDate: endDate,
-      ownerName:
-        String(row[5] || "").trim(),
-      mobile:
-        String(row[6] || "").trim()
-    });
+  for (var i = 1; i < rows.length; i++) {
+    var row = rows[i], type = identity(row[11]);
+    if (!type || type === "meet & greet") continue;
+    var dogName = String(row[1] || "").trim();
+    var startDate = normalizeDateValue_(row[3]), endDate = normalizeDateValue_(row[4] || row[3]);
+    var stayId = identity(stableStayIdAtV11225_(rows, i));
+    var dogId = identity(v108DogIdentityAt_(rows, i).dogId);
+    var key = dogName && startDate && endDate ? makeGuestStayKey_(dogName, startDate, endDate) : "";
+    var target = { stayKey:key, stayId:stayId, dogId:dogId, dogName:dogName, startDate:startDate, endDate:endDate,
+      confirmed:type === "boarding" || type === "confirmed boarding" };
+    index(byKey, key, target);
+    index(byStayId, stayId, target);
   }
 
-  function normalizeText(value) {
-    return String(value || "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function sameText(a, b) {
-    var left = normalizeText(a);
-    var right = normalizeText(b);
-
-    return (
-      !!left &&
-      !!right &&
-      left === right
-    );
-  }
-
-  function phoneTail(value) {
-    var digits =
-      String(value || "")
-        .replace(/\D/g, "");
-
-    return digits
-      ? digits.slice(-8)
-      : "";
-  }
-
-  function samePhone(a, b) {
-    var left = phoneTail(a);
-    var right = phoneTail(b);
-
-    return (
-      !!left &&
-      !!right &&
-      left === right
-    );
-  }
-
-  function scoreRecord(record, target) {
-    var score = 0;
-
-    if (
-      Number(record.bookingRow || 0) ===
-      Number(target.bookingRow || 0)
-    ) {
-      score += 120;
-    }
-
-    if (
-      sameText(
-        record.dogName,
-        target.dogName
-      )
-    ) {
-      score += 50;
-    }
-
-    if (
-      record.startDate ===
-        target.startDate &&
-      record.endDate ===
-        target.endDate
-    ) {
-      score += 70;
-    } else {
-      if (
-        record.startDate ===
-        target.startDate
-      ) {
-        score += 20;
-      }
-
-      if (
-        record.endDate ===
-        target.endDate
-      ) {
-        score += 20;
-      }
-    }
-
-    if (
-      sameText(
-        record.ownerName,
-        target.ownerName
-      )
-    ) {
-      score += 25;
-    }
-
-    if (
-      samePhone(
-        record.mobile,
-        target.mobile
-      )
-    ) {
-      score += 25;
-    }
-
-    if (
-      sameText(
-        record.breed,
-        target.breed
-      )
-    ) {
-      score += 10;
-    }
-
-    return score;
-  }
-
-  function resolveCurrentStayKey(record) {
-    if (
-      record.stayKey &&
-      (
-        !requestedKeys.length ||
-        requested[record.stayKey]
-      )
-    ) {
-      return record.stayKey;
-    }
-
-    for (
-      var i = 0;
-      i < targets.length;
-      i++
-    ) {
-      if (
-        Number(record.bookingRow || 0) ===
-        Number(targets[i].bookingRow || 0)
-      ) {
-        return targets[i].stayKey;
-      }
-    }
-
-    var scored =
-      targets
-        .map(function(target) {
-          return {
-            stayKey: target.stayKey,
-            score:
-              scoreRecord(
-                record,
-                target
-              )
-          };
-        })
-        .sort(function(a, b) {
-          return b.score - a.score;
-        });
-
-    if (!scored.length) {
-      return "";
-    }
-
-    var best = scored[0];
-    var runnerUp =
-      scored.length > 1
-        ? scored[1]
-        : null;
-
-    if (
-      best.score >= 70 &&
-      (
-        !runnerUp ||
-        best.score > runnerUp.score
-      )
-    ) {
-      return best.stayKey;
-    }
-
-    return "";
-  }
-
-  var latestByKey = {};
   var sheet = getIntakeSheet_();
-
   if (sheet.getLastRow() >= 2) {
-    var values =
-      sheet
-        .getRange(
-          2,
-          1,
-          sheet.getLastRow() - 1,
-          INTAKE_HEADERS_.length
-        )
-        .getValues();
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, INTAKE_HEADERS_.length).getValues().forEach(function(row, index) {
+      var record = intakeRowToObject_(row, index + 2);
+      var stayId = identity(record.stayId), dogId = identity(record.dogId);
+      var target = stayId ? byStayId.get(stayId) : byKey.get(record.stayKey);
+      if (!target || !target.confirmed || !target.stayId || !target.dogId || byKey.get(target.stayKey) !== target ||
+          byStayId.get(target.stayId) !== target || (requested.size && !requested.has(target.stayKey))) return;
 
-    values.forEach(function(row, index) {
-      var record =
-        intakeRowToObject_(
-          row,
-          index + 2
-        );
+      // IDs bind modern forms through date and name corrections. A legacy form
+      // has to match the unique current key and its original name and dates.
+      // A sheet row number, name similarity or shared contact is never enough.
+      if (stayId || dogId) {
+        if (!stayId || dogId !== target.dogId) return;
+      } else if (identity(record.dogName) !== identity(target.dogName) ||
+                 record.startDate !== target.startDate || record.endDate !== target.endDate) return;
 
-      var resolvedKey =
-        resolveCurrentStayKey(
-          record
-        );
-
-      if (!resolvedKey) return;
-
-      var current =
-        latestByKey[
-          resolvedKey
-        ];
-
-      if (!current) {
-        latestByKey[
-          resolvedKey
-        ] = record;
-        return;
-      }
-
-      var currentComplete =
-        String(
-          current.status || ""
-        ).toLowerCase() ===
-          "complete";
-
-      var nextComplete =
-        String(
-          record.status || ""
-        ).toLowerCase() ===
-          "complete";
-
-      /*
-       * A completed intake remains authoritative for the stay even if
-       * another older Awaiting Owner row also exists.
-       */
-      if (
-        nextComplete &&
-        !currentComplete
-      ) {
-        latestByKey[
-          resolvedKey
-        ] = record;
-        return;
-      }
-
-      if (
-        nextComplete ===
-          currentComplete &&
-        String(
-          record.updatedAt ||
-          record.createdAt ||
-          ""
-        ) >
-        String(
-          current.updatedAt ||
-          current.createdAt ||
-          ""
-        )
-      ) {
-        latestByKey[
-          resolvedKey
-        ] = record;
-      }
+      var current = latest.get(target.stayKey);
+      var complete = identity(record.status) === "complete";
+      var currentComplete = identity(current && current.status) === "complete";
+      if (current && ((currentComplete && !complete) || (currentComplete === complete &&
+          String(current.updatedAt || current.createdAt || "") >= String(record.updatedAt || record.createdAt || "")))) return;
+      latest.set(target.stayKey, {
+        stayKey:target.stayKey, stayId:target.stayId, dogId:target.dogId, dogName:target.dogName,
+        startDate:target.startDate, endDate:target.endDate, status:record.status, token:record.token || "",
+        submittedAt:record.submittedAt || "", pdfUrl:record.pdfUrl || "", storedProfileFallback:false,
+        updatedAt:record.updatedAt, createdAt:record.createdAt
+      });
     });
   }
 
-  /*
-   * The canonical profile remains authoritative evidence that a Digital
-   * Intake was saved. Status reads are read-only in V8.1.
-   */
-  if (requestedKeys.length) {
-    var profiles =
-      Array.isArray(
-        profileSummaries
-      )
-        ? profileSummaries
-        : readBelongingsSummaryRecords_(
-            getBelongingsSheetReadOnly_(),
-            requestedKeys
-          );
-
+  if (requested.size) {
+    var profiles = Array.isArray(profileSummaries) ? profileSummaries :
+      readBelongingsSummaryRecords_(getBelongingsSheetReadOnly_(), Array.from(requested));
     profiles.forEach(function(profile) {
-      var source =
-        String(
-          profile
-            .intakeAttributesSource ||
-          ""
-        )
-          .trim()
-          .toLowerCase();
-
-      var hasStoredProfile =
-        Number(
-          profile.intakeFieldCount ||
-          0
-        ) > 0;
-
-      if (
-        source.indexOf(
-          "digital intake"
-        ) !== 0 ||
-        !hasStoredProfile
-      ) {
-        return;
-      }
-
-      var existing =
-        latestByKey[
-          profile.stayKey
-        ];
-
-      if (
-        existing &&
-        String(
-          existing.status || ""
-        ).toLowerCase() ===
-          "complete"
-      ) {
-        return;
-      }
-
-      latestByKey[
-        profile.stayKey
-      ] = {
-        stayKey:
-          profile.stayKey,
-        status:
-          "Complete",
-        token:
-          existing
-            ? existing.token
-            : "",
-        dogName:
-          profile.dogName,
-        submittedAt:
-          existing &&
-          existing.submittedAt
-            ? existing.submittedAt
-            : profile.updatedAt,
-        pdfUrl:
-          existing
-            ? existing.pdfUrl
-            : "",
-        storedProfileFallback:
-          true
-      };
+      var key = profile.stayKey, target = byKey.get(key);
+      if (!requested.has(key) || !target || !target.confirmed || latest.has(key) ||
+          identity(profile.intakeAttributesSource).indexOf("digital intake") !== 0 || !(Number(profile.intakeFieldCount) > 0)) return;
+      latest.set(key, {
+        stayKey:key, dogName:target.dogName, status:"Complete", token:"", pdfUrl:"",
+        submittedAt:profile.updatedAt || "", storedProfileFallback:true
+      });
     });
   }
-
-  return Object.keys(
-    latestByKey
-  ).map(function(key) {
-    var record =
-      latestByKey[key];
-
-    return {
-      stayKey: key,
-      status:
-        record.status,
-      token:
-        record.token || "",
-      dogName:
-        record.dogName || "",
-      submittedAt:
-        record.submittedAt || "",
-      pdfUrl:
-        record.pdfUrl || "",
-      storedProfileFallback:
-        record.storedProfileFallback ===
-          true
-    };
+  return Array.from(latest.values()).map(function(record) {
+    delete record.updatedAt;
+    delete record.createdAt;
+    return record;
   });
 }
 

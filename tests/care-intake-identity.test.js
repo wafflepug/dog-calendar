@@ -764,3 +764,60 @@ test('returning intake reuses prior answers only for the verified dog and same o
   assert.equal(h.context.returningIntakeAnswers_([prior],current,bookingRows,{...resolved,booking:{...resolved.booking,ownerName:'New Owner'}},h.bookings),null);
   assert.equal(h.context.returningIntakeAnswers_([prior,prior],current,bookingRows,resolved,h.bookings),null);
 });
+
+test('an October form on a reused row cannot supply the link or PDF for a new December pet', () => {
+  const h = fixture();
+  h.bookings.rows[1][3] = '2026-12-25';
+  h.bookings.rows[1][4] = '2027-01-08';
+  h.bookings.rows.push([
+    '2026-10-01', 'Rocco fixture', 'Poodle', '2026-10-20', '2026-10-30', 'Previous owner',
+    '0400000009', '', '', '', '', 'Boarding', dogIdB, '00053', stayIdB
+  ]);
+  h.context.stableStayIdAtV11225_ = (rows, index) => rows[index][14];
+  const december = 'cino|2026-12-25|2027-01-08';
+  const october = 'rocco fixture|2026-10-20|2026-10-30';
+  const old = [new Date(), new Date(), new Date(), 'Complete', 'old-token', december, 'Boarding',
+    'Rocco fixture', 'Poodle', '2026-10-20', '2026-10-30', 'Previous owner', '0400000009',
+    '{}', 'october-pdf-id', 'https://example.test/october.pdf', 'signature-id', 2, stayIdB, dogIdB];
+  const newForm = [new Date(), new Date(), '', 'Awaiting Owner', 'new-token', december, 'Boarding',
+    'Cino', 'Jack Russell', '2026-12-25', '2027-01-08', 'Owner One', '0400000000',
+    '{}', '', '', '', 2, stayIdA, dogIdA];
+  const intake = sheet('Dog_Intake_Records', [h.context.INTAKE_HEADERS_, old], h.bookings.getParent());
+  h.setIntakeSheet(intake);
+  assert.equal(h.context.getIntakeStatusRecords_([december], []).length, 0);
+  intake.appendRow(newForm);
+  const restored = h.context.getIntakeStatusRecords_([december, october], []);
+  const current = restored.find(item => item.stayKey === december);
+  const prior = restored.find(item => item.stayKey === october);
+  assert.equal(current.token, 'new-token');
+  assert.equal(current.status, 'Awaiting Owner');
+  assert.equal(current.dogId, dogIdA);
+  assert.equal(current.pdfUrl, '');
+  assert.equal(prior.token, 'old-token');
+  assert.equal(prior.status, 'Complete');
+  assert.equal(prior.dogId, dogIdB);
+  assert.equal(prior.pdfUrl, 'https://example.test/october.pdf');
+});
+
+test('the profile rejects an old cached intake that has the new key but lacks the exact booking evidence', () => {
+  const browser = fs.readFileSync(path.join(__dirname, '..', 'waffle-app.js'), 'utf8');
+  const start = browser.indexOf('    function directoryIntakeMatchesCard(');
+  const end = browser.indexOf('    window.WAFFLE_CARE_LINKS', start);
+  assert(start >= 0 && end > start);
+  const card = {
+    dataset: {directoryStayKey:'novel pet|2026-12-25|2027-01-08', directoryStayId:stayIdA,
+      directoryDogId:dogIdA, directoryDogName:'Novel Pet', directoryStartDate:'2026-12-25', directoryEndDate:'2027-01-08'},
+    matches: () => true
+  };
+  const stayKey = card.dataset.directoryStayKey;
+  const cached = { stayKey, dogName:'October Pet', token:'old-token', status:'Complete' };
+  const context = vm.createContext({ card, directoryIntakeStatusCache:{[stayKey]:cached},
+    document:{querySelectorAll:() => [card]}, buildExternalIntakeLink: token => 'form:' + token });
+  vm.runInContext(browser.slice(start, end), context);
+  assert.equal(context.getCurrentDirectoryOwnerCareLink(card), null);
+  Object.assign(cached, {stayId:stayIdA, dogId:dogIdA, dogName:'Novel Pet',
+    startDate:'2026-10-20', endDate:'2026-10-30'});
+  assert.equal(context.getCurrentDirectoryOwnerCareLink(card), null);
+  Object.assign(cached, {token:'new-token', startDate:'2026-12-25', endDate:'2027-01-08'});
+  assert.equal(context.getCurrentDirectoryOwnerCareLink(card).link, 'form:new-token');
+});

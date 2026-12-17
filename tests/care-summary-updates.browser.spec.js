@@ -10,7 +10,9 @@ const digitalStart = source.indexOf('    function notifyOwnerCareLinkAvailabilit
 const digitalEnd = source.indexOf('    function renderDirectoryCareBriefForStay(', digitalStart);
 const legacyStart = source.indexOf('    function setDirectoryLegacyIntakeStatus(');
 const legacyEnd = source.indexOf('    async function hydrateDirectoryLegacyIntakes(', legacyStart);
-const summaryCode = source.slice(receiptHelperStart, receiptHelperEnd) + source.slice(helperStart, helperEnd) + source.slice(digitalStart, digitalEnd) + source.slice(legacyStart, legacyEnd);
+const identityStart = source.indexOf('    function directoryIntakeMatchesCard(');
+const identityEnd = source.indexOf('    function getCurrentDirectoryOwnerCareLink(', identityStart);
+const summaryCode = source.slice(identityStart, identityEnd) + source.slice(receiptHelperStart, receiptHelperEnd) + source.slice(helperStart, helperEnd) + source.slice(digitalStart, digitalEnd) + source.slice(legacyStart, legacyEnd);
 
 test('canonical aggregate skips identical writes and distinguishes unavailable safety', async ({ page }) => {
   const ai = fs.readFileSync('waffle-ai.js', 'utf8');
@@ -47,13 +49,14 @@ test('canonical aggregate skips identical writes and distinguishes unavailable s
 
 test('identical digital and legacy summaries retain action nodes and transient failure feedback', async ({ page }) => {
   await page.setContent(`
-    <article class="directory-card" data-directory-dog-name="Milo">
+    <article class="directory-card" data-directory-dog-name="Milo" data-directory-stay-key="stay-a" data-directory-dog-id="dog-a" data-directory-stay-id="booking-a" data-directory-start-date="2026-10-20" data-directory-end-date="2026-10-22">
       <div data-directory-intake="stay-a"></div>
       <div data-directory-legacy="stay-a"></div>
     </article>
   `);
   await page.addScriptTag({ content: `
     function getStoredDigitalProfileIntakeStatus() { return null; }
+    function buildExternalIntakeLink(token) { return 'https://example.test/form#' + token; }
     function escapeDashboardHtml(value) { return String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); }
     function formatAuditTimestamp(value) { return String(value); }
     function applyDirectoryIntakeMethodVisibility() {}
@@ -71,7 +74,7 @@ test('identical digital and legacy summaries retain action nodes and transient f
     const legacyObserver = new MutationObserver(records => legacyChanges.push(...records));
     digitalObserver.observe(digital, { childList: true, subtree: true });
     legacyObserver.observe(legacy, { childList: true, subtree: true });
-    const intake = { status: 'Complete', submittedAt: '2026-10-15', pdfUrl: 'https://example.test/intake.pdf', token: 'token-a' };
+    const intake = { stayKey:'stay-a', dogName:'Milo', dogId:'dog-a', stayId:'booking-a', startDate:'2026-10-20', endDate:'2026-10-22', status: 'Complete', submittedAt: '2026-10-15', pdfUrl: 'https://example.test/intake.pdf', token: 'token-a' };
     const documents = { count: 1, latest: { uploadedAt: '2026-10-15', aiStatus: 'Complete', pdfUrl: 'https://example.test/legacy.pdf', documentId: 'doc-a' } };
     setDirectoryIntakeStatus('stay-a', intake);
     setDirectoryLegacyIntakeStatus('stay-a', documents);
@@ -118,6 +121,7 @@ test('digital receipt metadata is bound to the current identity and clears on fa
   `);
   await page.addScriptTag({ content: `
     function getStoredDigitalProfileIntakeStatus() { return null; }
+    function buildExternalIntakeLink(token) { return 'https://example.test/form#' + token; }
     function escapeDashboardHtml(value) { return String(value ?? '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); }
     function formatAuditTimestamp(value) { return String(value); }
     function applyDirectoryIntakeMethodVisibility() {}
@@ -127,7 +131,7 @@ test('digital receipt metadata is bound to the current identity and clears on fa
   ` });
   const result = await page.evaluate(() => {
     const strip = document.querySelector('[data-directory-intake]');
-    const valid = { status: 'Complete', submittedAt: '2026-10-22T14:30:00.000Z' };
+    const valid = { stayKey:'stay-a', dogName:'Milo', dogId:'dog-a', stayId:'booking-a', startDate:'2026-10-20', endDate:'2026-10-22', status: 'Complete', submittedAt: '2026-10-22T14:30:00.000Z' };
     setDirectoryIntakeStatus('stay-a', valid);
     const receipt = strip.querySelector('[data-intake-received-at]');
     const expectedIdentity = 'stay-a|dog-a|booking-a|milo|2026-10-20|2026-10-22';
@@ -347,7 +351,7 @@ for (const width of [390, 1440]) {
     const baseResponse = {
       result: 'success', bookings,
       summaries: bookings.map(booking => ({ stayKey: key(booking), stayId: booking.stayId, dogId: booking.dogId, riskFlags: {} })),
-      digitalIntakes: bookings.map(booking => ({ stayKey: key(booking), status: 'Awaiting Owner', token: `token-${booking.dogNumber}` })),
+      digitalIntakes: bookings.map(booking => ({ ...booking, stayKey: key(booking), status: 'Awaiting Owner', token: `token-${booking.dogNumber}` })),
       legacyIntakes: []
     };
     await page.evaluate(response => window.__applyCareSummaryResponse(response), baseResponse);
