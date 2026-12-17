@@ -150,7 +150,7 @@ async function openRecords(page) {
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state', 'fresh');
   const records = card.locator('.directory-care-records-disclosure');
   await revealSecondaryTools(page);
-  await records.locator('summary').click();
+  if (!await records.evaluate(node => node.open)) await records.locator(':scope > summary').click();
   return { card, records };
 }
 
