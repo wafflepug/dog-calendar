@@ -13,6 +13,8 @@ const queueSource = app.slice(
   app.indexOf('function renderV10CapacityStrip()')
 );
 
+const departureScript = path.join(root, "waffle-v11.2.17.js");
+
 async function loadQueue(page) {
   await page.setContent(`<base href="https://today.test/"><body data-waffle-page="calendar">
     <span id="v10TodayDateLabel"></span><span id="v10TodayStatus" role="img"></span>
@@ -33,6 +35,7 @@ async function loadQueue(page) {
     window.renderV10PotentialPipeline = () => {};
     ${queueSource}
   ` });
+  await page.addScriptTag({ path: departureScript });
 }
 
 test('Today queue deduplicates stable event identity and opens the exact stay profile', async ({ page }) => {
@@ -91,9 +94,17 @@ test('confirmed same-day arrivals expose one direct Check-in action and transiti
     window.todayStay = stay;
     window.todayWrites = [];
     window.todayOperation = null;
-    window.confirm = () => true;
+    window.confirm = () => { throw new Error('Use the shared departure review'); };
     window.v110OperationForStay = () => window.todayOperation;
-    window.queryAppsScript = async () => ({ result: 'success', records: window.todayOperation ? [{ stayId: stay.extendedProps.stayId, stayKey: stay.extendedProps.stayKey, dogName: 'Pip', status: window.todayOperation.status }] : [] });
+    const { stayId, dogId, stayKey } = stay.extendedProps;
+    const identity = { stayId, dogId, stayKey };
+    window.queryAppsScript = async request => {
+      if (request.action === 'get_stay_operations') return { result:'success', records:window.todayOperation ? [{ ...identity, status:window.todayOperation.status }] : [] };
+      if (request.stayId !== stayId || request.dogId !== dogId || request.stayKey !== stayKey) throw new Error('Wrong stay read');
+      if (request.action === 'get_guest_profile') return { result:'success', record:{ identity, resolution:{status:'resolved'}, intakeAttributes:{medicationInstructions:'After dinner'} } };
+      if (request.action === 'get_guest_belongings') return { result:'success', record:{ identityResolution:{identity, status:'resolved'}, items:{blankets:{present:true, description:'Blue fleece'}} } };
+      throw new Error('Unexpected read');
+    };
     window.v110IndexOperations = () => {};
     window.v110SaveOperationalStatus = async (payload, status, target) => {
       window.todayWrites.push({ payload, status, target });
@@ -116,6 +127,17 @@ test('confirmed same-day arrivals expose one direct Check-in action and transiti
   await expect(page.getByRole('button', { name: 'Check-out Pip' })).toHaveAttribute('data-today-action', 'checkout');
   await expect(page.locator('[data-today-meta]')).toHaveText('Same Day Care · Checked in');
   await page.getByRole('button', { name: 'Check-out Pip' }).click();
+  const review = page.locator('#v11217GuidedCheckout');
+  await expect(review).toBeVisible();
+  expect(await page.evaluate(() => window.todayWrites.length)).toBe(1);
+  await review.locator('[data-v11217-guided-note]').fill('Blanket returned.');
+  await review.getByRole('button', { name:'Review missing details' }).click();
+  await expect(review).toContainText('After dinner');
+  await expect(review).toContainText('Blue fleece');
+  await page.evaluate(() => renderV10OperationsHome([window.todayStay]));
+  await review.getByRole('button', { name: 'Confirm check-out' }).click();
+  await expect(review).toBeHidden();
+  expect(await page.evaluate(() => window.todayWrites[1]?.payload.note)).toBe('Blanket returned.');
   await expect.poll(() => page.evaluate(() => window.todayWrites.length)).toBe(2);
   await expect(receipt).toContainText('Pip checked out');
   await expect(page.locator('[data-today-action]')).toHaveCount(0);
@@ -398,6 +420,7 @@ test('Today groups matching household arrivals and departures while saving only 
   await expect(page.getByText(/Pip checked in/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check-in Luna' })).toBeVisible();
   await departure.getByRole('button', { name: 'Check-out Bubbles' }).click();
+  await page.locator('#v11217GuidedCheckout').getByRole('button', { name: 'Confirm check-out' }).click();
   await expect(page.getByText(/Bubbles checked out/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check-out Waffle' })).toBeVisible();
   expect(await page.evaluate(() => window.householdWrites)).toEqual([

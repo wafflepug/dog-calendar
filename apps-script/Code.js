@@ -2243,7 +2243,8 @@ function getGuestDirectoryPayload_() {
     getIntakeStatusRecords_(
       stayKeys,
       summaries,
-      rows
+      rows,
+      bookings.map(function(booking) { return booking.stayId; })
     );
 
   var legacyIntakes =
@@ -2679,7 +2680,8 @@ function getPastGuestDirectoryPayload_(data) {
     getIntakeStatusRecords_(
       stayKeys,
       summaries,
-      rows
+      rows,
+      bookings.map(function(booking) { return booking.stayId; })
     );
 
   var legacyIntakes =
@@ -2885,7 +2887,7 @@ function waffleReadVariant_(action, data) {
   }
   if (actionName === "get_guest_profile") variantPayload.intakeCareSchemaVersion = 2;
   if (["get_intake_statuses", "get_guest_directory", "get_past_guest_directory"].indexOf(actionName) !== -1) {
-    variantPayload.intakeStayIdentityVersion = 3;
+    variantPayload.intakeStayIdentityVersion = 4;
   }
 
   if (["get_stay_operations", "get_guest_directory", "get_past_guest_directory"].indexOf(actionName) !== -1) {
@@ -3709,9 +3711,7 @@ function processReadOnlySheetAction_(data) {
       function() {
         return {
           records:
-            getIntakeStatusRecords_(
-              data.stayKeys || []
-            )
+            getIntakeStatusRecords_(data.stayKeys, null, null, data.stayIds)
         };
       }
     );
@@ -12417,14 +12417,20 @@ function createIntakeLinkForBooking_(mainSheet, rows, data) {
 }
 
 
-function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows) {
+function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows, stayIds) {
   var requested = new Set((Array.isArray(stayKeys) ? stayKeys : []).map(function(key) {
     return String(key || "").trim();
   }).filter(Boolean));
+  var requestedIds = new Set((Array.isArray(stayIds) ? stayIds : []).map(identity).filter(Boolean));
+  function requestedTarget(target) {
+    if (requestedIds.size) return requestedIds.has(target.stayId);
+    return !requested.size || requested.has(target.stayKey);
+  }
   var rows = Array.isArray(bookingRows) ? bookingRows : getTargetSheet_().getDataRange().getValues();
   var byKey = new Map();
   var byStayId = new Map();
   var latest = new Map();
+  var legacyKeyOwners = new Map();
   var conflictingKeys = new Set();
   var mainSheet, auditRows;
   function index(map, key, target) {
@@ -12447,8 +12453,8 @@ function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows) {
   }
 
   var requestedDogNames = new Set();
-  byKey.forEach(function(candidate, key) {
-    if (candidate && candidate.confirmed && (!requested.size || requested.has(key))) {
+  byStayId.forEach(function(candidate) {
+    if (candidate && candidate.confirmed && requestedTarget(candidate)) {
       requestedDogNames.add(identity(candidate.dogName));
     }
   });
@@ -12480,7 +12486,7 @@ function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows) {
         } catch (_) { return; }
       }
       if (!target || !target.stayKey || !target.confirmed || !target.stayId || !target.dogId ||
-          byStayId.get(target.stayId) !== target || (requested.size && !requested.has(target.stayKey))) return;
+          byStayId.get(target.stayId) !== target || !requestedTarget(target)) return;
 
       // IDs bind modern forms through date and name corrections. A legacy form
       // has to match the unique current key and its original name and dates.
@@ -12490,20 +12496,24 @@ function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows) {
       } else if (identity(record.dogName) !== identity(target.dogName) ||
                  record.startDate !== target.startDate || record.endDate !== target.endDate) return;
 
-      var current = latest.get(target.stayKey);
-      if (conflictingKeys.has(target.stayKey)) return;
-      // Two separately verified tokens for different stays cannot share one
-      // key-based directory slot. The owner form itself still uses stable IDs.
-      if (current && current.stayId !== target.stayId) {
-        latest.delete(target.stayKey);
-        conflictingKeys.add(target.stayKey);
-        return;
+      if (!requestedIds.size) {
+        // Older clients still store records by display key. Withhold a key
+        // if two separately verified stays would occupy the same slot.
+        if (conflictingKeys.has(target.stayKey)) return;
+        var previousOwner = legacyKeyOwners.get(target.stayKey);
+        if (previousOwner && previousOwner !== target.stayId) {
+          latest.delete(previousOwner);
+          conflictingKeys.add(target.stayKey);
+          return;
+        }
+        legacyKeyOwners.set(target.stayKey, target.stayId);
       }
+      var current = latest.get(target.stayId);
       var complete = identity(record.status) === "complete";
       var currentComplete = identity(current && current.status) === "complete";
       if (current && ((currentComplete && !complete) || (currentComplete === complete &&
           String(current.updatedAt || current.createdAt || "") >= String(record.updatedAt || record.createdAt || "")))) return;
-      latest.set(target.stayKey, {
+      latest.set(target.stayId, {
         stayKey:target.stayKey, stayId:target.stayId, dogId:target.dogId, dogName:target.dogName,
         startDate:target.startDate, endDate:target.endDate, status:record.status, token:record.token || "",
         submittedAt:record.submittedAt || "", pdfUrl:record.pdfUrl || "", storedProfileFallback:false,
@@ -12512,15 +12522,21 @@ function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows) {
     });
   }
 
-  if (requested.size) {
+  if (requested.size || requestedIds.size) {
+    var summaryKeys = requestedIds.size ? Array.from(new Set(Array.from(requestedIds).map(function(id) {
+      var target = byStayId.get(id);
+      return target && target.stayKey;
+    }).filter(Boolean))) : Array.from(requested);
     var profiles = Array.isArray(profileSummaries) ? profileSummaries :
-      readBelongingsSummaryRecords_(getBelongingsSheetReadOnly_(), Array.from(requested));
+      (summaryKeys.length ? readBelongingsSummaryRecords_(getBelongingsSheetReadOnly_(), summaryKeys) : []);
     profiles.forEach(function(profile) {
       var key = profile.stayKey, target = byKey.get(key);
-      if (!requested.has(key) || !target || !target.confirmed || latest.has(key) || conflictingKeys.has(key) ||
+      if (!target || !target.stayId || !target.dogId || !target.confirmed || !requestedTarget(target) ||
+          latest.has(target.stayId) || conflictingKeys.has(key) ||
           identity(profile.intakeAttributesSource).indexOf("digital intake") !== 0 || !(Number(profile.intakeFieldCount) > 0)) return;
-      latest.set(key, {
-        stayKey:key, dogName:target.dogName, status:"Complete", token:"", pdfUrl:"",
+      latest.set(target.stayId, {
+        stayKey:key, stayId:target.stayId, dogId:target.dogId, dogName:target.dogName,
+        startDate:target.startDate, endDate:target.endDate, status:"Complete", token:"", pdfUrl:"",
         submittedAt:profile.updatedAt || "", storedProfileFallback:true
       });
     });

@@ -716,8 +716,9 @@ document.addEventListener('click',async e=>{
   const checkout = e.target.closest('[data-v110-checkout]');
   if (checkout) {
     const review = window.WAFFLE_EARLY_CHECKOUT_V11217?.reviewDeparture;
-    if (review && checkout.closest('.is-profile-active')) {
-      await review(e, checkout);
+    if (checkout.closest('.is-profile-active')) {
+      if (review) await review(e, checkout);
+      else v110ShowActionFeedback(checkout.closest('.directory-card'), 'Departure review is unavailable. Refresh the pet profile before checking out.');
       return;
     }
     const card = checkout.closest('.directory-card'), payload = v110OperationalPayloadFromCard(card);

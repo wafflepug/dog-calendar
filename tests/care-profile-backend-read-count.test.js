@@ -228,7 +228,7 @@ function directoryRuntimeFixture(kind, reuseSnapshot) {
     }),
     intakeRowToObject_: (_row, sheetRow) => intakeRecords[sheetRow - 2]
   };
-  const dispatch = `function getIntakeStatusRecords_(keys, summaries, passedRows) { return actualIntake(keys, summaries, ${reuseSnapshot ? 'passedRows' : 'undefined'}); }`;
+  const dispatch = `function getIntakeStatusRecords_(keys, summaries, passedRows, stayIds) { return actualIntake(keys, summaries, ${reuseSnapshot ? 'passedRows' : 'undefined'}, stayIds); }`;
   const selectedBuilder = source.slice(start, end);
   const actualIntakeSource = source.slice(intakeStart, intakeEnd).replace('function getIntakeStatusRecords_(', 'function actualIntake(');
   vm.runInNewContext(`${actualIntakeSource}\n${dispatch}\n${selectedBuilder}\nthis.result=${kind === 'active' ? 'getGuestDirectoryPayload_()' : 'getPastGuestDirectoryPayload_({limit:50})'};`, sandbox);

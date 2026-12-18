@@ -327,7 +327,7 @@ test.describe('compact care intake status', () => {
     expect(await page.evaluate(() => WAFFLE_INTAKE_STATUS.getState(document.querySelector('.directory-card')).code)).toBe('not_prepared');
   });
 
-  test('a duplicate current stay key revokes a previously prepared event link', async ({ page }) => {
+  test('a matching display key with a different Stay ID keeps the exact link, while a duplicate Stay ID revokes it', async ({ page }) => {
     await page.setContent(markup());
     await page.addScriptTag({ content: handoffSource });
     await page.addScriptTag({ content: source });
@@ -341,6 +341,8 @@ test.describe('compact care intake status', () => {
       second.dataset.directoryStayId = 'stay-2';
       document.querySelector('#directory-grid').appendChild(second);
     });
+    await expect(page.locator('.directory-card.is-profile-active #firstlevelOwnerCareLink span')).toHaveText('Copy existing link');
+    await page.locator('.directory-card').nth(1).evaluate(card => { card.dataset.directoryStayId = 'stay-1'; });
     await expect(page.locator('.directory-card.is-profile-active #firstlevelOwnerCareLink span')).toHaveText('Prepare new form');
   });
 

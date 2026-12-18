@@ -84,7 +84,7 @@
     return date.toLocaleDateString('en-AU', { day:'numeric', month:'short', year:'numeric' });
   }
 
-  function publicDogNumberForCard(card) {
+  function publicDogNumberForCard(card, fallback = '') {
     const normalize = value => {
       const raw = String(value || '').trim();
       if (!/^#?\d{1,5}$/.test(raw)) return '';
@@ -95,12 +95,12 @@
     if (fromData) return fromData;
     const rendered = String(card?.querySelector?.('#dogNumber, [data-directory-dog-number], .directory-dog-number')?.textContent || '').trim();
     const renderedMatch = rendered.match(/^(?:Dog ID\s*:?[\s\u00a0]+)?(#?\d{1,5})$/i);
-    return normalize(renderedMatch?.[1]);
+    return normalize(renderedMatch?.[1]) || normalize(fallback);
   }
 
   function accessibleStayContext(card, payload, includeDates = false) {
     const parts = [];
-    const dogNumber = publicDogNumberForCard(card);
+    const dogNumber = publicDogNumberForCard(card, payload?.dogNumber);
     const ownerName = String(payload?.ownerName || '').trim();
     if (dogNumber) parts.push(`Dog ID ${dogNumber}`);
     if (ownerName) parts.push(`owner ${ownerName}`);
@@ -831,6 +831,7 @@
   let guidedCheckoutBusy = false;
   let guidedCheckoutCard = null;
   let guidedCheckoutPayload = null;
+  let guidedTodayReview = null;
   let guidedReviewPromise = null;
   let guidedReviewSequence = 0;
   function sameGuidedStay(a, b) {
@@ -940,13 +941,14 @@
       if (isCurrent()) pickup.textContent = 'Time unavailable';
     }
   }
-  function openGuidedCheckout(card, trigger, attempt, payload) {
-    if (guidedCheckoutBusy) return;
+  function openGuidedCheckout(card, trigger, attempt, payload, todayReview = null) {
+    if (guidedCheckoutBusy || guidedCheckoutAttempt) return;
     const modal = ensureGuidedCheckout();
     hideDiscardPrompt(modal, false);
     guidedTrigger = trigger;
     guidedCheckoutAttempt = attempt;
     guidedCheckoutCard = card;
+    guidedTodayReview = todayReview;
     guidedCheckoutPayload = { ...payload };
     guidedReviewSequence += 1;
     guidedReviewPromise = null;
@@ -967,7 +969,7 @@
     callOwner.hidden = !ownerTel;
     callOwner.textContent = ownerTel ? `Call owner · ${window.formatWaffleContactPhone ? window.formatWaffleContactPhone(payload.phone) : String(payload.phone || '').trim()}` : 'Call owner';
     if (ownerTel) callOwner.href = `tel:${ownerTel}`; else callOwner.removeAttribute('href');
-    const savedNote = card.querySelector('[data-directory-edit-field="notes"]')?.dataset?.directoryCurrentValue;
+    const savedNote = card?.querySelector('[data-directory-edit-field="notes"]')?.dataset?.directoryCurrentValue ?? payload.handoverNote;
     const handover = modal.querySelector('[data-v11217-guided-handover]');
     const handoverPreview = modal.querySelector('[data-v11217-guided-handover-preview]');
     const handoverText = String(savedNote || '');
@@ -985,14 +987,14 @@
       handoverPreview.textContent = ` · ${points.length > 66 ? `${points.slice(0, 66).join('').trimEnd()}…` : points.join('')}`;
     }
     modal.querySelector('[data-v11217-guided-handover-note]').textContent = meaningfulHandover ? handoverText : '';
-    const dogNumber = publicDogNumberForCard(card);
+    const dogNumber = publicDogNumberForCard(card, payload.dogNumber);
     modal.querySelector('[data-v11217-guided-dogid]').textContent = dogNumber ? `Dog ID: ${dogNumber}` : '';
     modal.querySelector('[data-v11217-guided-dates]').textContent = `${formatDate(payload.startDate)} → ${formatDate(payload.endDate)}`;
     const today = todayKey();
     modal.querySelector('[data-v11217-guided-checkout-today]').textContent = formatDate(today);
     const loadedValue = selectors => {
       for (const selector of selectors) {
-        const node = card.querySelector(selector);
+        const node = card?.querySelector(selector);
         if (node && !node.matches('[aria-busy="true"],[data-pending="true"],.is-pending,[data-loading="true"]')) {
           const empty = node.querySelector('.belongings-summary-empty');
           const list = node.querySelector('.belongings-summary-list');
@@ -1059,6 +1061,12 @@
       content.appendChild(list);
     } else content.textContent = evidence.value;
   }
+  function openTodayDeparture(trigger, payload, isCurrent, confirm) {
+    openGuidedCheckout(null, trigger, note => confirm(note, () => {
+      ensureGuidedCheckout().querySelector('[data-v11217-guided-confirm]').textContent = 'Confirming…';
+    }), payload, {isCurrent});
+  }
+
   function exactGuidedCard(expected) {
     const matchingCards = [...document.querySelectorAll('.directory-card')].filter(candidate => sameGuidedStay(expected, payloadForCard(candidate)));
     return matchingCards.length === 1 && matchingCards[0] === guidedCheckoutCard && guidedCheckoutCard?.isConnected ? guidedCheckoutCard : null;
@@ -1086,15 +1094,17 @@
     return { value: listItems.length ? '' : record?.identityResolution?.status === 'not_found' ? 'No belongings record found' : 'No belongings recorded', listItems };
   }
   async function reviewGuidedCare() {
-    if (guidedCheckoutBusy || !guidedCheckoutCard || !guidedCheckoutPayload || guidedReviewPromise) return guidedReviewPromise;
+    if (guidedCheckoutBusy || !guidedCheckoutPayload || guidedReviewPromise) return guidedReviewPromise;
     const expected = { stayId: guidedCheckoutPayload.stayId, dogId: guidedCheckoutPayload.dogId, stayKey: guidedCheckoutPayload.stayKey };
     const card = exactGuidedCard(expected);
+    const today = guidedTodayReview;
+    const targetStillCurrent = () => today ? today.isCurrent() : !!card && exactGuidedCard(expected) === card;
     const modal = ensureGuidedCheckout();
     const button = modal.querySelector('[data-v11217-guided-review-care]');
     const confirm = modal.querySelector('[data-v11217-guided-confirm]');
     const note = modal.querySelector('[data-v11217-guided-note]');
     const feedback = modal.querySelector('[data-v11217-guided-feedback]');
-    if (!card || modal.hidden || !expected.stayId || !expected.dogId || !expected.stayKey) {
+    if (!targetStillCurrent() || modal.hidden || !expected.stayId || !expected.dogId || !expected.stayKey) {
       feedback.textContent = 'This selected stay changed or cannot be uniquely verified. Keep this sheet open and reload the current stay before checkout.';
       feedback.hidden = false;
       return;
@@ -1109,22 +1119,28 @@
     button.textContent = 'Loading care details…';
     confirm.disabled = true;
     feedback.hidden = true;
-    const isCurrent = () => sequence === guidedReviewSequence && !modal.hidden && sameGuidedStay(expected, guidedCheckoutPayload) && exactGuidedCard(expected) === card;
+    const isCurrent = () => sequence === guidedReviewSequence && !modal.hidden && sameGuidedStay(expected, guidedCheckoutPayload) && targetStillCurrent();
     const reportChangedStay = () => {
       if (sequence !== guidedReviewSequence || modal.hidden) return;
       feedback.textContent = 'The selected stay changed while details were loading. No new details were applied; reload the current stay before checkout.';
       feedback.hidden = false;
     };
     const readOne = async (kind, api, matches) => {
-      if (typeof api?.read !== 'function') throw new Error(`${kind === 'belongings' ? 'Belongings' : 'Medication'} details cannot be loaded right now.`);
-      const result = await api.read(card, { force: true });
+      let result;
+      if (today) {
+        const action = kind === 'belongings' ? 'get_guest_belongings' : 'get_guest_profile';
+        result = { data: await window.queryAppsScript?.({action, ...expected}, {maxAttempts:1, timeoutMs:15000}) };
+      } else {
+        if (typeof api?.read !== 'function') throw new Error(`${kind === 'belongings' ? 'Belongings' : 'Medication'} details cannot be loaded right now.`);
+        result = await api.read(card, { force: true });
+      }
       const record = result?.data?.record;
       if ((result?.data?.result && result.data.result !== 'success') || result?.superseded || result?.identityMismatch || result?.offlineFallback || result?.refreshFailed || result?.cachedOnly || !matches(record)) throw new Error(`${kind === 'belongings' ? 'Belongings' : 'Medication'} details could not be verified for this stay.`);
       return record;
     };
     const reads = [];
     if (needsBelongings) reads.push(readOne('belongings', window.WAFFLE_CARE_BELONGINGS_READS, (record) => guidedStayProofMatches(record, expected)));
-    if (needsMedication) reads.push(readOne('medication', window.WAFFLE_CARE_PROFILE_READS, record => guidedStayProofMatches(record, expected, true, card)));
+    if (needsMedication) reads.push(readOne('medication', window.WAFFLE_CARE_PROFILE_READS, record => guidedStayProofMatches(record, expected, !today, card)));
     guidedReviewPromise = Promise.allSettled(reads);
     try {
       const settled = await guidedReviewPromise;
@@ -1171,7 +1187,7 @@
       if (sequence === guidedReviewSequence) {
         guidedReviewPromise = null;
         button.disabled = false;
-        const identityStillCurrent = exactGuidedCard(expected) === card && sameGuidedStay(expected, guidedCheckoutPayload);
+        const identityStillCurrent = targetStillCurrent() && sameGuidedStay(expected, guidedCheckoutPayload);
         if (!identityStillCurrent) confirm.disabled = true;
         else if (confirm.textContent === 'Confirm check-out') confirm.disabled = false;
         const discardPrompt = modal.querySelector('[data-v11217-discard-prompt]');
@@ -1179,7 +1195,7 @@
       }
     }
   }
-  function closeGuidedCheckout(savedSuccess = false, discardConfirmed = false) {
+  function closeGuidedCheckout(savedSuccess = false, discardConfirmed = false, completionFocus) {
     savedSuccess = savedSuccess === true;
     if (guidedCheckoutBusy && !savedSuccess) return;
     const modal = document.getElementById('v11217GuidedCheckout');
@@ -1193,9 +1209,11 @@
     guidedReviewPromise = null;
     guidedCheckoutAttempt = null;
     guidedCheckoutCard = null;
+    guidedTodayReview = null;
     guidedCheckoutPayload = null;
     const trigger = guidedTrigger;
     guidedTrigger = null;
+    if (typeof completionFocus === 'function') { completionFocus(); return; }
     if (completionPayload && typeof window.WAFFLE_DEPARTURE_MESSAGE?.focusCompletion === 'function' &&
         window.WAFFLE_DEPARTURE_MESSAGE.focusCompletion(completionPayload)) return;
     const visible = node => {
@@ -1227,7 +1245,7 @@
       const note = String(modal.querySelector('[data-v11217-guided-note]').value || '').trim();
       const saved = await attempt(note);
       if (saved?.ok === true || saved === true) {
-        closeGuidedCheckout(true);
+        closeGuidedCheckout(true, false, saved?.focus);
       }
       else {
         const feedback = modal.querySelector('[data-v11217-guided-feedback]');
@@ -1311,6 +1329,7 @@
     reason: REASON,
     preservesOriginalBookingDates: true,
     refresh: scheduleEnhance,
-    reviewDeparture: handleGuidedRosterAction
+    reviewDeparture: handleGuidedRosterAction,
+    openTodayDeparture
   });
 })();
