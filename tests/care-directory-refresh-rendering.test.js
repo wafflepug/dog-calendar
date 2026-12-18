@@ -9,6 +9,8 @@ const signatureEnd = source.indexOf('    function findDirectoryCardByStayKey', s
 const csvStart = source.indexOf('    function guestDirectoryBookingsToCsv(');
 const reuseStart = source.indexOf('    function directoryCardReuseKey(');
 const reconcileStart = source.indexOf('    function reconcileDirectoryGridCards(', reuseStart);
+const intakeSlotStart = source.indexOf("    function directoryIntakeSlot(");
+const intakeSlotEnd = source.indexOf("    function getCurrentDirectoryOwnerCareLink(", intakeSlotStart);
 const applyStart = source.indexOf('    function applyGuestDirectoryResponse(');
 const applyEnd = source.indexOf('    async function loadGuestDirectoryConsolidated(', applyStart);
 assert.ok(signatureStart >= 0 && signatureEnd > signatureStart && applyStart > 0 && applyEnd > applyStart);
@@ -19,7 +21,7 @@ function harness(existingCard, signature = 'already-rendered', DateConstructor =
     const sandbox = {
         directoryBookingStateSignature: signature,
         directorySummaryRecordsCache: {}, directoryPhotoRecordsCache: {}, careRiskRecordsCache: {},
-        directoryIntakeStatusCache: {}, directoryLegacyIntakeCache: {},
+        directoryIntakeStatusCache: {}, directoryIntakeReads:new Map(), directoryLegacyIntakeCache: {},
         directoryProfileDetailCache: {}, directoryBelongingsDetailCache: {}, belongingsRecordsCache: {},
         document: {
             querySelector: () => existingCard,
@@ -37,7 +39,7 @@ function harness(existingCard, signature = 'already-rendered', DateConstructor =
         restoreSelectedDirectoryProfile: ({ state }) => { assert.equal(state.stayKey, 'target-stay'); effects.restored++; },
         window: { WAFFLE_CARE_STARTUP: { ready() {} } }, Date: DateConstructor
     };
-    vm.runInNewContext(`${source.slice(signatureStart, signatureEnd)}\n${source.slice(applyStart, applyEnd)}\nthis.apply = applyGuestDirectoryResponse; this.signature = getDirectoryBookingSignature;`, sandbox);
+    vm.runInNewContext(`${source.slice(signatureStart, signatureEnd)}\n${source.slice(intakeSlotStart, intakeSlotEnd)}\n${source.slice(applyStart, applyEnd)}\nthis.apply = applyGuestDirectoryResponse; this.signature = getDirectoryBookingSignature;`, sandbox);
     return { sandbox, effects };
 }
 

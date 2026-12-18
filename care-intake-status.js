@@ -120,7 +120,7 @@
   function strictSelected(card, d) {
     const key = String(d?.stayKey || stayKey(card));
     if (!selected(card, d) || !d?.dogId || !d?.stayId || !key || stayKey(card) !== key) return false;
-    const stayCandidates = Array.from(document.querySelectorAll('.directory-card')).filter(candidate => stayKey(candidate) === key);
+    const stayCandidates = Array.from(document.querySelectorAll('.directory-card')).filter(candidate => candidate.dataset.directoryStayId === String(d.stayId));
     return stayCandidates.length === 1 && stayCandidates[0] === card
       && card.dataset.directoryDogId === String(d.dogId)
       && card.dataset.directoryStayId === String(d.stayId);
@@ -256,14 +256,11 @@
     if (priorPrepared && priorPrepared.identity !== identity(card)) linked.delete(card);
     const currentReader = window.WAFFLE_CARE_LINKS?.getCurrent;
     const currentLink = typeof currentReader === 'function' ? currentReader.call(window.WAFFLE_CARE_LINKS, card) : null;
-    if (currentLink && selected(card, currentLink)) {
-      rememberLink(card, validLink(currentLink.link), currentLink, strictSelected(card, currentLink), 'canonical');
+    if (currentLink && strictSelected(card, currentLink)) {
+      rememberLink(card, validLink(currentLink.link), currentLink, true, 'canonical');
     } else if (typeof currentReader === 'function' && linked.get(card)?.source === 'canonical') {
       linked.delete(card);
     }
-    const key = stayKey(card);
-    if (key && Array.from(document.querySelectorAll('.directory-card')).filter(candidate => stayKey(candidate) === key).length > 1
-      && linked.get(card)?.stayKey === key) linked.delete(card);
     const remembered = linked.get(card);
     if (remembered?.canDirectCopy && !strictSelected(card, {
       dogName: card.dataset.directoryDogName || card.dataset.dogName,
@@ -271,7 +268,7 @@
       startDate: card.dataset.directoryStartDate || card.dataset.startDate,
       endDate: card.dataset.directoryEndDate || card.dataset.endDate
     })) {
-      rememberLink(card, remembered.link, { ...remembered, stayKey: remembered.stayKey }, false, remembered.source);
+      linked.delete(card);
     }
     const headerCopy = headerCopies.get(card);
     if (headerCopy && (!headerCopy.feedback.isConnected || headerCopy.prepared !== copyableLink(card))) {
@@ -414,8 +411,10 @@
     const d = event.detail;
     document.querySelectorAll('.directory-card').forEach(card => {
       const prepared = linked.get(card);
-      if (prepared && (prepared.stayId === String(d?.stayId || '') && prepared.dogId === String(d?.dogId || '')
-        || prepared.stayKey === String(d?.stayKey || ''))
+      const sameStay = d?.stayId || d?.dogId
+        ? prepared?.stayId === String(d.stayId || '') && prepared?.dogId === String(d.dogId || '')
+        : !prepared?.stayId && prepared?.stayKey === String(d?.stayKey || '');
+      if (prepared && sameStay
         && prepared.identity === identity(card)) {
         linked.delete(card);
         render(card);
@@ -428,6 +427,11 @@
     const observer = new MutationObserver(rows => {
       const affected = new Set();
       const changedStayKeys = new Set();
+      const changedStayIds = new Set();
+      const noteStay = card => {
+        if (stayKey(card)) changedStayKeys.add(stayKey(card));
+        if (card.dataset.directoryStayId) changedStayIds.add(card.dataset.directoryStayId);
+      };
       rows.forEach(row => {
         if (row.target?.closest?.('[data-compact-intake-status]')) return;
         if (row.attributeName === 'href' && !row.target.matches?.('[data-care-intake-pdf-link]')) return;
@@ -435,6 +439,10 @@
         if (card) {
           affected.add(card);
           const isIdentityChange = row.type === 'attributes' && ['data-directory-stay-key', 'data-stay-key', 'data-directory-dog-id', 'data-directory-stay-id', 'data-directory-dog-name', 'data-directory-start-date', 'data-directory-end-date'].includes(row.attributeName);
+          if (row.attributeName === 'data-directory-stay-id') {
+            if (row.oldValue) changedStayIds.add(row.oldValue);
+            noteStay(card);
+          }
           const isLoading = row.type === 'attributes' && row.target.matches?.('[data-directory-intake]') && row.target.getAttribute('aria-busy') === 'true';
           if (isIdentityChange || isLoading) {
             const intakeStrip = isLoading ? row.target : card.querySelector('[data-directory-intake]');
@@ -445,21 +453,21 @@
         }
         row.addedNodes?.forEach(node => {
           if (node.nodeType !== 1 || node.matches?.('[data-compact-intake-status]')) return;
-          if (node.matches?.('.directory-card')) { affected.add(node); if (stayKey(node)) changedStayKeys.add(stayKey(node)); }
-          node.querySelectorAll?.('.directory-card').forEach(item => { affected.add(item); if (stayKey(item)) changedStayKeys.add(stayKey(item)); });
+          if (node.matches?.('.directory-card')) { affected.add(node); noteStay(node); }
+          node.querySelectorAll?.('.directory-card').forEach(item => { affected.add(item); noteStay(item); });
         });
         row.removedNodes?.forEach(node => {
           if (node.nodeType !== 1) return;
-          if (node.matches?.('.directory-card') && stayKey(node)) changedStayKeys.add(stayKey(node));
-          node.querySelectorAll?.('.directory-card').forEach(item => { if (stayKey(item)) changedStayKeys.add(stayKey(item)); });
+          if (node.matches?.('.directory-card')) noteStay(node);
+          node.querySelectorAll?.('.directory-card').forEach(noteStay);
         });
       });
-      if (changedStayKeys.size) document.querySelectorAll('.directory-card').forEach(card => {
-        if (changedStayKeys.has(stayKey(card))) affected.add(card);
+      if (changedStayKeys.size || changedStayIds.size) document.querySelectorAll('.directory-card').forEach(card => {
+        if (changedStayKeys.has(stayKey(card)) || changedStayIds.has(card.dataset.directoryStayId)) affected.add(card);
       });
       affected.forEach(render);
     });
-    observer.observe(grid, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-busy', 'class', 'href', 'data-care-intake-pdf-link', 'data-intake-method', 'data-intake-received-at', 'data-intake-received-for', 'data-directory-stay-key', 'data-stay-key', 'data-directory-dog-id', 'data-directory-stay-id', 'data-directory-dog-name', 'data-directory-start-date', 'data-directory-end-date'] });
+    observer.observe(grid, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true, attributeFilter: ['aria-busy', 'class', 'href', 'data-care-intake-pdf-link', 'data-intake-method', 'data-intake-received-at', 'data-intake-received-for', 'data-directory-stay-key', 'data-stay-key', 'data-directory-dog-id', 'data-directory-stay-id', 'data-directory-dog-name', 'data-directory-start-date', 'data-directory-end-date'] });
     observers.set(grid, observer);
   }
   function validLink(value) {

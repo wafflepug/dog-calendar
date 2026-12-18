@@ -811,7 +811,7 @@ test('the profile rejects an old cached intake that has the new key but lacks th
   };
   const stayKey = card.dataset.directoryStayKey;
   const cached = { stayKey, dogName:'October Pet', token:'old-token', status:'Complete' };
-  const context = vm.createContext({ card, directoryIntakeStatusCache:{[stayKey]:cached},
+  const context = vm.createContext({ card, directoryIntakeStatusCache:{["id:"+stayIdA]:cached},
     document:{querySelectorAll:() => [card]}, buildExternalIntakeLink: token => 'form:' + token });
   vm.runInContext(browser.slice(start, end), context);
   assert.equal(context.getCurrentDirectoryOwnerCareLink(card), null);
@@ -838,6 +838,7 @@ test('historical intake status accepts a legacy date change with the same proven
   assert.equal(result[0].endDate, '2026-11-11');
   h.auditSheet.rows.splice(1, 1);
   assert.equal(h.context.getIntakeStatusRecords_([key], []).length, 0);
+  assert.equal(h.context.getIntakeStatusRecords_([], [], undefined, [stayIdA]).length, 0);
 });
 
 test('a verified form survives a duplicate display key but conflicting form identities are withheld', () => {
@@ -861,4 +862,12 @@ test('a verified form survives a duplicate display key but conflicting form iden
   second[4] = 'second-token'; second[18] = stayIdB; second[19] = dogIdB;
   intake.appendRow(second);
   assert.equal(h.context.getIntakeStatusRecords_([key], []).length, 0);
+  const byId = h.context.getIntakeStatusRecords_([], [], undefined, [stayIdA, stayIdB]);
+  assert.equal(byId.length, 2);
+  assert.equal(byId.find(record => record.stayId === stayIdA).token, 'first-token');
+  assert.equal(byId.find(record => record.stayId === stayIdB).token, 'second-token');
+  const onlySecond = h.context.getIntakeStatusRecords_([key], [], undefined, [stayIdB]);
+  assert.equal(onlySecond.length, 1);
+  assert.equal(onlySecond[0].dogId, dogIdB);
+  assert.equal(onlySecond[0].token, 'second-token');
 });
