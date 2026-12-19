@@ -13595,28 +13595,30 @@ registerWaffleServiceWorker();
 
         if (preserved?.editor) restoreDirectoryGuestDetailDraft(preserved, card);
         if (typeof scheduleDirectoryProfileIdentity === 'function') scheduleDirectoryProfileIdentity();
-        // Several startup loaders can open a future stay. Resolve the review in
-        // the shared profile entry point after the latest exact read settles.
-        if (options.instant && initialIdentity.valid && initialIdentity.stayId && initialIdentity.dogId &&
-            profileDashboard?.dataset.careProfileLoadToken === profileLoadToken &&
-            window.WAFFLE_DIRECTORY_PROFILE_NAV.isCurrent(directoryProfileStartupSelectionVersion)) {
+        // A linked action can be ready before the canonical adapter has moved
+        // the profile controls into their final sections.
+        if (!options.instant || !initialIdentity.valid || !initialIdentity.stayId || !initialIdentity.dogId) return;
+        const applyLinkedDestination = () => {
+            if (!isCurrentProfile() || profileDashboard?.dataset.careProfileLoadToken !== profileLoadToken ||
+                !window.WAFFLE_DIRECTORY_PROFILE_NAV.isCurrent(directoryProfileStartupSelectionVersion)) return;
+
             const query = new URLSearchParams(window.location.search);
             const current = getDirectoryProfileReadIdentity(card);
+            if (!current.valid || current.cacheKey !== initialIdentity.cacheKey ||
+                query.get('stayKey') !== current.stayKey ||
+                query.get('stayId')?.toLowerCase() !== current.stayId.toLowerCase() ||
+                query.get('dogId')?.toLowerCase() !== current.dogId.toLowerCase()) return;
+
             const action = query.get('prearrival');
-            if (['intake', 'handover-times', 'vaccination'].includes(action) &&
-                current.valid && current.cacheKey === initialIdentity.cacheKey &&
-                query.get('stayKey') === current.stayKey &&
-                query.get('stayId')?.toLowerCase() === current.stayId.toLowerCase() &&
-                query.get('dogId')?.toLowerCase() === current.dogId.toLowerCase()) {
+            const section = query.get('section');
+            if (['intake', 'handover-times', 'vaccination'].includes(action)) {
                 openCareReadinessTarget(card, 'arrival-' + action);
-            } else if (['records', 'overview'].includes(query.get('section')) &&
-                current.valid && current.cacheKey === initialIdentity.cacheKey &&
-                query.get('stayId')?.toLowerCase() === current.stayId.toLowerCase() &&
-                query.get('dogId')?.toLowerCase() === current.dogId.toLowerCase() &&
-                query.get('stayKey') === current.stayKey) {
-                card.querySelector('[data-care-profile-segment-button="' + query.get('section') + '"]')?.click();
+            } else if (['records', 'overview'].includes(section)) {
+                card.querySelector('[data-care-profile-segment-button="' + section + '"]')?.click();
             }
-        }
+        };
+        if (window.WAFFLE_CARE_CANONICAL) applyLinkedDestination();
+        else window.addEventListener('waffle:care-canonical-ready', applyLinkedDestination, { once: true });
     }
 
 

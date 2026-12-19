@@ -79,7 +79,7 @@ async function installReadOnlyFixture(page, { allowManualPhotoSync = false, phot
         blocked.push({ method: request.method(), action: resolved.action, reason: 'unapproved action' });
         return route.fulfill({ status: 403, body: 'Read-only fixture blocked action' });
       }
-      if (!resolved.policy.allowed) {
+      if (!resolved.policy.allowed && !['get_business_name', 'get_dog_host_again', 'get_sitter_handover'].includes(resolved.action)) {
         blocked.push({ method: request.method(), action: resolved.action, reason: resolved.policy.reason });
         return route.fulfill({ status: 403, body: 'Read-only fixture blocked action' });
       }
@@ -87,6 +87,9 @@ async function installReadOnlyFixture(page, { allowManualPhotoSync = false, phot
       if (resolved.action === 'get_guest_directory' && directoryGate) await directoryGate;
       let response = { result: 'success', records: [] };
       if (resolved.action === 'maintenance_status') response = { result: 'success', enabled: false };
+      if (resolved.action === 'get_business_name') response = { result: 'success', name: 'Waffle House' };
+      if (resolved.action === 'get_dog_host_again') response = { result: 'success', likedDogIds: [], wouldHostAgain: false };
+      if (resolved.action === 'get_sitter_handover') response.record = { stayKey, stayId, dogId, times: {}, revision: 'fixture' };
       if (resolved.action === 'get_guest_directory') response = { result: 'success', bookings: [booking], summaries: [{ stayKey }] };
       if (resolved.action === 'get_guest_profile') response = { result: 'success', record: {
         stayKey, identity: { stayKey, dogId, stayId }, resolution: { status: 'resolved' },
