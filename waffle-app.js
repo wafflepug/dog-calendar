@@ -10810,6 +10810,41 @@ registerWaffleServiceWorker();
         window.WAFFLE_CARE_SITTER_SUMMARY?.syncCard?.(card);
     }
 
+    function focusArrivalIntake(card, section) {
+        const recordsTab = card.querySelector('[data-care-profile-segment-button="records"]');
+        const intake = section?.querySelector('[data-directory-intake]');
+        const action = () => {
+            const primary = card.querySelector('[data-care-owner-link-group]:not([hidden]) [data-p4-dir="owner"]:not(:disabled)');
+            if (primary?.getClientRects().length) return primary;
+            return intake?.querySelector(
+                '[data-create-intake-link]:not(:disabled), [data-care-intake-pdf-link], [data-care-record-retry="intake"]:not(:disabled)'
+            );
+        };
+        if (!intake) return null;
+        intake.tabIndex = -1;
+        const identity = getDirectoryProfileReadIdentity(card).cacheKey;
+        const stillCurrent = () => intake.isConnected && card.classList.contains('is-profile-active') &&
+            getDirectoryProfileReadIdentity(card).cacheKey === identity &&
+            (!recordsTab || recordsTab.getAttribute('aria-pressed') === 'true');
+        const placeFocus = () => window.requestAnimationFrame(() => {
+            if (!stillCurrent()) return;
+            const target = action() || intake;
+            target.focus({ preventScroll:true });
+            target.scrollIntoView({ behavior:'instant', block:'center' });
+        });
+        // A deep link can select Records before the app shell reveals it.
+        const root = document.documentElement;
+        if (root.dataset.palzLoading !== 'done' && document.getElementById('palzLoadingScreen')) {
+            const reveal = new MutationObserver(() => {
+                if (root.dataset.palzLoading !== 'done') return;
+                reveal.disconnect();
+                placeFocus();
+            });
+            reveal.observe(root, { attributes:true, attributeFilter:['data-palz-loading'] });
+        } else placeFocus();
+        return action() || intake;
+    }
+
     function openCareReadinessTarget(card, action) {
         const profileTab = card?.querySelector('[data-v11160-tab="profile"]');
         if (profileTab) profileTab.click();
@@ -10820,7 +10855,7 @@ registerWaffleServiceWorker();
             card.querySelector('[data-care-profile-segment-button="records"]')?.click();
             const disclosure = card.querySelector('.directory-care-records-disclosure');
             if (disclosure) disclosure.open = true;
-            target = disclosure?.querySelector('[data-create-intake-link]:not(:disabled)') || disclosure?.querySelector('summary');
+            return focusArrivalIntake(card, disclosure);
         } else if (action === 'arrival-handover-times') {
             const handover = card.querySelector('[data-sitter-handover]');
             const fields = [...(handover?.querySelectorAll('input[type="time"]') || [])].filter(field => !field.closest('[hidden]') && !field.disabled);

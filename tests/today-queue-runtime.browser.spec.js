@@ -241,7 +241,12 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   await page.goto(reviewLinks[0]);
   await expect(profile).toHaveAttribute('data-directory-stay-id',arrival.stayId);
   await expect(profile.locator('[data-care-profile-segment-button="records"]')).toHaveAttribute('aria-pressed','true');
-  await expect(profile.locator('.directory-care-records-disclosure [data-create-intake-link]')).toBeInViewport();
+  const intakeAction = profile.getByRole('button', {name:/^Prepare new form for Nigel/});
+  await expect(intakeAction).toBeFocused();
+  await expect(intakeAction).toBeInViewport();
+  if (process.env.PALZ_REVIEW_SCREENSHOT && info.project.name === 'webkit') {
+    await page.screenshot({path:process.env.PALZ_REVIEW_SCREENSHOT});
+  }
   const recordUrl = new URL(reviewLinks[0]);
   recordUrl.searchParams.delete('prearrival');
   recordUrl.searchParams.set('section','records');
