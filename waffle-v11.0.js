@@ -738,7 +738,7 @@ window.addEventListener('message',e=>{const d=e?.data;if(d?.type!=='waffleBelong
 
 document.addEventListener('DOMContentLoaded',()=>{
   v110EnsureLeavingModal();v110EnsurePhotoViewer();
-  if(WAFFLE_PAGE==='calendar'){setTimeout(()=>v110LoadOperations(),500);setInterval(()=>v110LoadOperations(),60000);}
+  if(WAFFLE_PAGE==='calendar'){void v110LoadOperations();setInterval(()=>v110LoadOperations(),60000);}
   if(WAFFLE_PAGE==='directory'){
     setTimeout(v110ScheduleCareEnhancement,250);
     setTimeout(()=>v110LoadOperations({noRender:true}),500);

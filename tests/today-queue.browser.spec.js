@@ -62,6 +62,46 @@ test('Today queue deduplicates stable event identity and opens the exact stay pr
   await expect(page.locator('#v10TodayAgenda')).not.toContainText('Medication due');
 });
 
+test('Today shows actions before optional reads and reuses unchanged rows on refresh', async ({ page }) => {
+  await loadQueue(page);
+  const result = await page.evaluate(() => {
+    const makeVisit = (name, id, start, end) => ({
+      title:name, extendedProps:{ dogName:name, dogId:'dog-' + id, stayId:'stay-' + id, stableId:'visit-' + id,
+        start, end, stayKey:name.toLowerCase() + '|' + start + '|' + end, bookingType:'Boarding' }
+    });
+    const first = makeVisit('Milo', '1', '2026-10-16', '2026-10-20');
+    const second = makeVisit('Coco', '2', '2026-10-10', '2026-10-16');
+    window.secondaryCalls = [];
+    window.queryAppsScriptSWR = request => {
+      window.secondaryCalls.push(request.action);
+      return Promise.resolve({data:{records:[]}});
+    };
+    window.queryAppsScript = request => {
+      window.secondaryCalls.push(request.action);
+      return Promise.resolve({result:'success', ...request, items:[]});
+    };
+    const host = document.getElementById('v10TodayAgenda');
+    renderV10OperationsHome([first, second]);
+    const firstRow = host.querySelector('[data-today-row="visit-1"]');
+    const unchangedButton = firstRow.querySelector('[data-today-action]');
+    const secondRow = host.querySelector('[data-today-row="visit-2"]');
+    const actionsReady = [...host.querySelectorAll('[data-today-action]')].every(button => !button.disabled);
+    const initialReads = window.secondaryCalls.length;
+    unchangedButton.focus();
+    renderV10OperationsHome([first, second]);
+    const reusedRows = Number(firstRow === host.querySelector('[data-today-row="visit-1"]')) +
+      Number(secondRow === host.querySelector('[data-today-row="visit-2"]'));
+    const focusKept = document.activeElement === unchangedButton;
+    const renamed = {...second, title:'Coco Junior', extendedProps:{...second.extendedProps, dogName:'Coco Junior'}};
+    renderV10OperationsHome([first, renamed]);
+    return { actionsReady, initialReads, reusedRows, focusKept,
+      changedOnly: firstRow === host.querySelector('[data-today-row="visit-1"]') &&
+        secondRow !== host.querySelector('[data-today-row="visit-2"]') };
+  });
+  expect(result).toEqual({actionsReady:true, initialReads:0, reusedRows:2, focusKept:true, changedOnly:true});
+  await expect.poll(() => page.evaluate(() => window.secondaryCalls)).toEqual(['get_belongings','get_belongings_returns','get_dog_master_profile']);
+});
+
 test('arrival portraits use the matching dog profile and fall back to the default', async ({ page }) => {
   await loadQueue(page);
   await page.route('https://today.test/**', route => route.fulfill({
@@ -118,7 +158,7 @@ test('confirmed same-day arrivals expose one direct Check-in action and transiti
   await expect(action).toHaveCount(1);
   await expect(action).toHaveAttribute('data-today-action', 'checkin');
   await expect(page.locator('[data-today-meta]')).toHaveText('Same Day Care · Arriving today');
-  await action.dblclick();
+  await action.evaluate(button => { button.click(); button.click(); });
   const receipt = page.locator('[data-today-completed]');
   await expect(receipt).toContainText(/Pip checked in · \d/);
   await page.evaluate(() => renderV10OperationsHome([window.todayStay]));

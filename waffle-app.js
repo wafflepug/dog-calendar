@@ -1503,7 +1503,8 @@ function orderTodayHandovers(agenda) {
     }
     const group = row => row.dataset.handoverTime ? 0 : row.dataset.handoverKnown === 'true' ? 2 : 1;
     const ordered = rows.slice().sort((a, b) => group(a) - group(b) ||
-        (a.dataset.handoverTime || '').localeCompare(b.dataset.handoverTime || ''));
+        (a.dataset.handoverTime || '').localeCompare(b.dataset.handoverTime || '') ||
+        (todayRowOrder.get(a) ?? 0) - (todayRowOrder.get(b) ?? 0));
     let heading = agenda.querySelector('[data-today-unconfirmed-heading]');
     if (!heading) {
         heading = document.createElement('h3');
@@ -2182,6 +2183,123 @@ function updatePalzTodayActionsAlert() {
     todayStatus.closest('.v10-agenda-card')?.toggleAttribute('data-extra-today-work', extra > 0);
 }
 
+const todayRowSignatures = new WeakMap();
+const todayNextMarkup = new WeakMap();
+const todayRowOrder = new WeakMap();
+const todayDetailPaint = new WeakMap();
+
+function scheduleTodaySecondaryDetails(host) {
+    let state = todayDetailPaint.get(host);
+    if (!state) {
+        state = { pending:false, lastPhotosAt:0, photoRows:[] };
+        todayDetailPaint.set(host, state);
+    }
+    if (state.pending) return;
+    state.pending = true;
+    // Defer optional reads until the action list has had a chance to paint.
+    const hydrate = () => {
+        state.pending = false;
+        if (!host.isConnected) return;
+        const rows = [...host.querySelectorAll('.v10-agenda-row')];
+        const previous = new Set(state.photoRows);
+        if (rows.some(row => !previous.has(row)) || Date.now() - state.lastPhotosAt >= 60000) {
+            state.lastPhotosAt = Date.now();
+            hydrateTodayGuestPhotos(host);
+        }
+        state.photoRows = rows;
+        hydrateTodayPacking(host);
+    };
+    if (document.visibilityState === 'hidden') setTimeout(hydrate, 0);
+    else requestAnimationFrame(() => setTimeout(hydrate, 0));
+}
+
+function renderTodayAgendaRow(item) {
+    const title = escapeDashboardHtml(item.title);
+    const meta = escapeDashboardHtml(item.meta);
+    const identity = escapeDashboardHtml(item.identity);
+    if (item.isMeet) return `
+        <div class="v10-agenda-row"><div class="v10-agenda-row-main">
+            <button type="button" class="v10-agenda-item type-meet" data-today-open-meet="${identity}" aria-label="Open ${title} Meet &amp; Greet in calendar">
+                <span class="v10-agenda-icon" aria-hidden="true">🤝</span>
+                <span class="v10-agenda-copy"><strong>${title}</strong><span>${meta}</span></span>
+                <span class="v10-agenda-action">Open event <span aria-hidden="true">↗</span></span>
+            </button>
+            <button type="button" class="v10-agenda-operation" data-today-meet-done="${identity}" aria-label="Mark ${title} Meet &amp; Greet done">Done</button>
+        </div></div>`;
+
+    const stayId = escapeDashboardHtml(item.stayId);
+    const dogId = escapeDashboardHtml(item.dogId);
+    const stayKey = escapeDashboardHtml(item.stayKey);
+    const operation = item.action ? `<button type="button" class="v10-agenda-operation"
+        data-today-action="${item.action}" data-today-identity="${identity}" data-today-stay-id="${stayId}" data-today-dog-id="${dogId}"
+        data-today-stay-key="${stayKey}" aria-label="${item.actionLabel} ${title}"${item.actionPending ? ' disabled aria-busy="true"' : ''}>${item.actionLabel}</button>` : '';
+    const actions = item.action === 'checkout' ? `<div class="v10-agenda-checkout-controls">
+        ${operation}<button type="button" data-today-view-photos aria-haspopup="dialog" aria-label="View belongings for ${title}">View belongings</button>
+    </div>` : operation;
+    return `<div class="v10-agenda-row" data-today-photo-stay-key="${stayKey}">
+        <div class="v10-agenda-row-main">
+            <a class="v10-agenda-item type-${escapeDashboardHtml(item.type)}" data-today-identity="${identity}" data-today-stay-id="${stayId}"
+                data-today-dog-id="${dogId}" href="${escapeDashboardHtml(item.href)}" aria-label="Open ${title} care profile, ${meta}">
+                <span class="v10-agenda-icon wh-home-portrait" data-pet-species="${item.species === 'cat' ? 'cat' : 'dog'}" aria-hidden="true"></span>
+                <span class="v10-agenda-copy"><strong>${title}</strong><span data-today-meta data-today-base-label="${meta}"${item.sameDayCare ? ' data-today-same-day-care' : ''}>${meta}</span></span>
+                <span class="v10-agenda-action" aria-hidden="true">↗</span>
+            </a>
+            ${actions}
+        </div>
+        ${item.action ? '<span class="v10-agenda-action-status" data-today-action-status role="status" hidden></span>' : ''}
+    </div>`;
+}
+
+function patchTodayAgenda(agendaHost, queue) {
+    let actionFeedback = agendaHost.querySelector('#v10TodayActionFeedback');
+    if (!actionFeedback) {
+        actionFeedback = document.createElement('span');
+        actionFeedback.id = 'v10TodayActionFeedback';
+        actionFeedback.className = 'v10-agenda-action-feedback';
+        actionFeedback.setAttribute('role', 'status');
+        actionFeedback.setAttribute('aria-live', 'polite');
+        agendaHost.appendChild(actionFeedback);
+    }
+
+    const stale = new Map([...agendaHost.querySelectorAll('.v10-agenda-row')].map(row => [row.dataset.todayRow, row]));
+    const template = document.createElement('template');
+    for (const [index, item] of queue.entries()) {
+        const previous = stale.get(item.identity);
+        stale.delete(item.identity);
+        const signature = JSON.stringify(item.isMeet
+            ? [item.title, item.meta]
+            : [item.title, item.meta, item.type, item.species, item.href, item.sameDayCare,
+                item.stayKey, item.stayId, item.dogId, item.action, item.actionLabel, item.actionPending]);
+        let row = previous;
+        if (!previous || todayRowSignatures.get(previous) !== signature) {
+            template.innerHTML = renderTodayAgendaRow(item);
+            row = template.content.firstElementChild;
+            row.dataset.todayRow = item.identity;
+            todayRowSignatures.set(row, signature);
+            if (previous) previous.replaceWith(row);
+            else agendaHost.insertBefore(row, actionFeedback);
+        }
+        todayRowOrder.set(row, index);
+        if (item.household) todayHouseholdRows.set(row, {key:item.household, owner:item.owner});
+        else todayHouseholdRows.delete(row);
+        if (item.isMeet) {
+            const dogId = item.dogId && v110ValidStayId(item.dogId) ? item.dogId : '';
+            if (row.dataset.handoverTime !== item.meetTime) row.dataset.handoverTime = item.meetTime;
+            if (row.dataset.handoverKnown !== 'true') row.dataset.handoverKnown = 'true';
+            if (dogId && row.dataset.todayMeetDogId !== dogId) row.dataset.todayMeetDogId = dogId;
+            else if (!dogId && row.dataset.todayMeetDogId) delete row.dataset.todayMeetDogId;
+        }
+    }
+    for (const row of stale.values()) row.remove();
+    const empty = agendaHost.querySelector('.v10-all-clear');
+    if (queue.length) empty?.remove();
+    else {
+        agendaHost.querySelectorAll('[data-today-household-card], [data-today-unconfirmed-heading]').forEach(node => node.remove());
+        if (!empty) actionFeedback.insertAdjacentHTML('beforebegin',
+            '<div class="v10-empty v10-all-clear" role="status"><span aria-hidden="true">✓</span><div><strong>You’re all caught up</strong><small>There are no scheduled actions for today.</small></div></div>');
+    }
+}
+
 function renderV10OperationsHome(events) {
     if (WAFFLE_PAGE !== 'calendar') {
         return;
@@ -2208,7 +2326,7 @@ function renderV10OperationsHome(events) {
         );
 
     if (dateLabel) {
-        dateLabel.textContent =
+        const dateText =
             new Date(
                 today +
                 'T12:00:00'
@@ -2221,6 +2339,7 @@ function renderV10OperationsHome(events) {
                     year: 'numeric'
                 }
             );
+        if (dateLabel.textContent !== dateText) dateLabel.textContent = dateText;
     }
 
     let atHome = 0;
@@ -2347,10 +2466,7 @@ function renderV10OperationsHome(events) {
             const element =
                 document.getElementById(id);
 
-            if (element) {
-                element.textContent =
-                    String(value);
-            }
+            if (element && element.textContent !== String(value)) element.textContent = String(value);
         });
 
     const uniqueAgenda = new Map();
@@ -2374,7 +2490,7 @@ function renderV10OperationsHome(events) {
             'v10TodayStatus'
         );
 
-    if (todayStatus) todayStatus.dataset.queueCount = String(queue.length);
+    if (todayStatus && todayStatus.dataset.queueCount !== String(queue.length)) todayStatus.dataset.queueCount = String(queue.length);
     updatePalzTodayActionsAlert();
 
     const agendaHost =
@@ -2385,28 +2501,10 @@ function renderV10OperationsHome(events) {
     if (agendaHost) {
         wireTodayQueueActions();
         const focusedReceipt = document.activeElement?.dataset.todayCompleted;
-        agendaHost.innerHTML = queue.length
-            ? queue.map(item => item.isMeet ? '<div class="v10-agenda-row"><div class="v10-agenda-row-main"><button type="button" class="v10-agenda-item type-meet" data-today-open-meet="' + escapeDashboardHtml(item.identity) + '" aria-label="Open ' + escapeDashboardHtml(item.title) + ' Meet & Greet in calendar"><span class="v10-agenda-icon" aria-hidden="true">🤝</span><span class="v10-agenda-copy"><strong>' + escapeDashboardHtml(item.title) + '</strong><span>' + escapeDashboardHtml(item.meta) + '</span></span><span class="v10-agenda-action">Open event <span aria-hidden="true">↗</span></span></button><button type="button" class="v10-agenda-operation" data-today-meet-done="' + escapeDashboardHtml(item.identity) + '" aria-label="Mark ' + escapeDashboardHtml(item.title) + ' Meet &amp; Greet done">Done</button></div></div>' : '<div class="v10-agenda-row" data-today-photo-stay-key="' + escapeDashboardHtml(item.stayKey) + '"><div class="v10-agenda-row-main"><a class="v10-agenda-item type-' + escapeDashboardHtml(item.type) + '" data-today-identity="' + escapeDashboardHtml(item.identity) + '" data-today-stay-id="' + escapeDashboardHtml(item.stayId) + '" data-today-dog-id="' + escapeDashboardHtml(item.dogId) + '" href="' + escapeDashboardHtml(item.href) + '" aria-label="Open ' + escapeDashboardHtml(item.title) + ' care profile, ' + escapeDashboardHtml(item.meta) + '">' + '<span class="v10-agenda-icon wh-home-portrait" data-pet-species="' + (item.species === 'cat' ? 'cat' : 'dog') + '" aria-hidden="true"></span>' + '<span class="v10-agenda-copy"><strong>' + escapeDashboardHtml(item.title) + '</strong><span data-today-meta data-today-base-label="' + escapeDashboardHtml(item.meta) + '"' + (item.sameDayCare ? ' data-today-same-day-care' : '') + '>' + escapeDashboardHtml(item.meta) + '</span></span><span class="v10-agenda-action" aria-hidden="true">↗</span></a>' + (item.action ? (item.action === 'checkout' ? '<div class="v10-agenda-checkout-controls">' : '') + '<button type="button" class="v10-agenda-operation" data-today-action="' + item.action + '" data-today-identity="' + escapeDashboardHtml(item.identity) + '" data-today-stay-id="' + escapeDashboardHtml(item.stayId) + '" data-today-dog-id="' + escapeDashboardHtml(item.dogId) + '" data-today-stay-key="' + escapeDashboardHtml(item.stayKey) + '" aria-label="' + item.actionLabel + ' ' + escapeDashboardHtml(item.title) + '"' + (item.actionPending ? ' disabled aria-busy="true"' : '') + '>' + item.actionLabel + '</button>' + (item.action === 'checkout' ? '<button type="button" data-today-view-photos aria-haspopup="dialog" aria-label="View belongings for ' + escapeDashboardHtml(item.title) + '">View belongings</button></div>' : '') : '') + '</div>' + (item.action ? '<span class="v10-agenda-action-status" data-today-action-status role="status" hidden></span>' : '') + '</div>').join('')
-            : '<div class="v10-empty v10-all-clear" role="status"><span aria-hidden="true">✓</span><div><strong>You’re all caught up</strong><small>There are no scheduled actions for today.</small></div></div>';
-        const actionFeedback = document.createElement('span');
-        actionFeedback.id = 'v10TodayActionFeedback';
-        actionFeedback.className = 'v10-agenda-action-feedback';
-        actionFeedback.setAttribute('role', 'status');
-        actionFeedback.setAttribute('aria-live', 'polite');
-        agendaHost.appendChild(actionFeedback);
-        agendaHost.querySelectorAll(':scope > .v10-agenda-row').forEach((row, index) => {
-            const item = queue[index];
-            row.dataset.todayRow = item.identity;
-            if (item.household) todayHouseholdRows.set(row, {key: item.household, owner: item.owner});
-            if (!item.isMeet) return;
-            row.dataset.handoverTime = item.meetTime;
-            row.dataset.handoverKnown = 'true';
-            if (item.dogId && v110ValidStayId(item.dogId)) row.dataset.todayMeetDogId = item.dogId;
-        });
+        patchTodayAgenda(agendaHost, queue);
         orderTodayHandovers(agendaHost);
         if (focusedReceipt) todayActionReceipts.get(focusedReceipt)?.node.focus({preventScroll:true});
-        hydrateTodayGuestPhotos(agendaHost);
-        hydrateTodayPacking(agendaHost);
+        scheduleTodaySecondaryDetails(agendaHost);
     }
 
     const nextHost =
@@ -2420,7 +2518,7 @@ function renderV10OperationsHome(events) {
             a.title.localeCompare(b.title)
         );
 
-        nextHost.innerHTML =
+        const markup =
             nextUp.length
                 ? nextUp
                     .slice(0, 6)
@@ -2436,6 +2534,10 @@ function renderV10OperationsHome(events) {
                     `)
                     .join('')
                 : '<div class="v10-empty">Nothing scheduled in the next 7 days.</div>';
+        if (todayNextMarkup.get(nextHost) !== markup) {
+            todayNextMarkup.set(nextHost, markup);
+            nextHost.innerHTML = markup;
+        }
     }
 
     renderV10CapacityStrip();
