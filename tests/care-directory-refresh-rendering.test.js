@@ -21,7 +21,7 @@ function harness(existingCard, signature = 'already-rendered', DateConstructor =
     const sandbox = {
         directoryBookingStateSignature: signature,
         directorySummaryRecordsCache: {}, directoryPhotoRecordsCache: {}, careRiskRecordsCache: {},
-        directoryIntakeStatusCache: {}, directoryIntakeReads:new Map(), directoryLegacyIntakeCache: {},
+        directoryIntakeStatusCache: {}, directoryIntakeReads:new Map(), directoryIntakeStatusFreshness: new Map(), directoryLegacyIntakeCache: {},
         directoryProfileDetailCache: {}, directoryBelongingsDetailCache: {}, belongingsRecordsCache: {},
         document: {
             querySelector: () => existingCard,
@@ -33,6 +33,7 @@ function harness(existingCard, signature = 'already-rendered', DateConstructor =
         setDirectoryDogPhoto() {}, setDirectoryCareFlags: (key, record) => effects.flags.push([key, record]),
         renderDirectoryLazySummary: (key, record) => effects.summaries.push([key, record]),
         reconcileDirectoryDigitalIntakeFromProfile() {},
+        getDirectoryProfileReadIdentity: card => ({ cacheKey: card.dataset.directoryStayKey }),
         setDirectoryIntakeStatus: (key, record) => effects.intake.push([key, record]),
         setDirectoryLegacyIntakeStatus: (key, record) => effects.legacy.push([key, record]),
         refreshDirectoryCareSummary() {}, filterGuestDirectoryCards() {},

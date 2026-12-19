@@ -198,6 +198,48 @@ for (const colorScheme of ['light', 'dark']) {
   });
 }
 
+test('the Care profile opens with intake still pending and shares the in-flight Stay ID read', async ({ page, baseURL }) => {
+  const booking = verifiedIntakeBooking;
+  const intake = { ...booking, stayKey: stayKey(booking), status:'Awaiting Owner', token:'fixture-token' };
+  const fixture = installReadOnlyRuntimeFixture(page, { holdProfile:true, digitalIntakes:[intake] });
+  await openDirectory(page, baseURL, fixture);
+  await page.evaluate(record => {
+    const card = document.querySelector('.directory-card[data-directory-dog-name="Milo"]');
+    delete directoryIntakeStatusCache[directoryIntakeSlot(card)];
+    const read = window.queryAppsScript;
+    window.intakeRequests = [];
+    window.queryAppsScript = (payload, options) => {
+      if (payload.action !== 'get_intake_statuses') return read(payload, options);
+      window.intakeRequests.push(payload);
+      return new Promise(resolve => {
+        window.finishIntake = () => resolve({result:'success', records:[record]});
+      });
+    };
+  }, intake);
+
+  const card = await openProfile(page);
+  const dashboard = page.locator('.directory-dashboard-fused');
+  await expect(dashboard).toHaveAttribute('data-care-profile-loading', 'true');
+  await expect.poll(() => page.evaluate(() => window.intakeRequests.length)).toBe(1);
+
+  await page.evaluate(() => {
+    const card = document.querySelector('.directory-card.is-profile-active');
+    window.repeatedIntakeRead = hydrateDirectoryIntakeStatuses({card, force:true});
+  });
+  fixture.release(intake.stayKey);
+  await expect(dashboard).toHaveAttribute('data-care-profile-loading', 'false');
+  await expect(page.locator('.v1082-stay-panels')).toBeVisible();
+  expect(await page.evaluate(() => window.intakeRequests)).toEqual([
+    {action:'get_intake_statuses', stayIds:[booking.stayId]}
+  ]);
+
+  await page.evaluate(() => {
+    window.finishIntake();
+    return window.repeatedIntakeRead;
+  });
+  await expect(card.locator('[data-directory-intake]')).toContainText('Awaiting owner');
+});
+
 test('Back closes the loading screen and a late profile read cannot restore the closed guest', async ({ page, baseURL }) => {
   const fixture = installReadOnlyRuntimeFixture(page, { holdProfile: true, profileBehavior: () => ({ kind: 'success' }) });
   await openDirectory(page, baseURL, fixture);
