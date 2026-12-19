@@ -10913,39 +10913,67 @@ registerWaffleServiceWorker();
         window.WAFFLE_CARE_SITTER_SUMMARY?.syncCard?.(card);
     }
 
+    const arrivalIntakeFocus = new WeakMap();
+
     function focusArrivalIntake(card, section) {
-        const recordsTab = card.querySelector('[data-care-profile-segment-button="records"]');
         const intake = section?.querySelector('[data-directory-intake]');
-        const action = () => {
-            const primary = card.querySelector('[data-care-owner-link-group]:not([hidden]) [data-p4-dir="owner"]:not(:disabled)');
-            if (primary?.getClientRects().length) return primary;
-            return intake?.querySelector(
-                '[data-create-intake-link]:not(:disabled), [data-care-intake-pdf-link], [data-care-record-retry="intake"]:not(:disabled)'
-            );
-        };
         if (!intake) return null;
-        intake.tabIndex = -1;
-        const identity = getDirectoryProfileReadIdentity(card).cacheKey;
-        const stillCurrent = () => intake.isConnected && card.classList.contains('is-profile-active') &&
-            getDirectoryProfileReadIdentity(card).cacheKey === identity &&
-            (!recordsTab || recordsTab.getAttribute('aria-pressed') === 'true');
-        const placeFocus = () => window.requestAnimationFrame(() => {
-            if (!stillCurrent()) return;
-            const target = action() || intake;
-            target.focus({ preventScroll:true });
-            target.scrollIntoView({ behavior:'instant', block:'center' });
-        });
-        // A deep link can select Records before the app shell reveals it.
         const root = document.documentElement;
-        if (root.dataset.palzLoading !== 'done' && document.getElementById('palzLoadingScreen')) {
-            const reveal = new MutationObserver(() => {
-                if (root.dataset.palzLoading !== 'done') return;
-                reveal.disconnect();
-                placeFocus();
+        const identity = getDirectoryProfileReadIdentity(card).cacheKey;
+        const action = () => card.querySelector('[data-care-owner-link-group]:not([hidden]) [data-p4-dir="owner"]:not(:disabled)');
+        const fallback = () => intake.querySelector(
+            '[data-create-intake-link]:not(:disabled), [data-care-intake-pdf-link], [data-care-record-retry="intake"]:not(:disabled)'
+        );
+        const visible = node => node?.getClientRects().length && getComputedStyle(node).visibility === 'visible';
+
+        arrivalIntakeFocus.get(card)?.abort();
+        const focusScope = new AbortController();
+        arrivalIntakeFocus.set(card, focusScope);
+        intake.tabIndex = -1;
+        let frame = 0;
+        let placed = document.activeElement;
+        const schedule = () => {
+            if (frame) return;
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                if (!card.classList.contains('is-profile-active') || !intake.isConnected ||
+                    getDirectoryProfileReadIdentity(card).cacheKey !== identity) {
+                    focusScope.abort();
+                    return;
+                }
+                const recordsTab = card.querySelector('[data-care-profile-segment-button="records"]');
+                if (recordsTab && recordsTab.getAttribute('aria-pressed') !== 'true') return;
+                const active = document.activeElement;
+                if (active !== document.body && active !== placed) return;
+                const primary = action();
+                const target = visible(primary) ? primary : fallback() || intake;
+                if (target === active || !visible(target)) return;
+                target.focus({ preventScroll: true });
+                if (document.activeElement === target) {
+                    placed = target;
+                    target.scrollIntoView({ behavior: 'instant', block: 'center' });
+                }
             });
-            reveal.observe(root, { attributes:true, attributeFilter:['data-palz-loading'] });
-        } else placeFocus();
-        return action() || intake;
+        };
+        // Startup can move or temporarily hide the link during roster and
+        // profile hydration. Restore focus only while the user has not acted.
+        const observer = new MutationObserver(schedule);
+        observer.observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'hidden'] });
+        observer.observe(root, { attributes: true, attributeFilter: ['data-palz-loading'] });
+        const interaction = { capture: true, once: true, signal: focusScope.signal };
+        const stop = () => focusScope.abort();
+        document.addEventListener('pointerdown', stop, interaction);
+        document.addEventListener('keydown', stop, interaction);
+        document.addEventListener('focusout', schedule, { capture: true, signal: focusScope.signal });
+        const timeout = setTimeout(stop, 5000);
+        focusScope.signal.addEventListener('abort', () => {
+            observer.disconnect();
+            cancelAnimationFrame(frame);
+            clearTimeout(timeout);
+            arrivalIntakeFocus.delete(card);
+        }, { once: true });
+        schedule();
+        return action() || fallback() || intake;
     }
 
     function openCareReadinessTarget(card, action) {

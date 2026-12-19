@@ -283,14 +283,15 @@ test('Detailed Care enlarged text wraps at phone, tablet, and desktop widths in 
 test('Belongings and Photos reuse one verified stay read in the full Care runtime', async ({ page }) => {
   const fixture = await installReadOnlyFixture(page);
   const card = await openFixtureProfile(page, fixture);
-  await card.locator('[data-v11160-tab="belongings"]').click();
+  const belongings = card.getByRole('button', { name: 'Belongings', exact: true });
+  const overview = card.getByRole('button', { name: 'Overview', exact: true });
+  await belongings.click();
   await expect(card.locator('[data-directory-detail="belongings"]')).toHaveAttribute('data-detail-loaded', 'true');
-  await card.locator('[data-v11160-tab="media"]').click();
-  await expect(card.locator('[data-v110-media-host] .v110-media-heading h4')).toHaveText('Photos');
-  await expect(card.locator('[data-v110-media-host] .v110-media-heading p')).toHaveText('Profile photos follow the dog; stay and belongings photos belong to this visit.');
+  await expect(card.getByRole('heading', { name: 'Saved items' })).toBeVisible();
+  await expect(card.getByText('No belongings photos saved. Use Add Photos to add one.')).toBeVisible();
   expect(fixture.actions.filter(item => item.action === 'get_guest_belongings')).toHaveLength(1);
-  await card.locator('[data-v11160-tab="belongings"]').click();
-  await card.locator('[data-v11160-tab="media"]').click();
+  await overview.click();
+  await belongings.click();
   expect(fixture.actions.filter(item => item.action === 'get_guest_belongings')).toHaveLength(1);
   assertNoUnexpectedBackendRequests(fixture);
 });
@@ -334,7 +335,7 @@ test('an exact Today link loads the profile alongside the roster on mobile', asy
   const fixture = await installReadOnlyFixture(page, { directoryGate });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(new Date('2026-10-13T12:00:00.000Z'));
-  const query = new URLSearchParams({ stayKey: fixture.stayKey, stayId, dogId });
+  const query = new URLSearchParams({ stayKey: fixture.stayKey, stayId, dogId, prearrival: 'intake' });
   const profileReads = () => fixture.actions.filter(item => item.action === 'get_guest_profile');
 
   try {
@@ -349,6 +350,7 @@ test('an exact Today link loads the profile alongside the roster on mobile', asy
     const profile = page.locator('.directory-card.is-profile-active');
     await expect(profile).toBeVisible();
     await expect(profile.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
+    await expect(profile.getByRole('button', { name: /^Prepare new form/ })).toBeFocused();
     expect(profileReads()).toHaveLength(1);
     assertNoUnexpectedBackendRequests(fixture);
   } finally { releaseDirectory(); }
