@@ -12073,6 +12073,7 @@ registerWaffleServiceWorker();
                 if (cachedRendered && readIsCurrent()) {
                     const freshNetworkRecord = meta.fresh === true;
                     setDirectoryProfileReadStatus(details, freshNetworkRecord ? 'fresh' : 'refreshing', freshNetworkRecord ? 'Care details updated' : 'Saved details shown · refreshing');
+                    options.onCachedReady?.();
                 }
             };
             const swr = typeof window !== 'undefined' && window.WAFFLE_CARE_PROFILE_READS?.read
@@ -13367,6 +13368,13 @@ registerWaffleServiceWorker();
                 '[data-directory-detail="profile"]'
             );
 
+        const clearProfileLoader = () => {
+            if (profileDashboard?.dataset.careProfileLoadToken !== profileLoadToken) return;
+            profileDashboard.dataset.careProfileLoading = 'false';
+            const title = profileLoadingScreen?.querySelector('[data-care-profile-loading-title]');
+            if (title) title.textContent = '';
+        };
+
         // The Records tab owns its intake loading state. The profile can open
         // as soon as its own details settle.
         void hydrateDirectoryIntakeStatuses({ card, force: options.force === true })
@@ -13381,8 +13389,10 @@ registerWaffleServiceWorker();
                 card,
                 profileSection,
                 {
-                    force:
-                        options.force === true
+                    force: options.force === true,
+                    onCachedReady: () => {
+                        if (isCurrentProfile()) clearProfileLoader();
+                    }
                 }
             ).catch(error =>
                 console.error(error)
@@ -13392,13 +13402,7 @@ registerWaffleServiceWorker();
         try {
             await profileLoad;
         } finally {
-            if (profileDashboard?.dataset.careProfileLoadToken === profileLoadToken) {
-                profileDashboard.dataset.careProfileLoading = 'false';
-                if (profileLoadingScreen) {
-                    const title = profileLoadingScreen.querySelector('[data-care-profile-loading-title]');
-                    if (title) title.textContent = '';
-                }
-            }
+            clearProfileLoader();
         }
 
         if (!isCurrentProfile()) return;

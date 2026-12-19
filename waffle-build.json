@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.19.01",
-  "releaseName": "Faster Care Profiles and Intake",
+  "assetRevision": "2026.12.19.02",
+  "releaseName": "Cached Care Profiles Stay Usable",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,
