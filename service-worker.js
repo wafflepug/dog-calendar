@@ -1,6 +1,6 @@
 /* Waffle House Boarding — recovery service worker */
 
-const WAFFLE_SW_VERSION = 'v11.4.258-app-ui-2026.12.20.02';
+const WAFFLE_SW_VERSION = 'v11.4.259-app-ui-2026.12.20.03';
 const WAFFLE_CACHE_PREFIX = 'waffle-house-';
 const APP_SHELL_CACHE = `${WAFFLE_CACHE_PREFIX}shell-${WAFFLE_SW_VERSION}`;
 const RUNTIME_CACHE = `${WAFFLE_CACHE_PREFIX}runtime-${WAFFLE_SW_VERSION}`;
@@ -8,6 +8,7 @@ const RUNTIME_CACHE = `${WAFFLE_CACHE_PREFIX}runtime-${WAFFLE_SW_VERSION}`;
 const APP_SHELL = [
   './',
   './index.html',
+  './assets/vendor/fullcalendar-6.1.8.min.js',
   './directory.html',
   './reminders.html',
   './audit.html',
@@ -26,45 +27,45 @@ const APP_SHELL = [
   './assets/palz-loading-ball.gif?v=2',
   './assets/palz-loading-tumble.gif?v=2',
   './assets/palz-loading-sleep.png',
-  './palz-icons.js?build=2026.08.28.01&rev=2026.12.20.02',
-  './palz-sales.js?build=2026.08.28.01&rev=2026.12.20.02',
-  './palz-sales.css?rev=2026.12.20.02',
-  './sitter-planning.js?build=2026.08.28.01&rev=2026.12.20.02',
+  './palz-icons.js?build=2026.08.28.01&rev=2026.12.20.03',
+  './palz-sales.js?build=2026.08.28.01&rev=2026.12.20.03',
+  './palz-sales.css?rev=2026.12.20.03',
+  './sitter-planning.js?build=2026.08.28.01&rev=2026.12.20.03',
   './waffle-release.json',
-'./waffle-bootstrap.js?v=2026.08.28.01&rev=2026.12.20.02',
+'./waffle-bootstrap.js?v=2026.08.28.01&rev=2026.12.20.03',
   './waffle-diagnostics.js?build=2026.08.28.01',
   './waffle-csv.js?build=2026.08.28.01&rev=2026.11.15.01',
   './care-profile-performance.js?build=2026.08.28.01&rev=2026.11.15.01',
   './care-startup-priority.js?build=2026.08.28.01&rev=2026.11.15.01',
-  './care-schedule.js?build=2026.08.28.01&rev=2026.12.20.02',
+  './care-schedule.js?build=2026.08.28.01&rev=2026.12.20.03',
   './owner-handoff.js?build=2026.08.28.01&rev=2026.11.15.01',
-  './care-intake-status.js?build=2026.08.28.01&rev=2026.12.20.02',
+  './care-intake-status.js?build=2026.08.28.01&rev=2026.12.20.03',
   './care-arrival-ready.js?build=2026.08.28.01&rev=2026.11.15.01',
   './care-roster-focus.js?build=2026.08.28.01&rev=2026.11.15.01',
   './care-departure-message.js?build=2026.08.28.01&rev=2026.11.15.01',
   './desktop-home-layout.js?build=2026.08.28.01&rev=2026.11.15.01',
   './desktop-home-layout.css?rev=2026.11.15.01',
-  './calendar.js?build=2026.08.28.01&rev=2026.12.20.02',
+  './calendar.js?build=2026.08.28.01&rev=2026.12.20.03',
   './care.js?build=2026.08.28.01',
-  './care-mobile-clarity.css?rev=2026.12.20.02',
+  './care-mobile-clarity.css?rev=2026.12.20.03',
   './care-sitter-summary.js?build=2026.08.28.01&rev=2026.11.15.01',
-  './care-routine-log.js?build=2026.08.28.01&rev=2026.12.20.02',
-  './care-profile-segments.js?build=2026.08.28.01&rev=2026.12.20.02',
+  './care-routine-log.js?build=2026.08.28.01&rev=2026.12.20.03',
+  './care-profile-segments.js?build=2026.08.28.01&rev=2026.12.20.03',
   './organiser.js?build=2026.08.28.01&rev=2026.11.15.01',
   './organiser.css?build=2026.08.28.01',
   './floorplan.js?build=2026.08.28.01&rev=2026.11.15.01',
   './floorplan.css?build=2026.08.28.01',
   './floorplan-area-labels.js?build=2026.08.28.01',
   './logs.js?build=2026.08.28.01',
-  './waffle-ui.js?build=2026.08.28.01&rev=2026.12.20.02',
-  './waffle-ai.js?build=2026.08.28.01&rev=2026.12.20.02',
+  './waffle-ui.js?build=2026.08.28.01&rev=2026.12.20.03',
+  './waffle-ai.js?build=2026.08.28.01&rev=2026.12.20.03',
   './phase4.js?build=2026.08.28.01',
   './phase4-core.js?build=2026.08.28.01&rev=2026.11.15.01',
   './booking-plan.js?build=2026.08.28.01&rev=2026.11.15.01',
-  './phase4-booking.js?build=2026.08.28.01&rev=2026.12.20.02',
+  './phase4-booking.js?build=2026.08.28.01&rev=2026.12.20.03',
   './phase4-operations.js?build=2026.08.28.01',
   './phase4-ai-actions.js?build=2026.08.28.01',
-'./waffle-runtime.css?v=2026.08.28.01&rev=2026.12.20.02',
+'./waffle-runtime.css?v=2026.08.28.01&rev=2026.12.20.03',
   './waffle-maintenance-v2.webp?v=2026.08.28.02',
   './waffle-logo.png',
   './waffle-logo-dark.png',
@@ -77,11 +78,6 @@ const APP_SHELL = [
   './pwa-maskable-512.png?v=2026.11.15.01',
   './pwa-apple-touch-icon.png?v=2026.11.15.01',
   './waffle-firebase-config.js?build=2026.08.28.01'
-];
-
-const OPTIONAL_EXTERNAL_ASSETS = [
-  'https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.css',
-  'https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js'
 ];
 
 let waffleMessaging = null;
@@ -145,15 +141,6 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(APP_SHELL_CACHE);
     await cache.addAll(APP_SHELL);
-    const runtime = await caches.open(RUNTIME_CACHE);
-    await Promise.allSettled(
-      OPTIONAL_EXTERNAL_ASSETS.map(async url => {
-        const response = await fetch(url, { cache: 'reload' });
-        if (response && (response.ok || response.type === 'opaque')) {
-          await runtime.put(url, response.clone());
-        }
-      })
-    );
     await self.skipWaiting();
   })());
 });

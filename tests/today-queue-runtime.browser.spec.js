@@ -92,6 +92,12 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   for (const width of [320,390,1440]) {
     await page.setViewportSize({width,height:900});
     const url = `${baseURL}/index.html?view=today&ownerWorkflowFixture=1`;
+    const calendarRequests = [];
+    page.on('request', request => {
+      if (/fullcalendar.*\.(js|css)(\?|$)/.test(request.url())) calendarRequests.push(request.url());
+    });
+    // A cold Today launch should work even when the old calendar CDN is unreachable.
+    await page.route('https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/**', route => route.abort());
     if (width === 320) {
       let release;
       deferredStartup = new Promise(resolve => { release = resolve; });
@@ -137,6 +143,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
     await expect(queue.locator('[data-today-open-meet] img')).toHaveAttribute('src', /fixture-scout\.svg$/, {timeout:12000});
     await expect(queue).toBeVisible();
     await expect(queue.getByRole('button', {name:'Check-in Milo'})).toBeVisible();
+    expect(calendarRequests).toEqual([new URL('/assets/vendor/fullcalendar-6.1.8.min.js', baseURL).href]);
     const arrivalPhoto = queue.getByRole('link', {name:/Open Milo care profile/}).locator('.wh-home-portrait img');
     await expect(arrivalPhoto).toHaveAttribute('src', /fixture-milo\.svg$/);
     await expect.poll(() => arrivalPhoto.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);

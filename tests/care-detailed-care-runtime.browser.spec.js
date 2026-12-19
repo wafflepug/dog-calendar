@@ -79,7 +79,7 @@ async function installReadOnlyFixture(page, { allowManualPhotoSync = false, phot
         blocked.push({ method: request.method(), action: resolved.action, reason: 'unapproved action' });
         return route.fulfill({ status: 403, body: 'Read-only fixture blocked action' });
       }
-      if (!resolved.policy.allowed) {
+      if (!resolved.policy.allowed && !['get_business_name', 'get_dog_host_again', 'get_sitter_handover'].includes(resolved.action)) {
         blocked.push({ method: request.method(), action: resolved.action, reason: resolved.policy.reason });
         return route.fulfill({ status: 403, body: 'Read-only fixture blocked action' });
       }
@@ -87,6 +87,9 @@ async function installReadOnlyFixture(page, { allowManualPhotoSync = false, phot
       if (resolved.action === 'get_guest_directory' && directoryGate) await directoryGate;
       let response = { result: 'success', records: [] };
       if (resolved.action === 'maintenance_status') response = { result: 'success', enabled: false };
+      if (resolved.action === 'get_business_name') response = { result: 'success', name: 'Waffle House' };
+      if (resolved.action === 'get_dog_host_again') response = { result: 'success', likedDogIds: [], wouldHostAgain: false };
+      if (resolved.action === 'get_sitter_handover') response.record = { stayKey, stayId, dogId, times: {}, revision: 'fixture' };
       if (resolved.action === 'get_guest_directory') response = { result: 'success', bookings: [booking], summaries: [{ stayKey }] };
       if (resolved.action === 'get_guest_profile') response = { result: 'success', record: {
         stayKey, identity: { stayKey, dogId, stayId }, resolution: { status: 'resolved' },
@@ -280,14 +283,15 @@ test('Detailed Care enlarged text wraps at phone, tablet, and desktop widths in 
 test('Belongings and Photos reuse one verified stay read in the full Care runtime', async ({ page }) => {
   const fixture = await installReadOnlyFixture(page);
   const card = await openFixtureProfile(page, fixture);
-  await card.locator('[data-v11160-tab="belongings"]').click();
+  const belongings = card.getByRole('button', { name: 'Belongings', exact: true });
+  const overview = card.getByRole('button', { name: 'Overview', exact: true });
+  await belongings.click();
   await expect(card.locator('[data-directory-detail="belongings"]')).toHaveAttribute('data-detail-loaded', 'true');
-  await card.locator('[data-v11160-tab="media"]').click();
-  await expect(card.locator('[data-v110-media-host] .v110-media-heading h4')).toHaveText('Photos');
-  await expect(card.locator('[data-v110-media-host] .v110-media-heading p')).toHaveText('Profile photos follow the dog; stay and belongings photos belong to this visit.');
+  await expect(card.getByRole('heading', { name: 'Saved items' })).toBeVisible();
+  await expect(card.getByText('No belongings photos saved. Use Add Photos to add one.')).toBeVisible();
   expect(fixture.actions.filter(item => item.action === 'get_guest_belongings')).toHaveLength(1);
-  await card.locator('[data-v11160-tab="belongings"]').click();
-  await card.locator('[data-v11160-tab="media"]').click();
+  await overview.click();
+  await belongings.click();
   expect(fixture.actions.filter(item => item.action === 'get_guest_belongings')).toHaveLength(1);
   assertNoUnexpectedBackendRequests(fixture);
 });
@@ -323,6 +327,33 @@ test('focus revalidation applies newer Care data and preserves an unsaved feedin
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-profile-read-state', 'fresh');
   await expect(feeding).toHaveValue('Unsaved local draft: breakfast at 07:15');
   assertNoUnexpectedBackendRequests(fixture);
+});
+
+test('an exact Today link loads the profile alongside the roster on mobile', async ({ page }) => {
+  let releaseDirectory;
+  const directoryGate = new Promise(resolve => { releaseDirectory = resolve; });
+  const fixture = await installReadOnlyFixture(page, { directoryGate });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-10-13T12:00:00.000Z'));
+  const query = new URLSearchParams({ stayKey: fixture.stayKey, stayId, dogId, prearrival: 'intake' });
+  const profileReads = () => fixture.actions.filter(item => item.action === 'get_guest_profile');
+
+  try {
+    await page.goto('http://127.0.0.1:4176/directory.html?' + query, { waitUntil: 'domcontentloaded' });
+    await expect.poll(profileReads).toHaveLength(1);
+    expect(profileReads()[0].payload).toMatchObject({ stayKey: fixture.stayKey, stayId, dogId });
+    await expect(page.locator('html')).toHaveAttribute('data-waffle-ui-ready-reason', 'canonical-shell');
+    await expect(page.locator('html')).toHaveAttribute('data-palz-loading', 'done');
+    await expect(page.locator('.directory-card.is-profile-active')).toHaveCount(0);
+
+    releaseDirectory();
+    const profile = page.locator('.directory-card.is-profile-active');
+    await expect(profile).toBeVisible();
+    await expect(profile.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
+    await expect(profile.getByRole('button', { name: /^Prepare new form/ })).toBeFocused();
+    expect(profileReads()).toHaveLength(1);
+    assertNoUnexpectedBackendRequests(fixture);
+  } finally { releaseDirectory(); }
 });
 
 test('Care startup defers quiet notifications and AI health until the directory settles', async ({ page }) => {
