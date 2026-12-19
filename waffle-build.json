@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.20.02",
-  "releaseName": "Faster Today Actions and Quieter Refreshes",
+  "assetRevision": "2026.12.20.03",
+  "releaseName": "Faster Pet Profiles and Today Startup",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

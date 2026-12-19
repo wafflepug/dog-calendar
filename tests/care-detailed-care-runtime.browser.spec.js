@@ -325,6 +325,32 @@ test('focus revalidation applies newer Care data and preserves an unsaved feedin
   assertNoUnexpectedBackendRequests(fixture);
 });
 
+test('an exact Today link loads the profile alongside the roster on mobile', async ({ page }) => {
+  let releaseDirectory;
+  const directoryGate = new Promise(resolve => { releaseDirectory = resolve; });
+  const fixture = await installReadOnlyFixture(page, { directoryGate });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-10-13T12:00:00.000Z'));
+  const query = new URLSearchParams({ stayKey: fixture.stayKey, stayId, dogId });
+  const profileReads = () => fixture.actions.filter(item => item.action === 'get_guest_profile');
+
+  try {
+    await page.goto('http://127.0.0.1:4176/directory.html?' + query, { waitUntil: 'domcontentloaded' });
+    await expect.poll(profileReads).toHaveLength(1);
+    expect(profileReads()[0].payload).toMatchObject({ stayKey: fixture.stayKey, stayId, dogId });
+    await expect(page.locator('html')).toHaveAttribute('data-waffle-ui-ready-reason', 'canonical-shell');
+    await expect(page.locator('html')).toHaveAttribute('data-palz-loading', 'done');
+    await expect(page.locator('.directory-card.is-profile-active')).toHaveCount(0);
+
+    releaseDirectory();
+    const profile = page.locator('.directory-card.is-profile-active');
+    await expect(profile).toBeVisible();
+    await expect(profile.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
+    expect(profileReads()).toHaveLength(1);
+    assertNoUnexpectedBackendRequests(fixture);
+  } finally { releaseDirectory(); }
+});
+
 test('Care startup defers quiet notifications and AI health until the directory settles', async ({ page }) => {
   let releaseDirectory;
   const directoryGate = new Promise(resolve => { releaseDirectory = resolve; });

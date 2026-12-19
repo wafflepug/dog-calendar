@@ -5346,11 +5346,12 @@ function maybeOpenDirectoryPushDeepLink() {
     const dogId = String(params.get('dogId') || '').trim();
     if (!stayKey) return;
     const selectionVersion = directoryProfileStartupSelectionVersion;
-    if (params.has('pet')) {
+    if (stayId && dogId && window.WAFFLE_DIRECTORY_PROFILE_NAV.isCurrent(selectionVersion)) {
+        // Today and notification links both carry exact IDs. Start the shared
+        // profile read while the directory resolves which card to open.
         const identity = document.createElement('div');
         Object.assign(identity.dataset, { directoryStayKey: stayKey, directoryStayId: stayId, directoryDogId: dogId });
-        const exact = getDirectoryProfileReadIdentity(identity);
-        if (exact.valid && exact.stayId && exact.dogId) {
+        if (getDirectoryProfileReadIdentity(identity).valid) {
             void window.WAFFLE_CARE_PROFILE_READS?.read(identity).catch(() => {});
         }
     }

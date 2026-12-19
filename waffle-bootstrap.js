@@ -13,7 +13,7 @@
 
   const BUILD = '2026.08.28.01';
   // Increment with coordinated shell releases so entry pages and SW stay aligned.
-  const ASSET_REVISION = '2026.12.20.02';
+  const ASSET_REVISION = '2026.12.20.03';
   window.WAFFLE_ASSET_REVISION = ASSET_REVISION;
   const ENDPOINT = 'https://script.google.com/macros/s/AKfycbwn4HL49K9c3AZbXJRUjPw3UYWxJt8DmqXwMnTytyqdSstj3ZIJwWdDEC2IsBjetOf3pw/exec';
   const RUNTIME = [
@@ -97,10 +97,12 @@
 
     const bottomNav = document.getElementById('wh75MobileBottomNav');
     const menuButton = document.getElementById('wh75MenuButton');
-    const headerRail = document.getElementById('wh80MobileHeaderRail');
-    if (!bottomNav || !menuButton || !headerRail) return false;
+    const topbar = document.getElementById('wh75MobileTopbar');
+    if (!bottomNav || !menuButton || !topbar?.contains(menuButton) ||
+        !topbar.querySelector('[data-wh-sitter-calendar-notifications]')) return false;
 
     const page = String(window.WAFFLE_PAGE || document.body.dataset?.wafflePage || '');
+    if (page === 'directory' && !window.WAFFLE_CARE_CANONICAL) return false;
     if (page === 'calendar') {
       const view = String(document.body.dataset?.wh75MobileView || '');
       if (!view) return false;
@@ -329,6 +331,7 @@
     checkBuild();
   }
 
+  window.addEventListener('waffle:care-canonical-ready', checkFirstPaintReady, { once:true });
   document.addEventListener('DOMContentLoaded', checkFirstPaintReady, { once:true });
   window.addEventListener('pageshow', event => {
     // The initial pageshow follows DOMContentLoaded, so checking again here
