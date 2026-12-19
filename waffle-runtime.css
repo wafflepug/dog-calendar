@@ -4527,8 +4527,8 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-
   }
 }
 
-[data-meet-field-error] { color: #a52b35; font-size: .875rem; font-weight: 600; }
-body.dark-theme [data-meet-field-error] { color: #fca5a5; }
+:is([data-meet-field-error], [data-meet-save-error]) { color: #a52b35; font-size: .875rem; font-weight: 600; }
+body.dark-theme :is([data-meet-field-error], [data-meet-save-error]) { color: #fca5a5; }
 #customBookingModal input[aria-invalid="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
 
 @media (max-width: 820px) {
