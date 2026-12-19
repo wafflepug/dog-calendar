@@ -171,6 +171,10 @@ function v108ShowMutationFollowUp(response) {
 
 async function v108MutationCall(raw, payload, options, transport) {
     const action = String(payload?.action || '');
+    if (action === 'update' && payload.startDate) {
+        if (navigator.onLine === false) throw new Error('Reconnect to the internet before rescheduling this Meet & Greet.');
+        return raw(payload, options);
+    }
     const queueable = V108_QUEUE_ACTIONS.has(action);
     if (!queueable && !V108_STABLE_STAY_ACTIONS.has(action)) return raw(payload, options);
     const prepared = v108PrepareMutation(payload);

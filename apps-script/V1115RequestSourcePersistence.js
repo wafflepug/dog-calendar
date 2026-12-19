@@ -1,6 +1,6 @@
 /* ========================================================================
  * WAFFLE HOUSE V11.1.5 — REQUEST SOURCE PERSISTENCE GAP
- * The Meet & Greet UI sends requestSource through legacy create/update actions.
+ * The Meet & Greet UI sends requestSource through the legacy create action.
  * Persist it in the shared Request Source column as well.
  * ======================================================================== */
 
@@ -13,7 +13,7 @@ processSheetAction_ = function(data) {
   if (
     result &&
     Number(result.row || 0) >= 2 &&
-    (action === "create" || action === "update") &&
+    action === "create" &&
     String(data.requestSource || "").trim()
   ) {
     storeWaffleRequestSource_(getTargetSheet_(), result.row, data.requestSource);

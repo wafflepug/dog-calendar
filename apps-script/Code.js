@@ -5663,39 +5663,43 @@ function processSheetAction_(data) {
     // 7. UPDATE MEET & GREET
     // ----------------------------------------------------
     else if (data.action === "update") {
-      var updateMeetRow = findBookingRow_(
-        rows,
-        "Meet & Greet",
-        data.originalDogName || data.dogName,
-        data.originalStartDate || data.startDate,
-        ""
-      );
-
-      if (updateMeetRow === -1) {
-        throw new Error("Meet & Greet could not be found for update.");
-      }
-
-      var meetBefore = auditBookingSnapshotFromSheetRow_(
-        sheet,
-        updateMeetRow
-      );
-
-      sheet.getRange(updateMeetRow, 2).setValue(data.dogName || "");
-      sheet.getRange(updateMeetRow, 3).setValue(data.breed || "");
-      if (Object.prototype.hasOwnProperty.call(data, "ownerName")) {
-        sheet.getRange(updateMeetRow, 6).setValue(String(data.ownerName || "").trim().replace(/^=/, "'="));
-      }
+      var updateMeetRow = findMeetGreetForEdit_(sheet, rows, data);
+      var meetBefore = auditBookingSnapshotFromSheetRow_(sheet, updateMeetRow);
+      meetBefore.requestSource = readWaffleRequestSource_(sheet, updateMeetRow);
+      var date = Object.prototype.hasOwnProperty.call(data, "startDate")
+        ? normalizeMeetGreetEditDate_(data.startDate) : "";
+      var hasTime = Object.prototype.hasOwnProperty.call(data, "time");
+      var time = hasTime ? String(data.time || "").trim() : "";
+      if (hasTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("Enter a valid Meet & Greet time.");
+      if (!String(data.dogName || "").trim()) throw new Error("Pet name is required.");
+      var requestSource = String(data.requestSource || "").trim()
+        ? normalizeWaffleRequestSource_(data.requestSource) : "";
+      var meetFields = sheet.getRange(updateMeetRow, 2, 1, 9);
+      var values = rows[updateMeetRow - 1].slice(1, 10);
+      var formulas = meetFields.getFormulas()[0];
+      values = values.map(function(value, index) { return formulas[index] || value; });
+      values[0] = String(data.dogName).trim().replace(/^=/, "'=");
+      values[1] = String(data.breed || "").trim().replace(/^=/, "'=");
+      if (date) values[2] = values[3] = date;
+      if (Object.prototype.hasOwnProperty.call(data, "ownerName")) values[4] = String(data.ownerName || "").trim().replace(/^=/, "'=");
       if (Object.prototype.hasOwnProperty.call(data, "phone")) {
-        phoneTextCell_(sheet, updateMeetRow, 7)
-          .setValue(String(data.phone || "").trim().replace(/^=/, "'="));
+        phoneTextCell_(sheet, updateMeetRow, 7);
+        values[5] = String(data.phone || "").trim().replace(/^=/, "'=");
       }
-      sheet.getRange(updateMeetRow, 10).setValue(data.notes || "");
+      if (hasTime) {
+        var previousNotes = String(meetBefore.notes || "").trim();
+        var oldTime = /\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*(?:AM|PM)\b)?/i;
+        values[8] = oldTime.test(previousNotes)
+          ? previousNotes.replace(oldTime, time).replace(/^=/, "'=")
+          : "Meet & Greet scheduled at " + time + (previousNotes ? "\n" + previousNotes : "");
+      } else if (Object.prototype.hasOwnProperty.call(data, "notes")) values[8] = String(data.notes || "").replace(/^=/, "'=");
+      meetFields.setValues([values]);
+      if (requestSource) storeWaffleRequestSource_(sheet, updateMeetRow, requestSource);
       result.row = updateMeetRow;
-
-      var meetAfter = auditBookingSnapshotFromSheetRow_(
-        sheet,
-        updateMeetRow
-      );
+      var meetAfter = auditBookingSnapshotFromSheetRow_(sheet, updateMeetRow);
+      meetAfter.requestSource = requestSource || meetBefore.requestSource;
+      result.previousBooking = meetBefore;
+      result.booking = meetAfter;
 
       var meetChanges = auditObjectChangedFields_(
         meetBefore,
@@ -16644,6 +16648,36 @@ function migrateBelongingsIdentityForGuest_(
   return true;
 }
 
+
+function normalizeMeetGreetEditDate_(value) {
+  var date = String(value || "").trim();
+  var parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + "T00:00:00Z") : null;
+  if (!parsed || isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    throw new Error("Enter a valid Meet & Greet date.");
+  }
+  return date;
+}
+
+function findMeetGreetForEdit_(sheet, rows, data) {
+  var name = String(data.originalDogName || data.dogName || "").trim().toLowerCase();
+  var date = normalizeDateValue_(data.originalStartDate || data.startDate);
+  var rowById = data.stayId ? findStayRowByIdV11225_(sheet, data.stayId) : null;
+  var matchOriginalNotes = Object.prototype.hasOwnProperty.call(data, "originalNotes");
+  var originalNotes = String(data.originalNotes || "").trim();
+  var matches = [];
+  if (!name || !date) throw new Error("The original Meet & Greet details are missing. Reopen it and try again.");
+  rows.slice(1).forEach(function(values, index) {
+    var row = index + 2;
+    if ((rowById !== null && row !== rowById) ||
+        String(values[11] || "").trim().toLowerCase() !== "meet & greet" ||
+        String(values[1] || "").trim().toLowerCase() !== name ||
+        normalizeDateValue_(values[3]) !== date ||
+        (matchOriginalNotes && String(values[9] || "").trim() !== originalNotes)) return;
+    matches.push(row);
+  });
+  if (matches.length !== 1) throw new Error("This Meet & Greet changed or could not be uniquely identified. Refresh the Calendar and reopen it.");
+  return matches[0];
+}
 
 function findBookingRow_(rows, bookingType, dogName, startDate, endDate) {
   var targetType = String(bookingType || "").trim().toLowerCase();

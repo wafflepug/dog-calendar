@@ -273,3 +273,87 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   expect(writes).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('Meet & Greet rescheduling saves a legacy appointment and survives a stale calendar refresh', async ({page, baseURL}, testInfo) => {
+  await page.clock.setFixedTime(new Date('2026-10-16T02:00:00Z'));
+  await page.setViewportSize({width:390,height:844});
+  const booking = { dogName:'Scout', breed:'Collie', startDate:'2026-10-16', endDate:'2026-10-16',
+    ownerName:'', phone:'', notes:'Meet at 10:30', bookingType:'Meet & Greet', stayId:'', requestSource:'Facebook' };
+  let saved = booking;
+  let writes = [];
+  let reply;
+  let acceptWrite = false;
+  let published = false;
+  const csv = entry => [
+    'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type,Request Source',
+    ['2026-10-12',entry.dogName,entry.breed,entry.startDate,entry.endDate,entry.ownerName,entry.phone,'','',entry.notes,'',entry.bookingType,entry.requestSource].join(',')
+  ].join('\n');
+
+  await page.route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === baseURL) return route.continue();
+    if (url.hostname === 'docs.google.com' && url.searchParams.get('output') === 'csv') {
+      return route.fulfill({ contentType:'text/csv', body:csv(published ? saved : booking) });
+    }
+    if (url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('fullcalendar')) {
+      return route.fulfill({ contentType:'application/javascript', body:calendar });
+    }
+    if (url.hostname === 'script.google.com') {
+      const payload = JSON.parse(url.searchParams.get('payload') || '{}');
+      const callback = url.searchParams.get('callback');
+      let result = {result:'success', records:[], bookings:[], summaries:[], checks:[]};
+      if (payload.action === 'update') {
+        writes.push(payload);
+        if (!acceptWrite) result = {result:'error', error:'Schedule could not be saved. Please retry.'};
+        else {
+          await new Promise(resolve => { reply = resolve; });
+          saved = {...booking, startDate:payload.startDate, endDate:payload.endDate, notes:'Meet at ' + payload.time};
+          result = {result:'success', row:2, previousBooking:booking, booking:saved};
+        }
+      }
+      return route.fulfill({contentType:'application/javascript',body:callback ? `${callback}(${JSON.stringify(result)});` : JSON.stringify(result)});
+    }
+    return route.fulfill({body:'',contentType:request.resourceType()==='script'?'application/javascript':'text/css'});
+  });
+  await page.goto(`${baseURL}/index.html?view=today`, {waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
+  const trigger = page.getByRole('button', {name:/^Open Scout Meet & Greet/});
+  await trigger.click();
+  const modal = page.locator('#customBookingModal');
+  await modal.getByRole('button',{name:'Edit',exact:true}).click();
+  await modal.locator('#modalBookingDate').fill('2026-10-19');
+  await modal.locator('#modalBookingTime').fill('2:45 PM');
+  const save = modal.getByRole('button',{name:'Save',exact:true});
+  await save.click();
+  await expect(modal.locator('[data-meet-save-error]')).toHaveText('Schedule could not be saved. Please retry.');
+  await expect(modal.locator('#modalBookingDate')).toHaveValue('2026-10-19');
+  expect(writes[0]).toMatchObject({originalDogName:'Scout',originalStartDate:'2026-10-16',originalNotes:'Meet at 10:30',
+    startDate:'2026-10-19',endDate:'2026-10-19',time:'14:45',ownerName:'',phone:''});
+
+  acceptWrite = true;
+  await save.click();
+  await expect(modal.getByRole('button',{name:'Saving…'})).toBeDisabled();
+  await expect(modal).toBeVisible();
+  await expect.poll(() => typeof reply).toBe('function');
+  reply();
+  await expect(modal).toBeHidden();
+  await expect(trigger).toHaveCount(0);
+
+  const readCalendar = () => page.evaluate(() => globalCalendar.getEvents()
+    .filter(event => event.extendedProps.isMeetGreet)
+    .map(event => [event.extendedProps.dogName, v10EventRawDates(event).start, event.extendedProps.time]));
+  await page.evaluate(() => syncSpreadsheetData());
+  await expect.poll(readCalendar).toEqual([['Scout','2026-10-19','14:45']]);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect.poll(readCalendar).toEqual([['Scout','2026-10-19','14:45']]);
+  published = true;
+  await page.evaluate(() => syncSpreadsheetData());
+  await expect.poll(readCalendar).toEqual([['Scout','2026-10-19','14:45']]);
+  expect(await page.evaluate(() => getLocalArray('savedMeetGreetEdits'))).toEqual([]);
+  expect(writes).toHaveLength(2);
+  if (process.env.PALZ_MEET_SCREENSHOT && testInfo.project.name === 'chromium') {
+    await page.evaluate(() => openV10MeetGreetView(globalCalendar.getEvents().find(event => event.extendedProps.isMeetGreet)));
+    await modal.locator('.modal-content-panel').screenshot({path:process.env.PALZ_MEET_SCREENSHOT});
+  }
+});
