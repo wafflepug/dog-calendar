@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.19.03",
-  "releaseName": "Meet & Greet Rescheduling",
+  "assetRevision": "2026.12.20.01",
+  "releaseName": "Faster Intake Review from Today",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

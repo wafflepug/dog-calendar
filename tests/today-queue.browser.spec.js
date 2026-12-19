@@ -283,6 +283,7 @@ test('raw CSV and FullCalendar Meet & Greet shapes share the exact queue identit
 });
 
 test('directory deep links require stable IDs to match and refuse ambiguous legacy keys', async ({ page }) => {
+  await page.clock.install();
   await page.route('https://today.test/**', route => route.fulfill({ body: '<body></body>' }));
   await page.goto('https://today.test/directory.html?stayKey=shared');
   const selector = app.slice(app.indexOf('function getDirectoryProfileCard(stayKey'), app.indexOf('function getDirectoryWindowScrollTop()'));
@@ -293,15 +294,13 @@ test('directory deep links require stable IDs to match and refuse ambiguous lega
     ${deepLink}
     window.openedCards = [];
     window.openDirectoryGuestProfile = card => { window.openedCards.push(card.dataset.directoryDogId); return Promise.resolve(); };
-    window.setInterval = callback => { window.retryTimer = callback; return 1; };
-    window.clearInterval = () => {};
     document.body.innerHTML = '<p id="directory-roster-summary">2 guests</p><article class="directory-card" data-directory-stay-key="shared" data-directory-stay-id="stay-a" data-directory-dog-id="dog-a"></article><article class="directory-card" data-directory-stay-key="shared" data-directory-stay-id="stay-b" data-directory-dog-id="dog-b"></article>';
     window.legacyLookup = getDirectoryProfileCard('shared')?.dataset.directoryDogId || '';
     window.strictLegacyLookup = getDirectoryProfileCard('shared', '', '', true);
     maybeOpenDirectoryPushDeepLink();
   ` });
   await expect.poll(() => page.evaluate(() => window.openedCards)).toEqual([]);
-  await page.evaluate(() => { for (let attempt = 0; attempt < 20; attempt++) window.retryTimer(); });
+  await page.clock.runFor(10000);
   await expect(page.locator('#directory-roster-summary [data-directory-push-link-status]')).toHaveText('The linked stay could not be opened. Find the guest by Dog ID or refresh the list.');
   await expect(page.evaluate(() => window.legacyLookup)).resolves.toBe('dog-a');
   await expect(page.evaluate(() => window.strictLegacyLookup)).resolves.toBeNull();
@@ -312,12 +311,12 @@ test('directory deep links require stable IDs to match and refuse ambiguous lega
     ${deepLink}
     window.openedCards = [];
     window.openDirectoryGuestProfile = card => { window.openedCards.push(card.dataset.directoryDogId); return Promise.resolve(); };
-    window.setInterval = callback => { window.retryTimer = callback; return 1; };
-    window.clearInterval = () => {};
     document.body.innerHTML = '<p id="directory-roster-summary">2 guests</p><article class="directory-card" data-directory-stay-key="shared" data-directory-stay-id="stay-a" data-directory-dog-id="dog-a"></article><article class="directory-card" data-directory-stay-key="shared" data-directory-stay-id="stay-b" data-directory-dog-id="dog-b"></article>';
     maybeOpenDirectoryPushDeepLink();
   ` });
   await expect.poll(() => page.evaluate(() => window.openedCards)).toEqual([]);
+  await page.clock.runFor(10000);
+  await expect(page.locator('[data-directory-push-link-status]')).toBeVisible();
   await page.goto('https://today.test/directory.html?stayKey=shared&stayId=stay-b&dogId=dog-b');
   await page.addScriptTag({ content: `
     window.WAFFLE_PAGE = 'directory';
@@ -325,11 +324,13 @@ test('directory deep links require stable IDs to match and refuse ambiguous lega
     ${deepLink}
     window.openedCards = [];
     window.openDirectoryGuestProfile = card => { window.openedCards.push(card.dataset.directoryDogId); return Promise.resolve(); };
-    window.setInterval = callback => { window.retryTimer = callback; return 1; };
-    window.clearInterval = () => {};
-    document.body.innerHTML = '<p id="directory-roster-summary">2 guests <span data-directory-push-link-status role="status">The linked stay could not be opened. Find the guest by Dog ID or refresh the list.</span></p><article class="directory-card" data-directory-stay-key="shared" data-directory-stay-id="stay-a" data-directory-dog-id="dog-a"></article><article class="directory-card" data-directory-stay-key="shared" data-directory-stay-id="stay-b" data-directory-dog-id="dog-b"></article>';
+    document.body.innerHTML = '<p id="directory-roster-summary">2 guests <span data-directory-push-link-status role="status">The linked stay could not be opened. Find the guest by Dog ID or refresh the list.</span></p><article class="directory-card" data-directory-stay-key="shared" data-directory-stay-id="stay-a" data-directory-dog-id="dog-a"></article>';
     maybeOpenDirectoryPushDeepLink();
   ` });
+  await expect.poll(() => page.evaluate(() => window.openedCards)).toEqual([]);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<article class="directory-card" data-directory-stay-key="shared" data-directory-stay-id="stay-b" data-directory-dog-id="dog-b"></article>');
+  });
   await expect.poll(() => page.evaluate(() => window.openedCards)).toEqual(['dog-b']);
   await expect(page.locator('#directory-roster-summary [data-directory-push-link-status]')).toHaveCount(0);
 });
