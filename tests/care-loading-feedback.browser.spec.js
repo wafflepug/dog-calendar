@@ -267,6 +267,8 @@ test('saved cached profile stays visible while delayed fresh data arrives', asyn
   await expect(details.locator('[data-intake-attribute="medicationInstructions"]')).toHaveValue('Cached medication');
   await expect(status).toHaveAttribute('data-state', 'refreshing');
   await expect(details.locator('[data-directory-intake-attributes]')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.locator('[data-care-profile-loading-screen]')).toBeHidden();
+  await expect(card.getByRole('button', { name:'Edit detailed care for Milo' })).toBeVisible();
   fixture.release(key);
   await expect(status).toHaveAttribute('data-state', 'fresh', { timeout: 2_000 });
   await expect(details.locator('[data-intake-attribute="medicationInstructions"]')).toHaveValue('Fresh medication');
@@ -312,7 +314,7 @@ test('cold profile failure renders exactly one status retry and succeeds after r
   await expect(details.locator('[data-intake-attribute="medicationInstructions"]')).toHaveValue('Recovered medication');
 });
 
-test('status remains visible across care subtabs, Back stays usable, and late response cannot cross stays', async ({ page, baseURL }) => {
+test('refresh state survives profile section changes and a late response cannot cross stays', async ({ page, baseURL }) => {
   const fixture = installReadOnlyRuntimeFixture(page, { profileBehavior: key => key.startsWith('milo|') ? { kind: 'success', hold: true, label: 'Late Milo' } : { kind: 'success', label: 'Nala' } });
   await openDirectory(page, baseURL, fixture);
   const miloKey = await page.locator('.directory-card[data-directory-dog-name="Milo"]').getAttribute('data-directory-stay-key');
@@ -320,9 +322,18 @@ test('status remains visible across care subtabs, Back stays usable, and late re
   const milo = await openProfile(page, 'Milo');
   const miloStatus = milo.locator('[data-directory-profile-read-status]');
   await expect(miloStatus).toHaveAttribute('data-state', 'refreshing');
-  await milo.locator('[data-profile-subtab="healthHome"]').click();
-  await expect(milo.locator('[data-profile-subtab="healthHome"]')).toHaveAttribute('aria-expanded', 'true');
-  await expect(miloStatus).toBeVisible();
+  const refresh = milo.getByRole('button', { name:'Refresh care records', exact:true });
+  const back = page.locator('#directoryBackToGuestsBtn');
+  await expect(refresh).toBeVisible();
+  await expect(refresh).toHaveAttribute('aria-busy', 'true');
+  const recordsTab = milo.getByRole('button', { name:'Records', exact:true });
+  await recordsTab.click();
+  await expect(recordsTab).toHaveAttribute('aria-pressed', 'true');
+  await expect(back).toBeVisible();
+  await milo.getByRole('button', { name:'Overview', exact:true }).click();
+  await expect(refresh).toBeVisible();
+  await expect(refresh).toHaveAttribute('aria-busy', 'true');
+  await expect(miloStatus).toHaveAttribute('data-state', 'refreshing');
   await page.locator('#directoryBackToGuestsBtn').click();
   await expect(page.locator('.directory-dashboard-fused')).not.toHaveClass(/is-profile-mode/);
   const nala = await openProfile(page, 'Nala');
@@ -384,10 +395,12 @@ test('Care Brief shows cached safety before the profile read and refreshes feedi
   await expect(brief.locator('[data-care-brief-walks] [data-care-brief-row="duration"]')).toContainText('Duration: 30 minutes each');
   await expect(brief.locator('[data-care-brief-medication]')).toHaveText('Give one tablet with dinner. If appetite changes, do not repeat the dose; call the owner before the next meal. Keep the medicine in its labelled pouch.');
   const essentialOrder = await brief.locator('.directory-care-brief-grid .directory-care-brief-item').evaluateAll(items => items.map(item => item.querySelector('h4')?.textContent?.trim()));
-  expect(essentialOrder.slice(0, 3)).toEqual(['Safety', 'Medication', 'Feeding & walks']);
-  await expect(brief.locator('[data-care-brief-freshness]')).toHaveAttribute('data-state', 'saved');
-  await expect(brief.locator('[data-care-brief-freshness-summary]')).toHaveText('Saved · time unknown · Details');
-  await expect(brief.locator('[data-care-brief-freshness-detail]')).toHaveText('Saved record · update time unknown');
+  expect(essentialOrder.slice(0, 2)).toEqual(['Medication', 'Feeding & walks']);
+  await expect(brief.locator('[data-care-brief-safety]')).toBeHidden();
+  const freshness = brief.locator('[data-care-brief-freshness]');
+  await expect(freshness).toHaveAttribute('data-state', 'saved');
+  await expect(freshness).toHaveAttribute('role', 'status');
+  await expect(freshness).toHaveText('Saved record · update time unknown');
   expect(fixture.profileCalls.get(key)).toBe(1);
 });
 
@@ -501,7 +514,7 @@ test('Care overview labels saved values and keeps loading, empty, failed, and mi
   await expect(miloBrief).not.toContainText('Private medication instructions');
 });
 
-test('Records & forms shows resolved safety and document states with one primary next action', async ({ page, baseURL }) => {
+test('Records & forms shows verified intake and legacy documents with usable mobile actions', async ({ page, baseURL }) => {
   test.setTimeout(60_000);
   const key = stayKey(bookings[0]);
   const fixture = installReadOnlyRuntimeFixture(page, {
@@ -521,22 +534,21 @@ test('Records & forms shows resolved safety and document states with one primary
     }]
   });
   await openDirectory(page, baseURL, fixture);
-  await openProfile(page, 'Milo');
-  const card = page.locator('.directory-card[data-directory-dog-name="Milo"]');
-  const records = card.locator('.directory-care-records-disclosure');
-  await revealSecondaryTools(page);
-  await records.locator('summary').click();
+  const card = await openProfile(page, 'Milo');
+  const records = await openRecords(card);
 
   const safety = records.locator('[data-directory-care]');
   const intake = records.locator('[data-directory-intake]');
   const legacy = records.locator('[data-directory-legacy]');
   await expect(safety).toContainText('Food Allergy');
+  await expect(safety).toBeHidden();
   await expect(intake).toContainText('Awaiting owner');
   await expect(intake.locator('.directory-record-kicker')).toHaveText('Digital intake');
   await expect(intake.locator('[data-create-intake-link]')).toHaveAttribute('aria-label', 'Copy Milo intake link');
   await expect(legacy).toContainText('Legacy PDF on file');
   await expect(legacy.locator('.directory-record-kicker')).toHaveText('Legacy PDFs');
   await expect(legacy).toContainText(/Review/i);
+  await expect(legacy.getByRole('link', { name:'View Milo legacy intake PDF' })).toHaveAttribute('href', 'https://example.test/milo.pdf');
   await expect(records.locator('.directory-record-next')).toHaveCount(0);
   await expect(legacy.locator('[data-care-record-upload]')).toHaveText('Upload PDF for OCR');
   await expect(legacy.locator('.is-primary')).toHaveCount(1);
@@ -544,7 +556,7 @@ test('Records & forms shows resolved safety and document states with one primary
 
   const narrowGeometry = await records.evaluate(root => {
     const body = root.querySelector('.directory-care-records-body');
-    const actions = [...root.querySelectorAll('.directory-intake-action')];
+    const actions = [...root.querySelectorAll('.directory-intake-action')].filter(item => item.getClientRects().length);
     return {
       fits: body.scrollWidth <= body.clientWidth,
       targets: actions.map(item => {
@@ -554,6 +566,7 @@ test('Records & forms shows resolved safety and document states with one primary
     };
   });
   expect(narrowGeometry.fits).toBe(true);
+  expect(narrowGeometry.targets.length).toBeGreaterThanOrEqual(2);
   expect(narrowGeometry.targets.every(rect => Math.round(rect.width * 100) / 100 >= 44 && Math.round(rect.height * 100) / 100 >= 44)).toBe(true);
 });
 
@@ -561,11 +574,8 @@ test('missing records resolve to truthful empty states and preserve create/uploa
   test.setTimeout(60_000);
   const fixture = installReadOnlyRuntimeFixture(page);
   await openDirectory(page, baseURL, fixture);
-  await openProfile(page, 'Milo');
-  const card = page.locator('.directory-card[data-directory-dog-name="Milo"]');
-  const records = card.locator('.directory-care-records-disclosure');
-  await revealSecondaryTools(page);
-  await records.locator('summary').click();
+  const card = await openProfile(page, 'Milo');
+  const records = await openRecords(card);
   await expect(records.locator('[data-directory-intake]')).toContainText('No digital intake on file');
   await expect(records.locator('[data-directory-intake] [data-create-intake-link]')).toHaveAttribute('aria-label', 'Create Milo intake link');
   await expect(records.locator('[data-directory-legacy]')).toContainText('No legacy PDF on file');
@@ -573,36 +583,31 @@ test('missing records resolve to truthful empty states and preserve create/uploa
   await expect(records.locator('[aria-busy="true"]')).toHaveCount(0);
 });
 
-test('successful empty intake stays concise while the profile read is lazy and the existing edit action remains available', async ({ page, baseURL }) => {
-  test.setTimeout(90_000);
+test('an empty care record resolves the loader and the edit dialog keeps a draft across refreshes', async ({ page, baseURL }) => {
   const key = stayKey(bookings[0]);
-  let profileStage = 'empty';
+  let profileAttributes = {};
   const fixture = installReadOnlyRuntimeFixture(page, {
     profileBehavior: (requestedKey, call) => ({
-      kind: 'success',
-      hold: call === 1,
-      record: {
-        stayKey: requestedKey,
-        intakeAttributes: profileStage === 'populated' ? { feedingTimes: '7 am and 5 pm' } : {},
-        intakeAttributesSource: profileStage === 'populated' ? 'Synthetic saved profile' : ''
-      }
+      kind:'success',
+      hold:call === 1,
+      record:{ stayKey:requestedKey, intakeAttributes:profileAttributes,
+        intakeAttributesSource:Object.keys(profileAttributes).length ? 'Synthetic saved profile' : '' }
     })
   });
   await openDirectory(page, baseURL, fixture);
   const card = await openProfile(page);
   const details = card.locator('[data-directory-detail="profile"]');
-  const summary = details.locator('[data-intake-profile-summary]');
   const body = details.locator('[data-directory-intake-attributes]');
-  const edit = details.locator('[data-toggle-profile-edit]');
-  await expect(summary).toHaveText('Loading profile…');
-  await expect(summary).toBeVisible();
+  const edit = card.getByRole('button', { name:'Edit detailed care for Milo' });
+  const dashboard = page.locator('.directory-dashboard-fused');
+
+  await expect(dashboard).toHaveAttribute('data-care-profile-loading', 'true');
+  await expect(dashboard.locator('[data-care-profile-loading-title]')).toHaveText('Loading Milo’s Care Profile…');
   await expect(details.locator('[data-directory-profile-read-status]')).toHaveAttribute('data-state', 'loading');
-  await expect(body).toContainText('Loading intake profile');
-  await expect(body).toContainText("Only this dog's details are being requested.");
-  await expect(edit).toBeVisible();
+  await expect(edit).toBeHidden();
   fixture.release(key);
+  await expect(dashboard).toHaveAttribute('data-care-profile-loading', 'false');
   await expect(details.locator('[data-directory-profile-read-status]')).toHaveAttribute('data-state', 'fresh');
-  await expect(summary).toBeHidden();
   await expect(body.locator('.directory-profile-source-line')).toContainText('No intake saved yet');
 
   const foodTab = details.locator('[data-profile-subtab="foodWalks"]');
@@ -610,67 +615,56 @@ test('successful empty intake stays concise while the profile read is lazy and t
     await page.locator('body').evaluate((element, isDark) => element.classList.toggle('dark-theme', isDark), theme === 'dark');
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
-      const headingBounds = await details.locator('.directory-profile-section-heading').evaluate(element => {
-        const rect = element.getBoundingClientRect();
-        return { left: rect.left, right: rect.right };
-      });
-      expect(headingBounds.left).toBeGreaterThanOrEqual(-1);
-      expect(headingBounds.right).toBeLessThanOrEqual(width + 1);
+      await expect(edit).toBeVisible();
+      const heading = await details.locator('.directory-profile-section-heading').boundingBox();
+      expect(heading.x).toBeGreaterThanOrEqual(0);
+      expect(heading.x + heading.width).toBeLessThanOrEqual(width + 1);
       await foodTab.focus();
       await page.keyboard.press('Shift+Tab');
       await expect(edit).toBeFocused();
-      const editFocus = await edit.evaluate(element => {
-        const style = getComputedStyle(element);
-        return { visible: element.getClientRects().length > 0, outline: style.outlineStyle, width: style.outlineWidth };
-      });
-      expect(editFocus.visible).toBe(true);
-      expect(editFocus.outline).not.toBe('none');
-      expect(parseFloat(editFocus.width)).toBeGreaterThan(0);
+      expect(await edit.evaluate(node => parseFloat(getComputedStyle(node).outlineWidth))).toBeGreaterThan(0);
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('body').evaluate(element => element.classList.remove('dark-theme'));
-
-  await foodTab.click();
-  await expect(foodTab).toHaveAttribute('aria-expanded', 'true');
   await edit.click();
-  const draft = details.locator('[data-intake-attribute="feedingTimes"]');
+  const dialog = card.getByRole('dialog', { name:'Edit detailed care for Milo' });
+  await expect(dialog).toBeVisible();
+  const food = dialog.locator('[data-profile-subtab="foodWalks"]');
+  if (await food.getAttribute('aria-expanded') === 'false') await food.click();
+  const draft = dialog.locator('[data-intake-attribute="feedingTimes"]');
   await draft.fill('Unsubmitted feeding draft');
-  await foodTab.click();
-  await expect(foodTab).toHaveAttribute('aria-expanded', 'false');
-  await foodTab.click();
-  await expect(foodTab).toHaveAttribute('aria-expanded', 'true');
+  await food.click();
+  await expect(food).toHaveAttribute('aria-expanded', 'false');
+  await food.click();
   await expect(draft).toHaveValue('Unsubmitted feeding draft');
 
-  profileStage = 'populated';
-  await page.evaluate(async () => {
-    const card = document.querySelector('.directory-card[data-directory-dog-name="Milo"]');
-    await loadDirectoryProfileDetail(card, card.querySelector('[data-directory-detail="profile"]'), { force: true });
+  const forceRefresh = () => page.evaluate(() => {
+    const active = document.querySelector('.directory-card.is-profile-active');
+    return loadDirectoryProfileDetail(active, active.querySelector('[data-directory-detail="profile"]'), { force:true });
   });
-  expect(fixture.profileCalls.get(key)).toBeGreaterThan(1);
-  await expect(summary).toBeVisible();
-  await expect(summary).toHaveText('1 fields · Synthetic saved profile');
-  await expect(details.locator('[data-profile-subtab="foodWalks"]')).toHaveAttribute('aria-expanded', 'true');
-  await expect(details.locator('[data-intake-attribute="feedingTimes"]')).toHaveValue('Unsubmitted feeding draft');
+  profileAttributes = { feedingTimes:'7 am and 5 pm' };
+  await forceRefresh();
+  await expect(dialog).toBeVisible();
+  await expect(food).toHaveAttribute('aria-expanded', 'true');
+  await expect(draft).toHaveValue('Unsubmitted feeding draft');
 
-  profileStage = 'empty';
-  await page.evaluate(async () => {
-    const card = document.querySelector('.directory-card[data-directory-dog-name="Milo"]');
-    await loadDirectoryProfileDetail(card, card.querySelector('[data-directory-detail="profile"]'), { force: true });
-  });
-  await expect(summary).toBeHidden();
-  await expect(body.locator('.directory-profile-source-line')).toContainText('No intake saved yet');
-  await expect(details.locator('[data-profile-subtab="foodWalks"]')).toHaveAttribute('aria-expanded', 'true');
-  await expect(details.locator('[data-intake-attribute="feedingTimes"]')).toHaveValue('Unsubmitted feeding draft');
-  await expect(details.locator('[data-cancel-profile-edit]')).toBeVisible();
-  expect(fixture.profileCalls.get(key)).toBeGreaterThan(1);
+  profileAttributes = {};
+  await forceRefresh();
+  expect(fixture.profileCalls.get(key)).toBeGreaterThanOrEqual(3);
+  await expect(food).toHaveAttribute('aria-expanded', 'true');
+  await expect(draft).toHaveValue('Unsubmitted feeding draft');
+  await dialog.getByRole('button', { name:'Discard detailed care changes for Milo' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
 });
 
-async function revealSecondaryTools(page) {
-  const tools = page.locator('.directory-card.is-profile-active .directory-care-more-actions');
-  await expect(tools.locator('.directory-care-more-actions-list')).toBeVisible();
+async function openRecords(card) {
+  await card.getByRole('button', { name:'Records', exact:true }).click();
+  const records = card.locator('.directory-care-records-disclosure');
+  await expect(records).toBeVisible();
+  await expect(records).toHaveJSProperty('open', true);
+  return records;
 }
-
 
 test('simplified guest profile keeps care, records, belongings and photo actions reachable', async ({ page, baseURL }) => {
   const fixture = installReadOnlyRuntimeFixture(page);
@@ -685,19 +679,16 @@ test('simplified guest profile keeps care, records, belongings and photo actions
   await expect(card.locator('[data-profile-subtab="healthHome"]')).toHaveAttribute('aria-expanded', 'true');
   await expect(card.locator('[data-directory-detail="profile"]')).toBeVisible();
 
-  await section('Records').click();
-  await expect(card.locator('.directory-care-records-disclosure')).toBeVisible();
-  await expect(section('Refresh records')).toBeVisible();
-  await section('Stay history').click();
-  await expect(card.locator('[data-directory-main-panel="history"]')).toBeVisible();
-  await section('Dog record').click();
-  await expect(card.locator('[data-v110-panel="master"]')).toBeVisible();
+  await expect(section('Refresh care records')).toBeVisible();
+  const records = await openRecords(card);
+  const history = records.locator('[data-care-dog-records]');
+  await expect(history.getByRole('heading', { name:'Dog record & stay history' })).toBeVisible();
+  await expect(history.locator('[data-v110-master-host]')).toBeVisible();
+  await expect(history.locator('[data-v108-history]')).toContainText('No past stays are recorded');
+  await expect(section('Refresh records')).toHaveCount(0);
 
-  await section('Tools').click();
+  await section('Overview').click();
   await expect(card.locator('[data-directory-stay-contact]')).toBeVisible();
-  await expect(section('Copy sitter summary')).toBeHidden();
-  await card.getByText('More actions', { exact: true }).click();
-  await expect(section('Copy sitter summary')).toBeVisible();
   await section('Belongings').click();
   await expect(card.locator('[data-directory-main-panel="belongings"]')).toBeVisible();
   await card.locator('[data-care-photo-options] > summary').click();
