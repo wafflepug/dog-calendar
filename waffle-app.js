@@ -5778,7 +5778,7 @@ registerWaffleServiceWorker();
     let directoryPhotoRecordsCache = {};
     let directoryIntakeStatusCache = {};
     const directoryIntakeReads = new Map();
-    let directoryIntakeStatusCacheLastFetch = 0;
+    const directoryIntakeStatusFreshness = new Map();
     let directoryLegacyIntakeCache = {};
     let directoryLegacyIntakeCacheLastFetch = 0;
     let activeDirectoryEditContext = null; 
@@ -8266,6 +8266,7 @@ registerWaffleServiceWorker();
                 directoryPhotoRecordsCache = {};
                 directoryIntakeStatusCache = {};
                 directoryIntakeReads.clear();
+                directoryIntakeStatusFreshness.clear();
                 directoryLegacyIntakeCache = {};
                 refreshCalendarData();
                 if (WAFFLE_PAGE === 'calendar' && backupCache && csvText !== backupCache) {
@@ -12519,6 +12520,7 @@ registerWaffleServiceWorker();
         careRiskRecordsCache = {};
         directoryIntakeStatusCache = {};
         directoryIntakeReads.clear();
+        directoryIntakeStatusFreshness.clear();
         directoryLegacyIntakeCache = {};
 
         if (options.force) {
@@ -12558,8 +12560,7 @@ registerWaffleServiceWorker();
                 }
             });
 
-        directoryIntakeStatusCacheLastFetch =
-            Date.now();
+        const intakeFetchedAt = Date.now();
 
         directoryLegacyIntakeCacheLastFetch =
             Date.now();
@@ -12612,6 +12613,7 @@ registerWaffleServiceWorker();
                 if (!Object.prototype.hasOwnProperty.call(directorySummaryRecordsCache, key)) setDirectoryCareFlags(key, null);
                 const intakeSlot = directoryIntakeSlot(card);
                 if (!Object.prototype.hasOwnProperty.call(directoryIntakeStatusCache, intakeSlot)) directoryIntakeStatusCache[intakeSlot] = null;
+                directoryIntakeStatusFreshness.set(intakeSlot, { identity: getDirectoryProfileReadIdentity(card).cacheKey, fetchedAt: intakeFetchedAt });
                 setDirectoryIntakeStatus(key, directoryIntakeStatusCache[intakeSlot], card);
                 if (!Object.prototype.hasOwnProperty.call(directoryLegacyIntakeCache, key)) directoryLegacyIntakeCache[key] = null;
             });
@@ -13172,17 +13174,7 @@ registerWaffleServiceWorker();
             profileDetailsBeforeLoad?.dataset.detailLoaded === 'true' &&
             !['loading', 'refreshing'].includes(profileDetailsBeforeLoad.dataset.profileReadState)
         );
-        const sourceHostBeforeLoad = card.querySelector('[data-v11112-care-source-host], [data-v1115-profile-source-host]');
-        const sourceIdentity = initialIdentity.stayId || initialIdentity.dogId
-            ? `stable:${initialIdentity.stayId}::${initialIdentity.dogId}::${initialStayKey}`
-            : initialStayKey;
-        const sourceWasReady = card.dataset.v11112RequestSourceKnown === 'true' &&
-            card.dataset.v11112RequestSourceIdentity === sourceIdentity || (
-                sourceHostBeforeLoad?.dataset.v11112SourceIdentity === sourceIdentity &&
-                !!sourceHostBeforeLoad.querySelector('[data-v11112-care-source-current]') &&
-                !sourceHostBeforeLoad.querySelector('.v11112-care-source-picker.is-loading')
-            );
-        const shouldShowProfileLoader = !(profileWasReady && sourceWasReady);
+        const shouldShowProfileLoader = !profileWasReady;
         let profileLoadingScreen = null;
         if (profileDashboard) {
             let screen = profileDashboard.querySelector('[data-care-profile-loading-screen]');
@@ -13375,7 +13367,10 @@ registerWaffleServiceWorker();
                 '[data-directory-detail="profile"]'
             );
 
-        const intakeLoad = hydrateDirectoryIntakeStatuses({ card, force: options.force === true });
+        // The Records tab owns its intake loading state. The profile can open
+        // as soon as its own details settle.
+        void hydrateDirectoryIntakeStatuses({ card, force: options.force === true })
+            .catch(error => console.error(error));
         if (card.dataset.v1082PastStay === 'true' && profileSection) {
             void hydrateDirectoryLegacyIntakes({ stayKeys: [stayKey], expectedIdentity: getDirectoryProfileEditIdentity(card) })
                 .catch(error => console.error(error));
@@ -13395,17 +13390,7 @@ registerWaffleServiceWorker();
         }
 
         try {
-            await Promise.all([profileLoad, intakeLoad]);
-            if (isCurrentProfile()) {
-                const sourceDeadline = Date.now() + 1500;
-                while (Date.now() < sourceDeadline && card.isConnected && card.classList.contains('is-profile-active') && !window.WAFFLE_V11112?.hydrateCard) {
-                    await new Promise(resolve => setTimeout(resolve, 50));
-                }
-                const sourceHydrate = window.WAFFLE_V11112?.hydrateCard;
-                if (typeof sourceHydrate === 'function') {
-                    await sourceHydrate(card);
-                }
-            }
+            await profileLoad;
         } finally {
             if (profileDashboard?.dataset.careProfileLoadToken === profileLoadToken) {
                 profileDashboard.dataset.careProfileLoading = 'false';
@@ -18216,63 +18201,73 @@ registerWaffleServiceWorker();
         const requestedKeys = Array.isArray(options.stayKeys) ? new Set(options.stayKeys.map(String)) : null;
         const cards = options.card ? [options.card] : Array.from(document.querySelectorAll('.directory-card[data-directory-stay-key]'))
             .filter(card => !requestedKeys || requestedKeys.has(card.dataset.directoryStayKey));
-        const fresh = !options.force && directoryIntakeStatusCacheLastFetch > Date.now() - 15000;
-        const pending = new Map();
+        const batches = { stayIds: [], stayKeys: [] };
+        const waiting = new Set();
         for (const card of cards) {
             const slot = directoryIntakeSlot(card);
             if (!slot) continue;
             const key = card.dataset.directoryStayKey;
             const cached = directoryIntakeStatusCache[slot];
-            if (cached !== undefined) setDirectoryIntakeStatus(key, cached, card);
-            if (!fresh || cached === undefined || cached?.storedProfileFallback || (cached && !directoryIntakeMatchesCard(cached, card))) {
-                if (!pending.has(slot)) pending.set(slot, []);
-                pending.get(slot).push(card);
+            const identity = getDirectoryProfileReadIdentity(card).cacheKey;
+            const known = directoryIntakeStatusFreshness.get(slot);
+            const sameIdentity = known?.identity === identity;
+            const fresh = !options.force && sameIdentity && known.fetchedAt > Date.now() - 15000;
+            const verified = directoryIntakeMatchesCard(cached, card);
+            const knownMissing = cached === null && sameIdentity;
+            if (verified || knownMissing || cached?.storedProfileFallback) setDirectoryIntakeStatus(key, cached, card);
+            if (fresh && (verified || knownMissing)) continue;
+            let entry = directoryIntakeReads.get(slot);
+            if (!entry || entry.identity !== identity) {
+                const stayId = card.dataset.directoryStayId;
+                entry = { slot, identity, value: stayId || key, cards: new Set(), promise: null };
+                directoryIntakeReads.set(slot, entry);
+                batches[stayId ? 'stayIds' : 'stayKeys'].push(entry);
             }
+            entry.cards.add(card);
+            waiting.add(entry);
         }
-        const read = Symbol('intake status read');
-        const requests = { stayIds: [], stayKeys: [] };
-        for (const [slot, [card]] of pending) {
-            if (card.dataset.directoryStayId) requests.stayIds.push(card.dataset.directoryStayId);
-            else requests.stayKeys.push(card.dataset.directoryStayKey);
-            directoryIntakeReads.set(slot, read);
-        }
-        const isCurrent = (slot, card) => directoryIntakeReads.get(slot) === read &&
-            card.isConnected && directoryIntakeSlot(card) === slot;
-        const fetchStatus = async (field, values) => {
-            if (!values.length) return;
+        const fetchStatus = async (field, entries) => {
+            const currentCards = entry => [...entry.cards].filter(card => card.isConnected &&
+                directoryIntakeSlot(card) === entry.slot &&
+                getDirectoryProfileReadIdentity(card).cacheKey === entry.identity);
             try {
-                const response = await queryAppsScript({ action:'get_intake_statuses', [field]:values }, {
+                const response = await queryAppsScript({ action:'get_intake_statuses', [field]:entries.map(entry => entry.value) }, {
                     maxAttempts: 2, timeoutMs: 45000
                 });
                 if (response?.result !== 'success' || !Array.isArray(response.records)) throw new Error('Invalid intake status response');
-                directoryIntakeStatusCacheLastFetch = Date.now();
                 const results = new Map(response.records.map(record => [directoryIntakeSlot(record), record]));
-                for (const value of values) {
-                    const slot = field === 'stayIds' ? 'id:' + value.toLowerCase() : 'legacy:' + value;
-                    for (const card of pending.get(slot) || []) {
-                        if (!isCurrent(slot, card)) continue;
-                        const record = results.get(slot) || null;
-                        directoryIntakeStatusCache[slot] = record;
+                const fetchedAt = Date.now();
+                for (const entry of entries) {
+                    if (directoryIntakeReads.get(entry.slot) !== entry) continue;
+                    for (const card of currentCards(entry)) {
+                        const record = results.get(entry.slot) || null;
+                        directoryIntakeStatusCache[entry.slot] = record;
+                        directoryIntakeStatusFreshness.set(entry.slot, { identity: entry.identity, fetchedAt });
                         setDirectoryIntakeStatus(card.dataset.directoryStayKey, record, card);
                     }
                 }
             } catch (error) {
                 console.error('Digital intake status could not be loaded:', error);
-                for (const [slot, waiting] of pending) {
-                    if (slot.startsWith(field === 'stayIds' ? 'legacy:' : 'id:') || directoryIntakeStatusCache[slot]) continue;
-                    for (const card of waiting) {
-                        if (isCurrent(slot, card)) renderDirectoryRecordReadFailure(
-                            card.querySelector('[data-directory-intake]'), card.dataset.directoryStayKey, 'intake', 'Digital intake'
-                        );
+                for (const entry of entries) {
+                    if (directoryIntakeReads.get(entry.slot) !== entry || directoryIntakeStatusCache[entry.slot]) continue;
+                    for (const card of currentCards(entry)) {
+                        renderDirectoryRecordReadFailure(card.querySelector('[data-directory-intake]'),
+                            card.dataset.directoryStayKey, 'intake', 'Digital intake');
                     }
+                }
+            } finally {
+                for (const entry of entries) {
+                    if (directoryIntakeReads.get(entry.slot) === entry) directoryIntakeReads.delete(entry.slot);
                 }
             }
         };
-        try {
-            await Promise.all(Object.entries(requests).map(([field, values]) => fetchStatus(field, values)));
-        } finally {
-            for (const slot of pending.keys()) if (directoryIntakeReads.get(slot) === read) directoryIntakeReads.delete(slot);
+        for (const [field, entries] of Object.entries(batches)) {
+            if (entries.length) {
+                const promise = fetchStatus(field, entries);
+                for (const entry of entries) entry.promise = promise;
+            }
         }
+        await Promise.all([...waiting].map(entry => entry.promise));
     }
 
     async function createOrCopyDirectoryIntakeLink(card) {
@@ -18316,7 +18311,7 @@ registerWaffleServiceWorker();
         const slot = directoryIntakeSlot(card);
         directoryIntakeReads.delete(slot);
         directoryIntakeStatusCache[slot] = intake;
-        directoryIntakeStatusCacheLastFetch = Date.now();
+        directoryIntakeStatusFreshness.set(slot, { identity: getDirectoryProfileReadIdentity(card).cacheKey, fetchedAt: Date.now() });
         setDirectoryIntakeStatus(stayKey, intake, card);
         await copyIntakeLinkToClipboard(buildExternalIntakeLink(intake.token));
         alert(`Digital intake link ready for ${dogName}.`);

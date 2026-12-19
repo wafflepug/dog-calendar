@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.18.02",
-  "releaseName": "Exact Stay Intake and Shared Departure Review",
+  "assetRevision": "2026.12.19.01",
+  "releaseName": "Faster Care Profiles and Intake",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,
