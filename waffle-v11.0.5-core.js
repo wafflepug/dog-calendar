@@ -617,6 +617,7 @@ v1104LoadSharedPotentialStays =
                             {
                                 cacheKey:
                                     V1105_POTENTIAL_CACHE_KEY,
+                                read: calendarViewUsesPostgres() ? readCalendarPotentialWithFallback : undefined,
                                 maxStaleMs:
                                     6 *
                                     60 *
@@ -642,6 +643,10 @@ v1104LoadSharedPotentialStays =
                     if (
                         swr?.data
                     ) {
+                        if (WAFFLE_PAGE === 'calendar') {
+                            document.body.dataset.calendarPotentialSource = swr.offlineFallback || swr.refreshFailed ? 'cached'
+                                : swr.data.source === 'postgres' ? 'postgres' : 'sheets';
+                        }
                         v1104ApplyPotentialResponse(
                             swr.data,
                             {

@@ -298,6 +298,7 @@ function waffleReadRequestKey(payload) {
         new Set([
             'get_data_versions',
             'get_today_postgres',
+            'get_calendar_postgres',
             'get_push_device',
             'get_notification_centre',
             'get_audit_log',
@@ -6013,7 +6014,8 @@ registerWaffleServiceWorker();
     const APPS_SCRIPT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwn4HL49K9c3AZbXJRUjPw3UYWxJt8DmqXwMnTytyqdSstj3ZIJwWdDEC2IsBjetOf3pw/exec';
 
     // Let the first spreadsheet read overlap script loading. Only Calendar/Home consumes it.
-    let startupBoardingRead = WAFFLE_PAGE === 'calendar' ? fetchSpreadsheetCsv() : null;
+    let startupBoardingRead = WAFFLE_PAGE === 'calendar'
+        ? (calendarViewUsesPostgres() ? readCalendarBookingCsv() : fetchSpreadsheetCsv()) : null;
     startupBoardingRead?.catch(() => {}); // The initial sync handles rejection once the UI is mounted.
 
     let globalCalendar = null;
@@ -6434,7 +6436,7 @@ registerWaffleServiceWorker();
 
 
         if (WAFFLE_PAGE === 'calendar') {
-            // Calendar owns the live Google Sheet polling.
+            // Calendar keeps its booking snapshot current on the shared Today and Calendar page.
             syncSpreadsheetData({ read: startupBoardingRead }).catch(() => {});
             startupBoardingRead = null;
 
@@ -8516,7 +8518,44 @@ registerWaffleServiceWorker();
             });
     }
 
+    function calendarViewUsesPostgres() {
+        if (WAFFLE_PAGE !== 'calendar') return false;
+        const view = new URLSearchParams(window.location?.search || '').get('view');
+        return view === 'calendar' || (view !== 'today' && !window.matchMedia?.('(max-width: 820px)').matches);
+    }
+
+    async function readCalendarSnapshot() {
+        try {
+            const result = await queryAppsScript({ action: 'get_calendar_postgres' }, { maxAttempts: 1, timeoutMs: 8000 });
+            const age = Date.now() - result?.capturedAt;
+            if (result?.source === 'postgres' && age >= 0 && age < 90_000 &&
+                typeof result.csv === 'string' && Array.isArray(result.potentialStays)) {
+                const parsed = window.WaffleCsv?.parse(result.csv);
+                const headings = parsed?.records[0]?.cells || [];
+                if (parsed?.ok && String(headings[1]).trim().toLowerCase() === 'dog name' &&
+                    String(headings[3]).trim().toLowerCase() === 'start date' &&
+                    String(headings[11]).trim().toLowerCase() === 'booking type') return result;
+            }
+        } catch (_) { /* Continue with the existing Sheets source. */ }
+        return null;
+    }
+
+    async function readCalendarBookingCsv() {
+        const snapshot = await readCalendarSnapshot();
+        return snapshot ? { csv: snapshot.csv, source: 'postgres' }
+            : { csv: await fetchSpreadsheetCsv(), source: 'sheets' };
+    }
+
+    async function readCalendarPotentialWithFallback(payload, options) {
+        const snapshot = await readCalendarSnapshot();
+        if (snapshot) return { result: 'success', source: 'postgres', records: snapshot.potentialStays };
+        const result = await queryAppsScript(payload, options);
+        return result?.result === 'success' && !result.unchanged ? { ...result, source: 'sheets' } : result;
+    }
+
     let calendarRefreshCount = 0;
+    let calendarReadSequence = 0;
+    let appliedCalendarRead = 0;
     function syncSpreadsheetData(options = {}) {
         const backupCache = localStorage.getItem('boardingDataCache');
 
@@ -8528,10 +8567,18 @@ registerWaffleServiceWorker();
             refresh.setAttribute('aria-busy', 'true');
         }
 
-        return (options.read || fetchSpreadsheetCsv())
-            .then(csvText => {
-                csvText = projectSavedMeetGreetEdits(csvText, true);
+        const isCalendar = WAFFLE_PAGE === 'calendar';
+        const sequence = isCalendar ? ++calendarReadSequence : 0;
+        return (options.read || (calendarViewUsesPostgres() ? readCalendarBookingCsv() : fetchSpreadsheetCsv()))
+            .then(read => {
+                if (isCalendar && sequence < appliedCalendarRead) return localStorage.getItem('boardingDataCache') || '';
+                const source = read?.source === 'postgres' ? 'postgres' : 'sheets';
+                let csvText = projectSavedMeetGreetEdits(typeof read === 'string' ? read : read.csv, true);
                 localStorage.setItem('boardingDataCache', csvText);
+                if (isCalendar) {
+                    appliedCalendarRead = sequence;
+                    document.body.dataset.calendarReadSource = source;
+                }
                 reconcileTemporaryEvents(csvText);
                 directoryPhotoRecordsCache = {};
                 directoryIntakeStatusCache = {};
@@ -8550,7 +8597,7 @@ registerWaffleServiceWorker();
                     window.WaffleStatusSync?.recordAttempt(
                         'boarding',
                         true,
-                        { source: 'spreadsheet' }
+                        { source: source === 'postgres' ? 'postgres' : 'spreadsheet' }
                     );
                 } catch (_) { /* Status metadata must never affect the spreadsheet read. */ }
 

@@ -114,16 +114,18 @@
   function boardingStatus(metadata, online) {
     const item = metadata?.boarding;
     const successfulAt = Number(item?.lastSuccessAt || 0);
-    if (!Number.isFinite(successfulAt)) return status('unknown', 'Unknown', 'No valid successful spreadsheet read time is recorded on this device.');
+    const knownSource = item?.source === 'spreadsheet' || item?.source === 'postgres';
+    const source = item?.source === 'postgres' ? 'PostgreSQL' : 'spreadsheet';
+    if (!Number.isFinite(successfulAt)) return status('unknown', 'Unknown', 'No valid successful boarding read time is recorded on this device.');
     const lastTime = timestamp(successfulAt);
-    if (item?.source !== 'spreadsheet' || !successfulAt) {
-      if (item?.source === 'spreadsheet' && item.lastAttemptResult === 'failed') return status('failed', 'Failed', 'The latest spreadsheet read failed; no successful read time is recorded.');
-      return status('unknown', 'Unknown', 'No successful spreadsheet read time is recorded on this device.');
+    if (!knownSource || !successfulAt) {
+      if (knownSource && item.lastAttemptResult === 'failed') return status('failed', 'Failed', 'The latest boarding read failed. No successful read time is recorded.');
+      return status('unknown', 'Unknown', 'No successful boarding read time is recorded on this device.');
     }
-    if (item.lastAttemptResult === 'failed') return status('failed', 'Failed', 'The latest spreadsheet read failed. The earlier successful read time is retained.', lastTime);
-    if (!online) return status('cached-offline', 'Cached · offline', 'Spreadsheet data was last read successfully; the device is currently offline.', lastTime);
-    if (item.lastAttemptResult === 'success') return status('synced', 'Synced', 'Last successful spreadsheet read; this status page did not trigger a spreadsheet read.', lastTime);
-    return status('cached', 'Cached', 'Last successful spreadsheet read time is saved; no newer successful read is recorded.', lastTime);
+    if (item.lastAttemptResult === 'failed') return status('failed', 'Failed', 'The latest boarding read failed. The earlier successful read time is retained.', lastTime);
+    if (!online) return status('cached-offline', 'Cached · offline', 'Using the last successful boarding read while this device is offline.', lastTime);
+    if (item.lastAttemptResult === 'success') return status('synced', 'Synced', `Last successful boarding read from ${source}.`, lastTime);
+    return status('cached', 'Cached', 'Last successful boarding read time is saved.', lastTime);
   }
 
   function operationsStatus(entry, remoteVersion, versionCheckFailed, online, metadata) {

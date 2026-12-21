@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.21.02",
-  "releaseName": "PostgreSQL Reads for Guests",
+  "assetRevision": "2026.12.21.03",
+  "releaseName": "PostgreSQL Reads for Calendar",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

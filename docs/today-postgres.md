@@ -6,7 +6,7 @@ dedicated role limited to one table in Waffle House’s free Neon shadow
 database. The browser receives the same sort of booking fields it already
 uses, with no database password, owner contacts, notes or file links in
 the snapshot. Profile media and linked care details use their existing sources.
-Guests uses a separately controlled PostgreSQL cache. Calendar still uses Sheets.
+Guests and Calendar use their own independently controlled PostgreSQL caches.
 
 The snapshot is versioned by the calendar and directory counters. Today
 requests it every 30 seconds while visible. If a snapshot is absent, past
