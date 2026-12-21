@@ -739,6 +739,9 @@ v1082LoadPastStays =
                 const apply = response => {
                     const renderStarted = performance.now();
                     v1082ApplyPastResponse(response);
+                    const panel = document.getElementById('v1082PastStayPanel');
+                    if (panel) panel.dataset.guestRosterSource = response.source === 'postgres' &&
+                        Date.now() - response.capturedAt < 60_000 ? 'postgres' : response.source === 'sheets' || response.fallback ? 'sheets' : 'cached';
                     v1086UpdateCareStayCounts();
                     renderMs += performance.now() - renderStarted;
                 };
@@ -763,6 +766,7 @@ v1082LoadPastStays =
                             {
                                 cacheKey:
                                     V1086_PAST_CACHE_KEY,
+                                read: readGuestRosterWithFallback,
                                 maxStaleMs:
                                     2 *
                                     60 *

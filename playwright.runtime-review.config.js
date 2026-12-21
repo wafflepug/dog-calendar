@@ -1,7 +1,7 @@
 const { defineConfig } = require('@playwright/test');
 module.exports = defineConfig({
   testDir: './tests',
-  testMatch: 'care-runtime-review.browser.spec.js',
+  testMatch: ['care-runtime-review.browser.spec.js', 'guests-postgres.browser.spec.js'],
   timeout: 60000,
   workers: 1,
   reporter: 'list',
