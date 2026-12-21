@@ -4,7 +4,11 @@ var TODAY_POSTGRES_SELECT_ = ['Dog Name', 'Breed', 'Start Date', 'End Date', 'Bo
   'Request Source', 'Dog ID', 'Dog Number', 'Stay ID', 'Species', 'Waitlisted'];
 
 function todayPostgresQuery_(password, query, params) {
-  var connection = 'postgresql://palz_today_cache:' + password + '@' + TODAY_POSTGRES_HOST_ + '/neondb?sslmode=require';
+  return waffleNeonQuery_('palz_today_cache', password, query, params);
+}
+
+function waffleNeonQuery_(role, password, query, params) {
+  var connection = 'postgresql://' + role + ':' + password + '@' + TODAY_POSTGRES_HOST_ + '/neondb?sslmode=require';
   var result = UrlFetchApp.fetch('https://' + TODAY_POSTGRES_HOST_ + '/sql', {
     method: 'post',
     contentType: 'application/json',
@@ -13,9 +17,9 @@ function todayPostgresQuery_(password, query, params) {
     followRedirects: false,
     muteHttpExceptions: true
   });
-  if (result.getResponseCode() !== 200) throw new Error('PostgreSQL Today unavailable');
+  if (result.getResponseCode() !== 200) throw new Error('PostgreSQL read unavailable');
   var data = JSON.parse(result.getContentText());
-  if (!Array.isArray(data.rows)) throw new Error('Invalid PostgreSQL Today response');
+  if (!Array.isArray(data.rows)) throw new Error('Invalid PostgreSQL response');
   return data.rows;
 }
 

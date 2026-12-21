@@ -23,7 +23,7 @@ const deleteWrapperStart = deleteEnd;
 const deleteWrapperEnd = deleteSource.indexOf('processSheetAction_ = function(data)', deleteWrapperStart);
 const coreStart = code.indexOf('function processSheetAction_(data) {');
 const coreEnd = code.indexOf('var WAFFLE_SPREADSHEET_CACHE_', coreStart);
-const currentReadStart = code.indexOf('function getGuestDirectoryPayload_() {');
+const currentReadStart = code.indexOf('function getGuestDirectoryPayload_(');
 const currentReadEnd = code.indexOf('function getPastGuestDirectoryPayload_(data)', currentReadStart);
 const potentialReadStart = code.indexOf('function potentialWaitlistColumn_(sheet, create) {');
 const potentialReadEnd = code.indexOf('function verifyWaffleHousePotentialStaySync()', potentialReadStart);
@@ -335,13 +335,21 @@ function potentialRequest(action, id, stayId, values = {}) {
   const columns = header.concat(['Stay ID', 'Last Stay Mutation ID']);
   const current = ['', 'Milo', 'Cavoodle', '2026-10-05', '2026-10-06', 'Ari', '0412345678', '', '', '', '', 'Confirmed Boarding', '', '', stayA, ''];
   const potential = ['', 'Nori', 'Poodle', '2026-10-06', '2026-10-07', 'Bea', '0400000001', '', '', '', '', 'Potential Stay', '', '', stayB, ''];
-  const h = makeHarness({ rows: [columns, current, potential] });
+  const later = ['', 'Bubbles', 'British Shorthair', '2026-11-10', '2026-11-12', 'Ari', '', '', '', '', '', 'Confirmed Boarding', '', '', '', '', 'Facebook', 'sample-booking-id'];
+  const h = makeHarness({ rows: [columns.concat(['Request Source','Booking ID']), current, potential, later] });
   h.sandbox.Date = class extends Date {
     constructor(...args) { super(...(args.length ? args : ['2026-10-06T12:00:00Z'])); }
   };
   const currentResult = h.sandbox.getGuestDirectoryPayload_();
   assert.equal(currentResult.bookings[0].stayId, stayA);
   assert.equal(currentResult.bookings[0].stayKey, 'milo|2026-10-05|2026-10-06');
+  assert.equal(currentResult.laterArrivals, undefined, 'legacy callers keep the seven-day roster contract');
+  const expandedRoster = h.sandbox.getGuestDirectoryPayload_(true);
+  assert.deepEqual(expandedRoster.bookings, currentResult.bookings);
+  assert.equal(expandedRoster.laterArrivals.length, 1);
+  assert.equal(expandedRoster.laterArrivals[0].dogName, 'Bubbles');
+  assert.equal(expandedRoster.laterArrivals[0].requestSource, 'Facebook');
+  assert.equal(expandedRoster.laterArrivals[0].bookingId, 'sample-booking-id');
   const potentialResult = h.sandbox.readPotentialStayRecords_();
   assert.equal(potentialResult[0].stayId, stayB);
   assert.equal(potentialResult[0].id, 'sheet_pot_3', 'legacy UI row identity remains separate');

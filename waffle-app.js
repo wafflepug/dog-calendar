@@ -362,10 +362,30 @@ function waffleReadRequestKey(payload) {
                 payload?.knownVariant ||
                 ''
             ),
-        knownResponseTag: String(payload?.knownResponseTag || '')
+        knownResponseTag: String(payload?.knownResponseTag || ''),
+        includeLaterArrivals: payload?.includeLaterArrivals === true
     };
 
     return JSON.stringify(normalized);
+}
+
+
+async function readGuestRosterWithFallback(payload, options) {
+    const roster = payload.action === 'get_past_guest_directory' ? 'past' : 'active';
+    try {
+        const data = await queryAppsScript({ action: 'get_guest_roster_postgres', roster }, {
+            maxAttempts: 1, timeoutMs: 8000, dedupe: false
+        });
+        const age = Date.now() - data?.capturedAt;
+        if (data?.result === 'success' && data.source === 'postgres' &&
+            age >= 0 && age < 60_000 && Array.isArray(data.bookings) &&
+            (roster === 'past' ? data.rosterOnly === true : Array.isArray(data.laterArrivals))) {
+            return data;
+        }
+    } catch (_) { /* Keep the existing Sheets request and cached/offline behavior. */ }
+    const sheetRequest = roster === 'active' ? { ...payload, includeLaterArrivals: true } : payload;
+    const data = await queryAppsScript(sheetRequest, options);
+    return data?.result === 'success' && !data.unchanged ? { ...data, source: 'sheets' } : data;
 }
 
 
@@ -473,8 +493,9 @@ async function queryAppsScriptSWR(
     const requestStartedAt = typeof performance !== 'undefined' && performance.now
         ? performance.now() : Date.now();
     let response;
+    const read = options.read || queryAppsScript;
     try {
-        response = await queryAppsScript(requestPayload, options);
+        response = await read(requestPayload, options);
         // Older clients/backends may return an unchanged marker without a
         // payload. Never manufacture success from an absent/invalid cache.
         const unchangedMatchesRetained = () => response?.unchanged === true &&
@@ -489,7 +510,7 @@ async function queryAppsScriptSWR(
             delete unconditionalPayload.knownVersion;
             delete unconditionalPayload.knownVariant;
             delete unconditionalPayload.knownResponseTag;
-            response = await queryAppsScript(unconditionalPayload, { ...options, dedupe: false });
+            response = await read(unconditionalPayload, { ...options, dedupe: false });
             if (response?.unchanged) throw new Error('Conditional refresh returned no retained data.');
         }
 
@@ -12943,7 +12964,11 @@ registerWaffleServiceWorker();
         );
 
         const dashboard = document.querySelector('.directory-dashboard-fused');
-        if (dashboard) dashboard.dataset.directoryRosterLoadState = options.fromCache ? 'cached' : 'success';
+        if (dashboard) {
+            dashboard.dataset.directoryRosterLoadState = options.fromCache ? 'cached' : 'success';
+            dashboard.dataset.guestRosterSource = options.fromCache ? 'cached' : response.source === 'postgres' ? 'postgres' : 'sheets';
+        }
+        window.WAFFLE_V11199_FUTURE_DATA_BRIDGE?.setRosterArrivals(response, options.fromCache);
         refreshDirectoryCareSummary();
         filterGuestDirectoryCards();
         restoreSelectedDirectoryProfile({ state: preservedUiState });
@@ -13015,6 +13040,7 @@ registerWaffleServiceWorker();
                     {
                         cacheKey:
                             'directory:summary',
+                        read: readGuestRosterWithFallback,
                         maxAttempts: 2,
                         timeoutMs: 45000,
                         maxStaleMs:
@@ -13052,7 +13078,11 @@ registerWaffleServiceWorker();
                 );
             }
 
-            if (rosterDashboard) rosterDashboard.dataset.directoryRosterLoadState = rosterState;
+            if (rosterDashboard) {
+                rosterDashboard.dataset.directoryRosterLoadState = rosterState;
+                rosterDashboard.dataset.guestRosterSource = rosterState === 'success'
+                    ? (swr.data?.source === 'postgres' ? 'postgres' : 'sheets') : 'cached';
+            }
             if (feedback) feedback.textContent = rosterState === 'success' || rosterState === 'cached' ? ''
                 : navigator.onLine ? 'Refresh failed. Showing saved guests.' : 'Offline. Showing saved guests.';
             updateDirectoryEmptyState();

@@ -2060,7 +2060,7 @@ function getGuestBelongingsDetail_(
 }
 
 
-function getGuestDirectoryPayload_() {
+function getGuestDirectoryPayload_(includeLaterArrivals) {
   var sheet =
     getTargetSheet_();
 
@@ -2106,6 +2106,14 @@ function getGuestDirectoryPayload_() {
 
   var bookings = [];
   var stayKeys = [];
+  var laterArrivals = [];
+  var laterHorizon = new Date(Date.UTC(Number(todayStr.slice(0, 4)), Number(todayStr.slice(5, 7)) + 6, 0))
+    .toISOString().slice(0, 10);
+  var header = (rows[0] || []).map(function(value) { return String(value).trim().toLowerCase(); });
+  var sourceIndex = header.indexOf("request source");
+  var bookingIdIndex = header.findIndex(function(value) {
+    return ["booking id", "booking uuid", "source booking id"].indexOf(value) >= 0;
+  });
 
   for (
     var i = 1;
@@ -2160,12 +2168,8 @@ function getGuestDirectoryPayload_() {
       startDate <=
         upcomingLimitStr;
 
-    if (
-      !isCurrent &&
-      !isUpcoming
-    ) {
-      continue;
-    }
+    var isLater = includeLaterArrivals && startDate > upcomingLimitStr && startDate <= laterHorizon;
+    if (!isCurrent && !isUpcoming && !isLater) continue;
 
     var stayKey =
       makeGuestStayKey_(
@@ -2174,11 +2178,8 @@ function getGuestDirectoryPayload_() {
         endDate
       );
 
-    stayKeys.push(
-      stayKey
-    );
-
-    bookings.push({
+    var identity = v108DogIdentityAt_(rows, i);
+    var booking = {
       row:
         i + 1,
       timestamp:
@@ -2192,12 +2193,12 @@ function getGuestDirectoryPayload_() {
       stayId:
         stableStayIdAtV11225_(rows, i),
       dogId:
-        v108DogIdentityAt_(rows,i).dogId,
+        identity.dogId,
       dogNumber:
-        v108DogIdentityAt_(rows,i).dogNumber,
+        identity.dogNumber,
       dogName:
         dogName,
-      species: v108DogIdentityAt_(rows,i).species,
+      species: identity.species,
       breed:
         String(
           row[2] || ""
@@ -2224,7 +2225,15 @@ function getGuestDirectoryPayload_() {
         ).trim(),
       bookingType:
         bookingType
-    });
+    };
+    if (isLater) {
+      booking.requestSource = String(row[sourceIndex] || "").trim();
+      booking.bookingId = String(row[bookingIdIndex] || "").trim();
+      laterArrivals.push(booking);
+    } else {
+      stayKeys.push(stayKey);
+      bookings.push(booking);
+    }
   }
 
   /*
@@ -2253,7 +2262,7 @@ function getGuestDirectoryPayload_() {
       rows
     );
 
-  return {
+  var payload = {
     generatedAt:
       new Date()
         .toISOString(),
@@ -2268,6 +2277,8 @@ function getGuestDirectoryPayload_() {
     operations:
       readStayOperations_({stayKeys:stayKeys,stayIds:bookings.map(function(booking){return booking.stayId;})},{sheet:sheet,rows:rows})
   };
+  if (includeLaterArrivals) payload.laterArrivals = laterArrivals;
+  return payload;
 }
 
 
@@ -2881,6 +2892,7 @@ function waffleReadVariant_(action, data) {
         : ""
   };
 
+  if (actionName === "get_guest_directory" && data.includeLaterArrivals === true) variantPayload.includeLaterArrivals = true;
   if (actionName === "get_past_guest_directory") {
     variantPayload.pastDirectorySchemaVersion = 2;
     if (data.rosterOnly === true) variantPayload.rosterOnly = true;
@@ -3151,6 +3163,7 @@ var READ_ONLY_SHEET_ACTIONS_ = {
   get_notification_centre: true,
   get_audit_log: true,
   get_guest_directory: true,
+  get_guest_roster_postgres: true,
   get_potential_stays: true,
   get_past_guest_directory: true,
   get_guest_profile: true,
@@ -3521,6 +3534,8 @@ function processReadOnlySheetAction_(data) {
     );
   }
 
+  if (action === "get_guest_roster_postgres") return getGuestsPostgres_(data);
+
   if (action === "get_guest_directory") {
     return getVersionedWaffleRead_(
       "directory",
@@ -3528,7 +3543,7 @@ function processReadOnlySheetAction_(data) {
       data,
       25,
       function() {
-        return getGuestDirectoryPayload_();
+        return getGuestDirectoryPayload_(data.includeLaterArrivals === true);
       }
     );
   }

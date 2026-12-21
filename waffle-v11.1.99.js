@@ -16,6 +16,7 @@
   const REFRESH_MS = 15000;
   let refreshTimer = 0;
   let originalSyncSpreadsheetData = null;
+  let rosterArrivals = null;
 
   function pageName() {
     return String(window.WAFFLE_PAGE || document.body?.dataset?.wafflePage || '');
@@ -129,7 +130,22 @@
     const range = window.WAFFLE_V11196_FUTURE_RANGE;
     if (!range || typeof range.updateEvents !== 'function') return;
 
-    const events = fullConfirmedEvents();
+    const events = rosterArrivals ? rosterArrivals.bookings.map(booking => ({
+      id: booking.stayId || 'care_roster_' + booking.row,
+      title: booking.dogName,
+      start: booking.startDate,
+      end: booking.endDate,
+      allDay: true,
+      extendedProps: {
+        ...booking, owner: booking.ownerName, sourceRow: booking.row,
+        rawStartDate: booking.startDate, rawEndDate: booking.endDate
+      }
+    })) : fullConfirmedEvents();
+    if (rosterArrivals && typeof getLocalArray === 'function') {
+      events.push(...getLocalArray('temporaryConfirmedStays'));
+    }
+    const dashboard = document.querySelector('.directory-dashboard-fused');
+    if (dashboard) dashboard.dataset.guestLaterArrivalsSource = rosterArrivals?.source || 'sheets';
     try {
       range.updateEvents(events);
     } catch (error) {
@@ -178,6 +194,13 @@
   window.WAFFLE_V11199_FUTURE_DATA_BRIDGE = Object.freeze({
     version: VERSION,
     refresh: runRangeMaintain,
+    setRosterArrivals(response, fromCache) {
+      rosterArrivals = Array.isArray(response?.laterArrivals) ? {
+        bookings: response.laterArrivals,
+        source: fromCache ? 'cached' : response.source === 'postgres' ? 'postgres' : 'sheets'
+      } : null;
+      scheduleRefresh(0);
+    },
     readConfirmedEvents: fullConfirmedEvents
   });
 
