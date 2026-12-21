@@ -51,7 +51,7 @@ function getGuestsPostgres_(data) {
     // Normal roster builders only read Sheets. Store a replacement cache, never a booking mutation.
     var capturedAt = Date.now();
     var payload = roster === "past" ? getPastGuestDirectoryPayload_({rosterOnly: true}) : getGuestDirectoryPayload_(true);
-    if (!current()) return fallback;
+    if (!current() || roster === "active" && !Array.isArray(payload.laterArrivals)) return fallback;
     var snapshot = JSON.stringify({day: day, version: version, roster: roster, capturedAt: capturedAt, payload: payload});
     return publish(query(
       "INSERT INTO palz_guests.snapshot_v1(roster,local_day,sheet_version,captured_at,payload) " +

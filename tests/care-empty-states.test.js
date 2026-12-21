@@ -3,27 +3,31 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('waffle-app.js', 'utf8');
+const readStart = source.indexOf('async function readGuestRosterWithFallback(');
+const readEnd = source.indexOf('async function queryAppsScriptSWR(', readStart);
 const stateStart = source.indexOf('    function getDirectoryRosterResponseState(');
 const stateEnd = source.indexOf('    function directoryRosterCount(', stateStart);
 const loadStart = source.indexOf('    async function loadGuestDirectoryConsolidated(');
 const loadEnd = source.indexOf('    function getDirectoryProfileCard(', loadStart);
-assert.ok(stateStart > 0 && stateEnd > stateStart && loadStart > 0 && loadEnd > loadStart);
+assert.ok(readStart >= 0 && readEnd > readStart && stateStart > 0 && stateEnd > stateStart && loadStart > 0 && loadEnd > loadStart);
 
 function harness(response, cached) {
   const dashboard = { dataset: {} }, applied = [], states = [];
   const context = {
     WAFFLE_PAGE: 'directory', directoryConsolidatedLoadInProgress: false, directoryConsolidatedLastFetch: 0,
     document: { querySelector: () => dashboard, querySelectorAll: () => [], getElementById: () => null },
+    navigator: { onLine: true },
     window: { WAFFLE_CARE_STARTUP: { settled() {} } }, console: { error() {} },
     updateDirectoryEmptyState: () => states.push(dashboard.dataset.directoryRosterLoadState),
     applyGuestDirectoryResponse(data, options) { applied.push(data); dashboard.dataset.directoryRosterLoadState = options.fromCache ? 'cached' : 'success'; },
     async queryAppsScriptSWR(payload, options) {
+      assert.equal(options.read, context.readGuestRosterWithFallback);
       if (cached && options.shouldCacheResponse(cached)) await options.onCached?.(cached);
       if (response instanceof Error) throw response;
       return await response;
     }
   };
-  vm.runInNewContext(`${source.slice(stateStart, stateEnd)}\n${source.slice(loadStart, loadEnd)}\nthis.load = loadGuestDirectoryConsolidated;`, context);
+  vm.runInNewContext(`${source.slice(readStart, readEnd)}\n${source.slice(stateStart, stateEnd)}\n${source.slice(loadStart, loadEnd)}\nthis.load = loadGuestDirectoryConsolidated;`, context);
   return { context, dashboard, applied, states };
 }
 

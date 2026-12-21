@@ -58,9 +58,9 @@ function v1117EnrichDirectoryRequestSources_(payload) {
 /* Current Care directory: include Request From in the lightweight payload so
  * tile badges can render without opening every profile individually. */
 var v1117BaseGetGuestDirectoryPayload_ = getGuestDirectoryPayload_;
-getGuestDirectoryPayload_ = function() {
+getGuestDirectoryPayload_ = function(includeLaterArrivals) {
   return v1117EnrichDirectoryRequestSources_(
-    v1117BaseGetGuestDirectoryPayload_()
+    v1117BaseGetGuestDirectoryPayload_(includeLaterArrivals)
   );
 };
 
