@@ -123,13 +123,20 @@ function meetGreetCacheReader(storage) {
 
 function spreadsheetSync(storage, responseText, calendarRefresh) {
   const sandbox = {
-    window: { WaffleCsv },
+    window: { WaffleCsv, location:{search:'?view=today'}, dispatchEvent() {} },
     localStorage: storage,
+    WAFFLE_PAGE: 'calendar',
+    URLSearchParams,
+    document: {body:{dataset:{}}, querySelector: () => null},
     SHEET_CSV_URL: 'https://example.invalid/export.csv',
     fetch: async () => ({ ok: true, text: async () => responseText }),
     Date,
     console: { error() {} },
+    Event: class {},
+    projectSavedMeetGreetEdits: value => value,
     reconcileTemporaryEvents() {},
+    directoryIntakeReads: new Map(),
+    directoryIntakeStatusFreshness: new Map(),
     directoryPhotoRecordsCache: {},
     directoryIntakeStatusCache: {},
     directoryLegacyIntakeCache: {},
@@ -211,7 +218,7 @@ test('malformed spreadsheet fetch keeps the valid cache and rejects before sync 
   let refreshes = 0;
   await assert.rejects(spreadsheetSync(storage, malformed, () => { refreshes += 1; }), /Malformed spreadsheet CSV/);
   assert.equal(storage.getItem('boardingDataCache'), backup);
-  assert.equal(refreshes, 1, 'existing catch path refreshes from the preserved valid backup');
+  assert.equal(refreshes, 0, 'a failed read leaves the displayed calendar alone');
 });
 
 test('valid spreadsheet fetch retains its existing cache update path', async () => {
