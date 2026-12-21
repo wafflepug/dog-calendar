@@ -82,6 +82,7 @@ function v110ValidStayId(value){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3
 function v110OperationForStay(stay,maybeStayId){
   const object=stay&&typeof stay==='object'?stay:null;
   const props=object?.extendedProps||{},dataset=object?.dataset||{};
+  if (Object.hasOwn(props, 'todayPostgresOperation')) return props.todayPostgresOperation;
   const key=String(object?.stayKey||props.stayKey||dataset.directoryStayKey||dataset.stayKey||(object?v110StayKeyForEvent(object):stay)||'');
   const id=String(object?.stayId||props.stayId||dataset.directoryStayId||maybeStayId||'').trim().toLowerCase();
   let operation;
@@ -453,7 +454,14 @@ async function v110PhotoForStay(stayKey,event){
 async function v110RenderLeavingModal(){const m=v110EnsureLeavingModal(),h=m.querySelector('[data-v110-leaving-list]'),list=v110LeavingEvents();if(!list.length){h.innerHTML='<div class="v110-leaving-empty"><span>✅</span><strong>No pets are waiting to check out.</strong><small>Completed checkouts disappear from the Leaving count.</small></div>';return;}h.innerHTML=list.map((ev,i)=>{const p=ev.extendedProps||{},d=v10EventRawDates(ev),dog=String(p.dogName||ev.title||'Guest');return`<article class="v110-leaving-pet"><div class="v110-leaving-photo" data-v110-leaving-photo="${i}"><span>🐶</span></div><div class="v110-leaving-copy"><strong>${v110Escape(dog)}</strong><span>${v110Escape(p.breed||'Breed not recorded')}</span><small>${v110Escape(formatStayDateShort(d.start))} → ${v110Escape(formatStayDateShort(d.end))}</small></div><button type="button" class="v110-checkout-button" data-v110-leaving-checkout="${i}">👋 Check-out</button></article>`;}).join('');list.forEach(async(ev,i)=>{const u=await v110PhotoForStay(v110StayKeyForEvent(ev),ev);if(!u)return;const el=h.querySelector(`[data-v110-leaving-photo="${i}"]`);if(el)el.innerHTML=`<img src="${v110Escape(u)}" alt="" loading="lazy">`;});}
 async function v110OpenLeavingModal(){const m=v110EnsureLeavingModal();m.hidden=false;await v110RenderLeavingModal();}
 
-renderV10OperationsHome=function(events){v110LatestCalendarEvents=Array.isArray(events)?events:[];v110IndexCheckoutEvidence(v110LatestCalendarEvents);v110ApplyEffectiveCheckoutDates(v110LatestCalendarEvents);const filtered=v110LatestCalendarEvents.filter(e=>{const p=e?.extendedProps||{};return p.isMeetGreet===true||p.isPotential===true||!v110IsCheckedOutEvent(e);});v110BaseRenderOperationsHome(filtered);};
+renderV10OperationsHome=function(events){
+  v110LatestCalendarEvents=Array.isArray(events)?events:[];
+  v110IndexCheckoutEvidence(v110LatestCalendarEvents);
+  v110ApplyEffectiveCheckoutDates(v110LatestCalendarEvents);
+  const source = typeof selectTodayReadEvents === 'function' ? selectTodayReadEvents(v110LatestCalendarEvents) : v110LatestCalendarEvents;
+  const filtered=source.filter(e=>{const p=e?.extendedProps||{};return p.isMeetGreet===true||p.isPotential===true||!v110IsCheckedOutEvent(e);});
+  v110BaseRenderOperationsHome(filtered);
+};
 
 /* Master profile */
 function v110EnsureTab(card,name,icon,label){const tabs=card?.querySelector('.directory-main-profile-tabs');if(!tabs||tabs.querySelector(`[data-v110-tab="${name}"]`))return;const b=document.createElement('button');b.type='button';b.className='directory-main-profile-tab v110-profile-tab';b.role='tab';b.setAttribute('aria-selected','false');b.dataset.v110Tab=name;b.innerHTML=`<span aria-hidden="true">${icon}</span><span>${label}</span>`;tabs.appendChild(b);const panel=document.createElement('section');panel.className=`directory-main-profile-panel v110-${name}-panel`;panel.hidden=true;panel.role='tabpanel';panel.dataset.v110Panel=name;panel.innerHTML=`<div class="v110-panel-loading" data-v110-${name}-host><span class="v110-panel-spinner"></span><strong>Loading ${label.toLowerCase()}…</strong></div>`;card.querySelector('.directory-profile-content')?.appendChild(panel);}

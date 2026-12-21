@@ -297,6 +297,7 @@ function waffleReadRequestKey(payload) {
     const readActions =
         new Set([
             'get_data_versions',
+            'get_today_postgres',
             'get_push_device',
             'get_notification_centre',
             'get_audit_log',
@@ -1385,6 +1386,103 @@ function todayQueueIdentity(event) {
 }
 
 const todayActionReceipts = new Map();
+const todayPostgres = { snapshot: null, pending: null, nextRead: 0, events: null };
+
+function todayPostgresIdentity(event) {
+    const props = event.extendedProps || {};
+    const dates = v10EventRawDates(event);
+    return JSON.stringify([String(props.stayId || '').toLowerCase(), String(props.dogId || '').toLowerCase(),
+        String(props.dogName || '').toLowerCase().trim(), dates.start, dates.end,
+        props.isMeetGreet === true, props.isPotential === true, props.isMeetGreet ? props.time || '' : '']);
+}
+
+function todayPostgresProjection(snapshot, sheetEvents) {
+    const local = new Map();
+    for (const event of sheetEvents) {
+        const key = todayPostgresIdentity(event);
+        local.set(key, local.has(key) ? null : event);
+    }
+    const ids = new Map(), keys = new Map();
+    const unique = (index, key, value) => { if (key) index.set(key, index.has(key) ? null : value); };
+    for (const operation of snapshot.operations) {
+        const id = String(operation.stayId || operation.identityStayId || '').toLowerCase();
+        if (id) unique(ids, id, operation.identityConflict ? null : operation);
+        unique(keys, operation.stayKey, operation.identityConflict ? null : operation);
+    }
+    const result = [], emitted = new Set();
+    for (const row of snapshot.bookings) {
+        if (!row || typeof row.name !== 'string' || !row.name || !/^\d{4}-\d{2}-\d{2}$/.test(row.start) ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(row.end) || row.end < row.start ||
+            !['boarding','confirmed boarding','potential stay','meet & greet'].includes(row.type)) return null;
+        const meet = row.type === 'meet & greet', potential = row.type === 'potential stay';
+        const time = meet ? (meetGreetTimeFromNotes(row.meetTime) || '10:00') : '';
+        const attrs = { stayId: row.stayId, dogId: row.dogId, dogName: row.name, isMeetGreet: meet, isPotential: potential,
+            rawStartDate: row.start, rawEndDate: row.end, time };
+        const event = { title: row.name, start: row.start, extendedProps: attrs };
+        const key = todayPostgresIdentity(event);
+        if (emitted.has(key) || local.has(key) && !local.get(key)) return null;
+        emitted.add(key);
+        const sheet = local.get(key);
+        const sheetProps = sheet?.extendedProps || {};
+        if (!sheet && (meet || potential)) return null; // Editing still resolves the authoritative Calendar event.
+        const fromPg = row.stayId ? ids.get(row.stayId) : keys.get(row.stayKey);
+        const fromSheet = sheet && typeof v110OperationForStay === 'function' ? v110OperationForStay(sheet) : null;
+        const operation = fromSheet && Date.parse(fromSheet.updatedAt) >= snapshot.capturedAt ? fromSheet : fromPg;
+        event.id = sheet?.id;
+        event.extendedProps = { ...sheetProps, ...attrs,
+            bookingType: meet ? 'Meet & Greet' : potential ? 'Potential Stay' : row.type,
+            dogNumber: sheetProps.dogNumber || (/^#?\d{1,5}$/.test(row.dogNumber) ? '#' + row.dogNumber.replace('#','').padStart(5,'0') : ''),
+            breed: row.breed, species: row.species === 'cat' ? 'cat' : sheetProps.species || 'dog',
+            requestSource: row.requestSource, waitlisted: row.waitlisted, timeUnconfirmed: meet && !row.meetTime,
+            todayPostgresOperation: operation && (!operation.dogName || operation.dogName.toLowerCase().trim() === row.name.toLowerCase().trim()) ? operation : null,
+            todayPostgresNeedsSheet: !sheet
+        };
+        result.push(event);
+    }
+    return result;
+}
+
+function readTodayPostgres() {
+    if (WAFFLE_PAGE !== 'calendar' || document.hidden || !document.getElementById('v10TodayAgenda') ||
+        todayPostgres.pending || Date.now() < todayPostgres.nextRead) return;
+    todayPostgres.nextRead = Date.now() + 30_000;
+    todayPostgres.pending = queryAppsScript({ action: 'get_today_postgres' }, {maxAttempts:1, timeoutMs:6000, dedupe:false})
+        .then(response => {
+            const value = response?.payload;
+            todayPostgres.snapshot = response?.source === 'postgres' && value &&
+                Number.isFinite(value.capturedAt) && Array.isArray(value.bookings) && Array.isArray(value.operations) ? value : null;
+        })
+        .catch(() => { todayPostgres.snapshot = null; })
+        .finally(() => {
+            todayPostgres.pending = null;
+            renderV10OperationsHome(globalCalendar?.getEvents?.() || v110LatestCalendarEvents);
+        });
+}
+
+function selectTodayReadEvents(sheetEvents) {
+    readTodayPostgres();
+    const current = todayPostgres.snapshot;
+    const age = current ? Date.now() - current.capturedAt : Infinity;
+    const hasPendingChanges = ['temporaryMeetGreets','temporaryPotentialStays','temporaryConfirmedStays']
+        .some(name => getLocalArray(name).length > 0) ||
+        (typeof v110ActiveOperationalActions !== 'undefined' && v110ActiveOperationalActions.size > 0);
+    let events = null;
+    if (current?.day === getLocalTodayDateString() && age >= 0 && age < 60000 && !hasPendingChanges) {
+        try { events = todayPostgresProjection(current, sheetEvents); } catch (_) { /* Use Sheets. */ }
+    }
+    todayPostgres.events = events;
+    document.body.dataset.todayReadSource = events ? 'postgres' : 'sheets';
+    return events ?? sheetEvents;
+}
+
+function todayReadEvents() {
+    return todayPostgres.events ?? globalCalendar?.getEvents?.() ?? v110LatestCalendarEvents;
+}
+
+if (WAFFLE_PAGE === 'calendar') {
+    document.addEventListener('visibilitychange', readTodayPostgres);
+    setInterval(readTodayPostgres, 30_000);
+}
 function todayActionPosition(button) {
     const row = button.closest('.v10-agenda-row');
     const rows = [...row.closest('#v10TodayAgenda').querySelectorAll('.v10-agenda-row')];
@@ -1552,7 +1650,7 @@ function todayQueueItem(event, type, title, meta, sort) {
         + (dogId ? '&dogId=' + encodeURIComponent(dogId) : '');
     const bookingType = String(props.bookingType || '').trim().toLowerCase();
     const confirmed = bookingType === 'boarding' || bookingType === 'confirmed boarding';
-    const hasActionIdentity = !!stayKey && !!dogId && typeof v110ValidStayId === 'function' && v110ValidStayId(stayId);
+    const hasActionIdentity = !props.todayPostgresNeedsSheet && !!stayKey && !!dogId && typeof v110ValidStayId === 'function' && v110ValidStayId(stayId);
     const operation = confirmed && typeof v110OperationForStay === 'function' ? v110OperationForStay(event) : null;
     const operationStatus = String(operation?.status || '').toLowerCase();
     if (operationStatus === 'checked_out' || type === 'arrival' && operationStatus === 'checked_in') return null;

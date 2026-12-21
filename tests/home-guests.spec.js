@@ -8,7 +8,7 @@ const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const ui = read('waffle-ui.js').split('/* ---- source: waffle-v11.1.75.js ---- */')[0];
 const app = read('waffle-app.js');
 const source = read('waffle-v11.1.js');
-const selector = source.slice(source.indexOf('function v111CurrentDogEvents()'), source.indexOf('function v111EnsureQuickPhotoModal()'));
+const selector = source.slice(source.indexOf('function v111CurrentDogEvents('), source.indexOf('function v111EnsureQuickPhotoModal()'));
 const operations = read('waffle-v11.0.js');
 // Load the complete operations module so its identity indexes and cache state
 // have the same lifetime as production rather than manually seeding internals.

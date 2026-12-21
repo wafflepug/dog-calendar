@@ -159,7 +159,8 @@
   }
   function upcomingEvents(today) {
     const latest = typeof v110LatestCalendarEvents !== 'undefined' ? v110LatestCalendarEvents : [];
-    const source = typeof globalCalendar !== 'undefined' && globalCalendar?.getEvents ? globalCalendar.getEvents() : latest;
+    const source = typeof todayReadEvents === 'function' ? todayReadEvents() :
+      typeof globalCalendar !== 'undefined' && globalCalendar?.getEvents ? globalCalendar.getEvents() : latest;
     const end = windowEnd(today);
     const unique = new Map();
     (source || []).forEach(event => {
@@ -307,10 +308,11 @@
       const today = getLocalTodayDateString();
       const arrivals = upcomingEvents(today);
       const arrivingKeys = new Set(arrivals.map(v110StayKeyForEvent));
-      const current = v111CurrentDogEvents().filter(event => isBoarding(event) && !arrivingKeys.has(v110StayKeyForEvent(event)));
+      const current = v111CurrentDogEvents(typeof todayReadEvents === 'function' ? todayReadEvents() : null)
+        .filter(event => isBoarding(event) && !arrivingKeys.has(v110StayKeyForEvent(event)));
       current.sort((a, b) => (v10EventRawDates(a).end || '9999-12-31').localeCompare(
         v10EventRawDates(b).end || '9999-12-31'));
-      let hasData = current.length + arrivals.length > 0;
+      let hasData = document.body.dataset.todayReadSource === 'postgres' || current.length + arrivals.length > 0;
       try { hasData ||= localStorage.getItem('boardingDataCache') !== null; } catch (_) {}
       scheduleHasData = hasData;
       currentRow(current, today, hasData);

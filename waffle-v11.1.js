@@ -319,12 +319,12 @@ let v111QuickPhotoState = {
     requestToken: ''
 };
 
-function v111CurrentDogEvents() {
+function v111CurrentDogEvents(eventsOverride = null) {
     const today = getLocalTodayDateString();
     const latest = typeof v110LatestCalendarEvents !== 'undefined' && Array.isArray(v110LatestCalendarEvents)
         ? v110LatestCalendarEvents
         : [];
-    const source = globalCalendar?.getEvents()?.slice() || latest;
+    const source = eventsOverride || globalCalendar?.getEvents()?.slice() || latest;
     const unique = new Map();
 
     source.forEach(event => {
