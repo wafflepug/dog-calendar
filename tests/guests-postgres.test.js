@@ -5,6 +5,7 @@ const vm = require('node:vm');
 
 const backend = fs.readFileSync('apps-script/GuestsPostgres.js', 'utf8');
 const frontend = fs.readFileSync('waffle-app.js', 'utf8');
+const requestSourceWrapper = fs.readFileSync('apps-script/V1117RequestSourceProfile.js', 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
 const active = {bookings: [{stayId: 'current'}], laterArrivals: [{stayId: 'later'}],
   summaries: [], digitalIntakes: [], legacyIntakes: [], operations: []};
@@ -66,6 +67,17 @@ function harness({enabled = true, mode = 'hit'} = {}) {
   vm.runInContext(backend, context);
   return {calls, read: roster => plain(context.getGuestsPostgres_({roster}))};
 }
+
+test('the production Request From wrapper keeps the later-arrival projection', () => {
+  const context = vm.createContext({getGuestDirectoryPayload_: enabled => enabled ? active : {bookings: active.bookings}});
+  vm.runInContext(requestSourceWrapper.slice(
+    requestSourceWrapper.indexOf('var v1117BaseGetGuestDirectoryPayload_'),
+    requestSourceWrapper.indexOf('/* Past Care directory')
+  ), context);
+  context.v1117EnrichDirectoryRequestSources_ = payload => payload;
+  assert.equal(context.getGuestDirectoryPayload_(true).laterArrivals[0].stayId, 'later');
+  assert.equal(context.getGuestDirectoryPayload_().laterArrivals, undefined);
+});
 
 test('Guests uses both PostgreSQL roster snapshots without reading Sheets on a warm hit', () => {
   const h = harness();
