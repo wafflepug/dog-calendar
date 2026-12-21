@@ -8,7 +8,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   test.setTimeout(90000);
   const writes = [];
   const errors = [];
-  let arrivalReads = 0, bookingReads = 0;
+  let arrivalReads = 0, bookingReads = 0, todayPostgresEnabled = false;
   let deferredStartup, deferredReviews;
   const arrival = {
     dogName:'Nigel with a long registered name', breed:'Poodle', bookingType:'Boarding',
@@ -54,6 +54,19 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
       if (!resolved.policy.allowed && !['get_business_name','get_sitter_day_handovers','get_sitter_handover','get_dog_host_again'].includes(resolved.action)) { writes.push(resolved.action); return route.fulfill({status:403,body:'Read-only fixture'}); }
       const callback = new URL(url).searchParams.get('callback');
       const response = {result:'success',bookings:[],records:[],summaries:[],identities:[],totalPastStays:0};
+      if (resolved.action === 'get_today_postgres') {
+        response.source = todayPostgresEnabled ? 'postgres' : 'sheets';
+        if (todayPostgresEnabled) {
+          const date = value => value.split('/').reverse().join('-');
+          response.payload = {day:'2026-10-16',capturedAt:Date.UTC(2026,9,16,2),
+            bookings:rows.map(([name,breed,start,end,type,dogId,stayId,dogNumber,notes]) => ({
+              name,breed,start:date(start),end:date(end),type:type.toLowerCase(),dogId,stayId,dogNumber,
+              species:'dog',stayKey:[name.toLowerCase(),date(start),date(end)].join('|'),meetTime:notes ? '10:30' : ''
+            })),
+            operations:[{dogName:rows[2][0],stayId:rows[2][6],stayKey:'biscoff|2026-10-16|2026-10-16',status:'checked_in'}]
+          };
+        }
+      }
       if (resolved.action === 'get_dog_master_profile' && JSON.parse(new URL(url).searchParams.get('payload') || '{}').dogId === rows[3][5]) {
         response.record = {dogId:rows[3][5],primaryPhoto:{previewUrl:new URL('/fixture-scout.svg',baseURL).href}};
       }
@@ -90,6 +103,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
     return route.continue();
   });
   for (const width of [320,390,1440]) {
+    todayPostgresEnabled = width === 320;
     await page.setViewportSize({width,height:900});
     const url = `${baseURL}/index.html?view=today&ownerWorkflowFixture=1`;
     const calendarRequests = [];
@@ -124,6 +138,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
       await page.goto(url, {waitUntil:'domcontentloaded'});
     }
     await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
+    await expect(page.locator('body')).toHaveAttribute('data-today-read-source',todayPostgresEnabled ? 'postgres' : 'sheets');
     if (width === 1440) {
       const refresh = page.locator('[data-wh69-sync]');
       await expect(refresh).toHaveAccessibleName('Refresh calendar data');
