@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.20.03",
-  "releaseName": "Faster Pet Profiles and Today Startup",
+  "assetRevision": "2026.12.21.01",
+  "releaseName": "PostgreSQL Reads for Today",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

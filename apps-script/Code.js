@@ -3144,6 +3144,7 @@ var READ_ONLY_SHEET_ACTIONS_ = {
   waffle_ai_health: true,
   ask_waffle_ai: true,
   get_data_versions: true,
+  get_today_postgres: true,
   get_booking_save_status: true,
   get_stay_advance_push_status: true,
   get_push_device: true,
@@ -3653,6 +3654,7 @@ function processReadOnlySheetAction_(data) {
   if (action === "get_belongings_returns") return belongingsReturns_(data, false);
   if (action === "get_care_schedule") return careScheduleGet_(data);
   if (action === "get_today_care_schedule") return careScheduleToday_();
+  if (action === "get_today_postgres") return getTodayPostgres_();
   if (action === "get_prearrival_checks") return palzPrearrivalChecks_();
   if (action === "get_care_routine_log") {
     return getVersionedWaffleRead_("careRoutineLog", action, data, 20, function() {

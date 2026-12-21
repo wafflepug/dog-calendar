@@ -61,6 +61,7 @@ jobs:
           node --check apps-script/V11217EarlyCheckout.js
           node --check apps-script/V11198ConfirmedStayDelete.js
           node --test tests/stay-operation-backend.test.js
+          node --test tests/today-postgres.test.js
           node --check apps-script/WaffleAIProvider.js
           node --check apps-script/WaffleAICalendarFast.js
           node --check apps-script/WaffleAIHealth.js
