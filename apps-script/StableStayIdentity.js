@@ -178,7 +178,7 @@ function resolveStayMutationRowV11225_(sheet, data) {
   return safeLegacyStayRowV11225_(rows, data.action, data);
 }
 
-function reserveStayMutationV11225_(receiptSheet, receipt, row, data) {
+function reserveStayMutationV11225_(receiptSheet, receipt, row, data, bookingPgEpoch) {
   var stayId = receipt.stayId;
   var responseJson = '';
   if (receipt.action === 'delete_confirmed_stay' || receipt.action === 'delete_potential') {
@@ -226,6 +226,11 @@ function reserveStayMutationV11225_(receiptSheet, receipt, row, data) {
     }
     responseJson = JSON.stringify({ recoveryPlan: plan });
   }
+  if (bookingPgEpoch) {
+    var recovery = JSON.parse(responseJson || '{}');
+    recovery.recoveryPlan.bookingPgEpoch = bookingPgEpoch;
+    responseJson = JSON.stringify(recovery);
+  }
   receipt.state = 'pending';
   receipt.responseJson = responseJson;
   receipt.createdAt = new Date();
@@ -233,11 +238,12 @@ function reserveStayMutationV11225_(receiptSheet, receipt, row, data) {
   return receipt.row;
 }
 
-function recoverPendingStayForTargetV11225_(receiptSheet, bookingSheet, stayId) {
+function recoverPendingStayForTargetV11225_(receiptSheet, bookingSheet, stayId, skipMutation) {
   if (!stayId || receiptSheet.getLastRow() < 2) return;
   var values = receiptSheet.getRange(2, 1, receiptSheet.getLastRow() - 1, STAY_RECEIPT_HEADERS_V11225_.length).getValues();
   values.forEach(function(value, index) {
-    if (String(value[3] || '') !== 'pending' || String(value[4] || '').toLowerCase() !== stayId.toLowerCase()) return;
+    if (String(value[3] || '') !== 'pending' || String(value[4] || '').toLowerCase() !== stayId.toLowerCase() ||
+        (skipMutation && String(value[0] || '') === skipMutation)) return;
     var receipt = { row: index + 2, id: String(value[0] || ''), action: String(value[1] || ''),
       digest: String(value[2] || ''), state: 'pending', stayId: String(value[4] || ''),
       responseJson: String(value[5] || ''), createdAt: value[6] };
@@ -248,6 +254,7 @@ function recoverPendingStayForTargetV11225_(receiptSheet, bookingSheet, stayId) 
 }
 
 function recoverCreatedStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
+  var projected = bookingPgRestorePending_(receipt,bookingSheet);
   var row = findStayRowByIdV11225_(bookingSheet, receipt.stayId);
   var cols = stableStayHeadersV11225_(bookingSheet, false);
   if (row < 0 || String(bookingSheet.getRange(row, cols.mutationId).getValue() || '') !== receipt.id) {
@@ -295,6 +302,12 @@ function recoverCreatedStayMutationV11225_(receiptSheet, receipt, bookingSheet) 
   var response = { result: 'success', action: receipt.action, row: row, stayId: receipt.stayId,
     booking: booking, dogId: dog.dogId || '', dogNumber: dog.dogNumber || '',
     clientMutationId: receipt.id, recovered: true, followUpNeeded: true, dogPhotoSync:dogPhotoSync };
+  if (projected) {
+    response.intake = createIntakeLinkForBooking_(bookingSheet,rows,{dogName:expected.dogName,startDate:expected.startDate,
+      endDate:expected.endDate,stayId:receipt.stayId,dogId:dog.dogId});
+    response.stayKey = makeGuestStayKey_(expected.dogName,expected.startDate,expected.endDate);
+    response.followUpNeeded = false;
+  }
   writeStayMutationReceiptV11225_(receiptSheet, receipt.row, { id: receipt.id, action: receipt.action,
     digest: receipt.digest, state: 'succeeded', stayId: receipt.stayId,
     responseJson: JSON.stringify(response), createdAt: receipt.createdAt });
@@ -474,6 +487,7 @@ function findStayRowByIdV11225_(sheet, stayId) {
 
 function recoverStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
   var action = receipt.action;
+  var projected = bookingPgRestorePending_(receipt,bookingSheet);
   var row = findStayRowByIdV11225_(bookingSheet, receipt.stayId);
   if (row < 0) {
     if ((action === 'delete_confirmed_stay' || action === 'delete_potential') && receipt.responseJson) {
@@ -510,6 +524,13 @@ function recoverStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
     migrateBelongingsIdentityForGuest_(bookingSheet.getParent(), pendingPlan.oldStayKey, pendingPlan.newStayKey, pendingPlan.dogName, receipt.stayId);
     var currentRows = bookingSheet.getDataRange().getValues();
     var currentBooking = auditBookingSnapshotFromSheetRow_(bookingSheet, row);
+    if (projected && typeof readStayOperationsV11226_ === 'function') {
+      var existingOperations = readStayOperationsV11226_({stayIds:[receipt.stayId]});
+      if (existingOperations.length > 1 || existingOperations.some(function(record) {return record.identityConflict;})) {
+        throw new Error('The stay operation needs review before the booking receipt can be recovered.');
+      }
+      if (existingOperations.length) syncStayOperationBookingDetailsV11226_(currentBooking,existingOperations[0]);
+    }
     migrateIntakeIdentitiesForGuest_(pendingPlan.oldStayKey, pendingPlan.newStayKey, pendingPlan.dogName, {
       mainSheet: bookingSheet,
       row: row,

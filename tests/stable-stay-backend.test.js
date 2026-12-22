@@ -177,6 +177,7 @@ function makeHarness(options = {}) {
     };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'SitterPlanning.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'BookingWritesPostgres.js'), 'utf8'), sandbox);
   const loaded = `${helperSource}\n${code.slice(wrapperStart, wrapperEnd)}\n${code.slice(createStart, createEnd)}\n${code.slice(updateLookupStart, updateLookupEnd)}\n${code.slice(updateStart, updateEnd)}\n` +
     (options.actualCore ? `${code.slice(coreStart, coreEnd)}\n${deleteSource}\n` : '') +
   `${code.slice(inheritanceStart, createStart)}\n${code.slice(currentReadStart, currentReadEnd)}\n${code.slice(potentialReadStart, potentialReadEnd)}\n` +
@@ -573,4 +574,124 @@ console.log('Stable stay backend identity and receipt tests passed.');
   assert.match(h.sandbox.stableStayIdAtV11225_(rows, 1), /^[0-9a-f-]{36}$/);
   assert.equal(h.sandbox.stableStayIdAtV11225_(rows, 2), '');
   assert.equal(h.sandbox.backfillStableStayIdsV11225_({includeLegacyBoarding: true}).assigned, 0);
+}
+
+function postgresBookingHarness(options = {}) {
+  const h = makeHarness(options), ctx = h.sandbox, journal = [], epochs = new Map();
+  const properties = ctx.PropertiesService.getScriptProperties();
+  properties.deleteProperty = key => h.props.delete(key);
+  ctx.PropertiesService.getScriptProperties = () => properties;
+  h.props.set('PALZ_BOOKING_WRITES_PASSWORD','a'.repeat(64));
+  h.props.set('PALZ_BOOKING_WRITES_KEY','b'.repeat(64));
+  h.ss.getId = () => 'sample-book';
+  h.bookings.getSheetId = () => 5;
+  ctx.Session.getEffectiveUser = ctx.Session.getActiveUser = () => ({getEmail:()=> 'fixture@example.test'});
+  ctx.reminderWithOwnerLock_ = fn => {
+    const lock = ctx.LockService.getScriptLock();
+    assert.equal(lock.tryLock(),true);
+    try {return fn(properties);} finally {lock.releaseLock();}
+  };
+  ctx.invalidateWaffleForAction_ = () => {};
+  ctx.waffleNeonQuery_ = (role,password,sql,args) => {
+    assert.equal(role,'palz_booking_writes_app');
+    assert.equal(password,'a'.repeat(64));
+    assert.equal(args.at(-1),'b'.repeat(64));
+    if (sql.includes('booking-preflight')) return [{proof:'booking-preflight',allowed:'t'}];
+    if (sql.startsWith('INSERT INTO palz_booking_writes.epochs')) {
+      epochs.set(args[0],args[1]); return [{epoch:args[0]}];
+    }
+    if (sql.includes(' AS target FROM')) {
+      return epochs.has(args[0]) ? [{target:epochs.get(args[0])}] : [];
+    }
+    if (sql.startsWith('INSERT INTO palz_booking_writes.revisions')) {
+      assert.equal(h.lockHeld,true);
+      assert.ok(!journal.some(item=>item.epoch===args[0] && item.mutation_id===args[1]));
+      journal.push({epoch:args[0],mutation_id:args[1],stay_id:args[2],plan:args[3]});
+      return [{mutation_id:args[1]}];
+    }
+    if (sql.includes(' AS plan FROM')) return journal.filter(row=>row.epoch===args[0] && (!args[1]||row.mutation_id===args[1]));
+    throw Error('Unexpected PostgreSQL query');
+  };
+  // The live sheet already has stable identity columns before booking cutover.
+  ctx.stableStayHeadersV11225_(h.bookings,true);
+  return {...h,journal};
+}
+
+{
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness();
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'sheets');
+  assert.equal(ctx.cutoverLiveBookingWritesPostgres().mode,'postgres');
+  const originalAppend=bookings.appendRow;
+  bookings.appendRow = function(cells) {
+    assert.equal(journal.length,1,'PostgreSQL must commit before the Sheets projection');
+    return originalAppend.call(this,cells);
+  };
+  const first = ctx.processSheetActionWithV108Receipt_(request('pg-test-create',stayA));
+  assert.equal(first.booking.stayId,stayA);
+  assert.equal(ctx.processSheetActionWithV108Receipt_(request('pg-test-create',stayA)).duplicate,true);
+  const updated = ctx.processSheetActionWithV108Receipt_({
+    action:'update_boarding_dates',clientMutationId:'pg-test-update',stayId:stayA,dogId:first.dogId,
+    startDate:'2027-01-10',endDate:'2027-01-12'
+  });
+  assert.equal(updated.booking.startDate,'2027-01-10');
+  assert.equal(journal.length,2);
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().pending,0);
+  assert.equal(ctx.rollbackLiveBookingWritesToSheets().receipt.verifiedRevisions,2);
+  assert.equal(ctx.rollbackLiveBookingWritesToSheets().alreadyOnSheets,true);
+}
+
+{
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness();
+  ctx.cutoverLiveBookingWritesPostgres();
+  const append = bookings.appendRow;
+  bookings.appendRow = () => {throw Error('sample Sheets outage');};
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(request('pg-pending-create',stayA)),/receipt is still pending/);
+  assert.equal(journal.length,1);
+  assert.equal(bookings.rows.length,1);
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().pending,1);
+  bookings.appendRow = append;
+  assert.equal(ctx.rollbackLiveBookingWritesToSheets().receipt.recovered,1);
+  assert.equal(bookings.rows.length,2);
+  assert.equal(journal.length,1);
+  assert.equal(ctx.processSheetActionWithV108Receipt_(request('pg-pending-create',stayA)).intake.url,'https://example.test/intake');
+}
+
+{
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness();
+  ctx.cutoverLiveBookingWritesPostgres();
+  const first = ctx.processSheetActionWithV108Receipt_(request('pg-race-create',stayA));
+  const getRange=bookings.getRange;
+  bookings.getRange=function(...args) {
+    const range=getRange.apply(this,args), write=range.setValues;
+    range.setValues = function(values) {
+      if (journal.length===2) throw Error('sample date projection interrupted');
+      return write.call(this,values);
+    };
+    return range;
+  };
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_({
+    action:'update_boarding_dates',clientMutationId:'pg-race-date',stayId:stayA,dogId:first.dogId,
+    startDate:'2027-01-10',endDate:'2027-01-12'
+  }),/pending/);
+  bookings.getRange=getRange;
+  bookings.getRange(2,5).setValue('2027-02-01');
+  assert.throws(()=>ctx.rollbackLiveBookingWritesToSheets(),/competing record was kept/);
+  assert.equal(bookings.getRange(2,5).getValue(),'2027-02-01');
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(request('pg-paused-create',stayB)),/paused/);
+}
+
+{
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness();
+  ctx.cutoverLiveBookingWritesPostgres();
+  const originalQuery = ctx.waffleNeonQuery_;
+  ctx.waffleNeonQuery_ = (...args) => {
+    if (args[2].startsWith('INSERT INTO palz_booking_writes.revisions')) throw Error('sample failure before commit');
+    return originalQuery(...args);
+  };
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(request('pg-resume-create',stayA)),/pending/);
+  assert.equal(bookings.rows.length,1);
+  ctx.waffleNeonQuery_=originalQuery;
+  assert.equal(ctx.processSheetActionWithV108Receipt_(request('pg-resume-create',stayA)).result,'success');
+  assert.equal(journal.length,1);
+  assert.equal(bookings.rows.length,2);
 }
