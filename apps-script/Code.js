@@ -3679,6 +3679,7 @@ function processReadOnlySheetAction_(data) {
   if (action === "get_calendar_postgres") return getCalendarPostgres_();
   if (action === "get_prearrival_checks") return palzPrearrivalChecks_();
   if (action === "get_care_routine_log") {
+    if (careActivityStore_().mode !== "sheets") return getCareRoutineLog_(data);
     return getVersionedWaffleRead_("careRoutineLog", action, data, 20, function() {
       return getCareRoutineLog_(data);
     });
@@ -4812,7 +4813,7 @@ function processSheetActionWithV108Receipt_(data) {
   assertWaffleActionAllowedDuringMaintenance_(data && data.action);
   data=data&&typeof data==="object"?Object.assign({},data):{};
   var id=String(data.clientMutationId||"").trim();
-  if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note)$/.test(data.action)) return processSheetAction_(data);
+  if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note|record_care_routine_event|complete_scheduled_care)$/.test(data.action)) return processSheetAction_(data);
   if(!id || isReadOnlySheetAction_(data.action)) return processSheetAction_(data);
   if (id.length > 128 || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("The booking retry ID is invalid. Refresh and try again.");
   if (!STAY_IDENTITY_ACTIONS_V11225_[String(data.action || "")]) {

@@ -38,11 +38,12 @@ function fixture() {
     careRoutineLogUuidValid_:value=>/^[a-f0-9-]{36}$/i.test(value),
     careRoutineLogResolveStay_:()=>({...booking,booking}),
     careRoutineLogSheetReadOnly_:()=>null,
+    CARE_ROUTINE_LOG_HEADERS_:['Event ID','Stay ID','Dog ID','Stay Key','Type','Note JSON','Recorded At'],
     recordCareRoutineEvent_:event=>({result:'success',event}),
     sitterHandoverRead_:()=>({times:{dropoffTime:'09:00',pickupTime:'16:00'},revision:'r1'}),
     sitterDate_:value=>value,sitterTime_:value=>value,makeIntakeToken_:()=> 'a'.repeat(64)
   });
-  vm.runInContext(['PrivateSales.js','CareSchedule.js','OwnerUpdateStayPhotos.js','BelongingsReturns.js','CareRecordIdentity.js','PalzOwnerStay.js'].map(source).join('\n'),ctx);
+  vm.runInContext(['PrivateSales.js','CareActivityPostgres.js','CareSchedule.js','OwnerUpdateStayPhotos.js','BelongingsReturns.js','CareRecordIdentity.js','PalzOwnerStay.js'].map(source).join('\n'),ctx);
   return {ctx,tabs,key};
 }
 
