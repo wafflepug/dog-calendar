@@ -20,7 +20,11 @@ async function loadQueue(page) {
     <span id="v10TodayDateLabel"></span><span id="v10TodayStatus" role="img"></span>
     <span id="v10AtHomeCount"></span><span id="v10ArrivalCount"></span>
     <span id="v10DepartureCount"></span><span id="v10MeetCount"></span>
-    <div id="v10TodayAgenda"></div>
+    <div id="v10TodayAgenda">
+      <div class="v101-skeleton-stack" aria-label="Loading today's schedule">
+        <div class="v101-skeleton-line wide"></div>
+      </div>
+    </div>
   </body>`);
   await page.addScriptTag({ content: `
     window.WAFFLE_PAGE = 'calendar';
@@ -46,6 +50,7 @@ test('Today queue deduplicates stable event identity and opens the exact stay pr
     const departsToday = { title: 'Luna', extendedProps: { dogName: 'Luna', stayKey: 'luna|2026-10-12|2026-10-16', stayId: 'stay-3', stableId: 'visit-3', start: '2026-10-12', end: '2026-10-16' } };
     renderV10OperationsHome([sameVisit, sameVisit, sameNameOtherVisit, departsToday]);
   });
+  await expect(page.locator('#v10TodayAgenda .v101-skeleton-stack')).toHaveCount(0);
   const links = page.locator('#v10TodayAgenda .v10-agenda-row a.v10-agenda-item');
   await expect(links).toHaveCount(3);
   await expect(page.locator('#v10ArrivalCount')).toHaveText('2');
@@ -60,6 +65,20 @@ test('Today queue deduplicates stable event identity and opens the exact stay pr
   await expect(links.nth(0)).not.toContainText('Open profile');
   await expect(page.locator('.v10-agenda-care-link')).toHaveCount(0);
   await expect(page.locator('#v10TodayAgenda')).not.toContainText('Medication due');
+});
+
+test('Today clears the startup loader on an empty result and keeps the empty state on refresh', async ({ page }) => {
+  await loadQueue(page);
+  const loader = page.locator('#v10TodayAgenda .v101-skeleton-stack');
+  await expect(loader).toHaveCount(1);
+  await page.evaluate(() => renderV10OperationsHome([]));
+  await expect(loader).toHaveCount(0);
+  const allClear = page.locator('#v10TodayAgenda .v10-all-clear');
+  await expect(allClear).toBeVisible();
+  const previous = await allClear.elementHandle();
+  await page.evaluate(() => renderV10OperationsHome([]));
+  await expect(loader).toHaveCount(0);
+  expect(await allClear.evaluate((node, original) => node === original, previous)).toBe(true);
 });
 
 test('Today shows actions before optional reads and reuses unchanged rows on refresh', async ({ page }) => {
