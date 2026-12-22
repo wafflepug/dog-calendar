@@ -94,18 +94,14 @@ function readStayReviewChanges_(identity) {
 
 function getCareRoutineLog_(data) {
   var identity = careRoutineLogResolveStay_(data || {}, false);
-  var sheet = careRoutineLogSheetReadOnly_();
-  var events = [];
-  if (sheet && sheet.getLastRow() > 1) {
-    var headers = sheet.getRange(1, 1, 1, CARE_ROUTINE_LOG_HEADERS_.length).getValues()[0];
-    if (CARE_ROUTINE_LOG_HEADERS_.some(function(header, index) { return String(headers[index] || '') !== header; })) throw new Error('Care routine log schema is invalid.');
-    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, CARE_ROUTINE_LOG_HEADERS_.length).getValues();
-    rows.forEach(function(row) {
-      if (String(row[1] || '').toLowerCase() === identity.stayId && String(row[2] || '').toLowerCase() === identity.dogId && String(row[3] || '') === identity.stayKey) events.push(careRoutineLogRecordFromRow_(row));
-    });
-  }
+  var store = careActivityStore_();
+  var rows = store.mode === 'sheets' ? careActivityReadSheetRows_(true) : readCareActivityPgRows_(store,[identity.stayId]);
+  var events = rows.filter(function(row) {
+    return String(row[1] || '').toLowerCase() === identity.stayId &&
+      String(row[2] || '').toLowerCase() === identity.dogId && String(row[3] || '') === identity.stayKey;
+  }).map(careRoutineLogRecordFromRow_);
   events.sort(function(a, b) { return String(b.recordedAt).localeCompare(String(a.recordedAt)); });
-  var response = {result:'success', events:events.slice(0, 50), careRoutineLogVersion:CARE_ROUTINE_LOG_VERSION_};
+  var response = {result:'success', events:events.slice(0, 50), careRoutineLogVersion:CARE_ROUTINE_LOG_VERSION_, source:store.mode === 'sheets' ? 'sheets' : 'postgres'};
   if (data?.includeStayChanges === true) response.stayChanges = readStayReviewChanges_(identity);
   return response;
 }
@@ -120,26 +116,29 @@ function recordCareRoutineEvent_(data) {
   var note = String(data.note || '');
   if (note.length > 500) throw new Error('Care event notes must be 500 characters or fewer.');
 
+  // Both manual and scheduled completions enter here with the shared ScriptLock held.
+  var store = careActivityStore_();
+  if (store.mode === 'rollback') throw new Error('Care activity saves are paused while restoring Google Sheets.');
   var identity = careRoutineLogResolveStay_(data, false);
-  var existingSheet = careRoutineLogSheetReadOnly_();
-  if (existingSheet && existingSheet.getLastRow() > 1) {
-    var headers = existingSheet.getRange(1, 1, 1, CARE_ROUTINE_LOG_HEADERS_.length).getValues()[0];
-    if (CARE_ROUTINE_LOG_HEADERS_.some(function(header, index) { return String(headers[index] || '') !== header; })) throw new Error('Care routine log schema is invalid; no event was saved.');
-    var existingRows = existingSheet.getRange(2, 1, existingSheet.getLastRow() - 1, CARE_ROUTINE_LOG_HEADERS_.length).getValues();
-    for (var i = 0; i < existingRows.length; i++) {
-      if (String(existingRows[i][0] || '').toLowerCase() !== eventId) continue;
-      var existing = careRoutineLogRecordFromRow_(existingRows[i]);
-      if (existing.stayId !== identity.stayId || existing.dogId !== identity.dogId || existing.stayKey !== identity.stayKey || existing.type !== type || existing.note !== note) {
-        throw new Error('This event ID was already used with different care details.');
-      }
-      return {result:'success', event:existing, duplicate:true};
+  var existingRow = store.mode === 'postgres' ? readCareActivityPgEvent_(store,eventId) :
+    careActivityReadSheetRows_(true).find(function(row) {return String(row[0] || '').toLowerCase() === eventId;});
+  if (existingRow) {
+    var existing = careRoutineLogRecordFromRow_(existingRow);
+    if (existing.stayId !== identity.stayId || existing.dogId !== identity.dogId ||
+        existing.stayKey !== identity.stayKey || existing.type !== type || existing.note !== note) {
+      throw new Error('This event ID was already used with different care details.');
     }
+    return {result:'success',event:existing,duplicate:true};
   }
 
   identity = careRoutineLogResolveStay_(data, true);
-  var sheet = careRoutineLogSheetForWrite_();
   var recordedAt = new Date().toISOString();
-  sheet.appendRow([eventId, identity.stayId, identity.dogId, identity.stayKey, type, JSON.stringify(note), recordedAt]);
+  var row = [eventId,identity.stayId,identity.dogId,identity.stayKey,type,JSON.stringify(note),recordedAt];
+  if (store.mode === 'postgres') {
+    appendCareActivityPgEvent_(store,row);
+  } else {
+    careRoutineLogSheetForWrite_().appendRow(row);
+  }
   touchWaffleDataVersion_('careRoutineLog');
   try {
     logAuditEvent_({category:'Care', action:'Care Routine Event Recorded', dogName:'', bookingType:'Boarding', reference:'', summary:'A care routine event was recorded.', changedFields:['Care routine log'], before:null, after:null, source:'Web App'});
