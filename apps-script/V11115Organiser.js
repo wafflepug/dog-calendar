@@ -93,6 +93,7 @@ function v11115OrganiserItemFromRow_(row) {
 function getOrganiserV11115_() {
   var sheet = v11115OrganiserSheet_();
   var items = [];
+  var store = organiserTaskStore_();
 
   if (sheet.getLastRow() >= 2) {
     var values = sheet
@@ -101,17 +102,28 @@ function getOrganiserV11115_() {
 
     values.forEach(function(row) {
       var item = v11115OrganiserItemFromRow_(row);
-      if (item.id && v11115OrganiserAllowedType_(item.type)) {
+      if (item.id && v11115OrganiserAllowedType_(item.type) && (store.mode === "sheets" || item.type.toLowerCase() !== "task")) {
         items.push(item);
       }
     });
   }
 
-  return {
-    result: "success",
-    action: "get_organiser",
-    items: items
-  };
+  var response = {result:"success",action:"get_organiser",items:items,taskSource:"sheets"};
+  if (store.mode !== "sheets") {
+    response.taskSource = "postgres";
+    response.taskWritesPaused = store.mode === "rollback";
+    try {
+      var pg = readOrganiserTaskPg_();
+      pg.state.rows.forEach(function(entry) {
+        var task = v11115OrganiserItemFromRow_(decodeOrganiserTaskRow_(entry.row));
+        task.taskRevision = pg.state.epoch + ":" + entry.revision;
+        items.push(task);
+      });
+    } catch (_) {
+      response.tasksUnavailable = true;
+    }
+  }
+  return response;
 }
 
 function v11115MakeOrganiserId_(type) {
@@ -139,24 +151,17 @@ function saveOrganiserItemV11115_(data) {
     throw new Error("This organiser item is too large to save.");
   }
 
-  var lock = LockService.getDocumentLock();
+  var lock = LockService.getScriptLock();
   lock.waitLock(10000);
 
   try {
     var sheet = v11115OrganiserSheet_();
-    var rowNumber = 0;
-
-    if (sheet.getLastRow() >= 2) {
-      var ids = sheet
-        .getRange(2, 1, sheet.getLastRow() - 1, 1)
-        .getDisplayValues();
-
-      for (var i = 0; i < ids.length; i++) {
-        if (String(ids[i][0] || "").trim() === id) {
-          rowNumber = i + 2;
-          break;
-        }
-      }
+    var target = findOrganiserRowV11115_(sheet,id);
+    var rowNumber = target ? target.row : 0;
+    if (target && ((target.type === 'task') !== (type === 'task'))) throw new Error('An Organiser item cannot change between task and non-task types.');
+    if (type === 'task') {
+      var taskResult = saveOrganiserTaskPg_(data,[id,type,title,stayKey,dogName,valueJson,new Date().toISOString()]);
+      if (taskResult) return taskResult;
     }
 
     var now = new Date();
@@ -193,30 +198,35 @@ function deleteOrganiserItemV11115_(data) {
   var id = String(data.id || "").trim();
   if (!id) throw new Error("Organiser item ID is required.");
 
-  var lock = LockService.getDocumentLock();
+  var lock = LockService.getScriptLock();
   lock.waitLock(10000);
 
   try {
     var sheet = v11115OrganiserSheet_();
-    if (sheet.getLastRow() < 2) {
-      return { result: "success", action: "delete_organiser_item", id: id, deleted: false };
+    var target = findOrganiserRowV11115_(sheet,id);
+    var requestedTask = String(data.type || '').trim().toLowerCase() === 'task';
+    if (target && target.type !== 'task' && requestedTask) throw new Error('This ID belongs to a non-task Organiser item.');
+    if (requestedTask || (target && target.type === 'task')) {
+      var taskResult = deleteOrganiserTaskPg_(data,id);
+      if (taskResult) return taskResult;
     }
-
-    var ids = sheet
-      .getRange(2, 1, sheet.getLastRow() - 1, 1)
-      .getDisplayValues();
-
-    for (var i = ids.length - 1; i >= 0; i--) {
-      if (String(ids[i][0] || "").trim() === id) {
-        sheet.deleteRow(i + 2);
-        return { result: "success", action: "delete_organiser_item", id: id, deleted: true };
-      }
+    if (target) {
+      sheet.deleteRow(target.row);
+      return {result:"success",action:"delete_organiser_item",id:id,deleted:true};
     }
-
     return { result: "success", action: "delete_organiser_item", id: id, deleted: false };
   } finally {
     lock.releaseLock();
   }
+}
+
+function findOrganiserRowV11115_(sheet,id) {
+  if (sheet.getLastRow() < 2) return null;
+  var ids = sheet.getRange(2,1,sheet.getLastRow()-1,2).getDisplayValues();
+  for (var i=0;i<ids.length;i++) {
+    if (String(ids[i][0] || '').trim() === id) return {row:i+2,type:String(ids[i][1] || '').trim().toLowerCase()};
+  }
+  return null;
 }
 
 var v11115BaseProcessSheetAction_ = processSheetAction_;

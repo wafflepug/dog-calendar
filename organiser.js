@@ -37,7 +37,8 @@
     loading: false,
     lastLoadedAt: 0, operations: [], source: { organiser: 'loading', directory: 'loading', operations: 'loading' },
     loaded: { organiser: false, directory: false, operations: false },
-    organiserReady: false, taskFilter: 'open', locks: new Set(), modalBusy: false, pendingRender: false, workspaceRefreshQueued: false
+    organiserReady: false, taskSource: 'sheets', tasksUnavailable: false, taskWritesPaused: false,
+    taskRequests: new Map(), taskFilter: 'open', locks: new Set(), modalBusy: false, pendingRender: false, workspaceRefreshQueued: false
   };
 
   const ARRIVAL_CHECKS = [
@@ -172,28 +173,50 @@
     state.items = state.items.filter(item => item && item.id !== id);
   }
 
+  function taskWriteFields(item, payload) {
+    if (state.taskSource !== 'postgres') return {};
+    const taskRevision = item.taskRevision || '';
+    const content = JSON.stringify([taskRevision, payload]);
+    const prior = state.taskRequests.get(item.id);
+    if (prior?.content === content) return prior.fields;
+    const fields = {taskStorage:'postgres',taskRevision,taskMutationId:newClientId()};
+    state.taskRequests.set(item.id,{content,fields});
+    return fields;
+  }
+
   async function saveItem(item, options) {
-    if(!canWrite())throw new Error('Refresh tasks successfully before saving. Your draft is still here.');
+    if(!canWrite(item.type === 'task'))throw new Error('Refresh the Organiser before saving. Your draft is still here.');
     if (['shelf_assignment','sleep_assignment'].includes(item.type) && (state.source.directory!=='ready' || !workspaceDogs().some(booking => String(booking.stayKey) === String(item.stayKey || '')))) throw new Error('Only a verified pet currently checked in can receive a workspace assignment. Refresh the stay status and try again.');
     if (['arrival_checklist','checkout_checklist'].includes(item.type) && (state.source.directory!=='ready' || ambiguousStayKey(item.stayKey))) throw new Error('Review this stay in Care before saving its preparation or assignment.');
     const id=item.id||newClientId();if(state.locks.has(id))throw new Error('This item is already being saved.');state.locks.add(id);
     try {
-      const response=await query({action:'save_organiser_item',id,type:item.type,title:item.title||'',stayKey:item.stayKey||'',dogName:item.dogName||'',value:item.value||{}},{maxAttempts:1,timeoutMs:15000});
+      const payload={action:'save_organiser_item',id,type:item.type,title:item.title||'',stayKey:item.stayKey||'',dogName:item.dogName||'',value:item.value||{}};
+      const fields=item.type === 'task' ? taskWriteFields({...item,id},payload) : {};
+      const response=await query({...payload,...fields});
       if(!response||response.result!=='success'||!response.item||response.queued||response.pending)throw new Error(response?.message||'The organiser item was not confirmed by the server.');
       const saved=response.item;
       if(saved.id!==id||saved.type!==item.type||String(saved.stayKey||'')!==String(item.stayKey||'')||
           String(saved.title||'')!==String(item.title||'')||String(saved.dogName||'')!==String(item.dogName||'')||
           JSON.stringify(saved.value||{})!==JSON.stringify(item.value||{})||!Number.isFinite(Date.parse(saved.updatedAt)))throw new Error('The saved item was not confirmed. Retry this draft to check the same item.');
       state.locks.delete(id);
+      if(item.type === 'task')state.taskRequests.delete(id);
       upsertLocal(saved);if(!options||options.render!==false)renderActiveTab();if(!options||options.toast!==false)toast('Saved');return saved;
     } finally {state.locks.delete(id);}
   }
 
   async function deleteItem(id, options) {
-    if(!canWrite())throw new Error('Refresh tasks successfully before deleting.');
+    const item=findItem(id), task=item?.type === 'task';
+    if(!canWrite(task))throw new Error('Refresh the Organiser before deleting.');
     if(state.locks.has(id))throw new Error('This item is already being saved.');state.locks.add(id);
-    try { const response=await query({action:'delete_organiser_item',id});if(!response||response.result!=='success'||response.queued||response.pending||String(response.id)!==String(id))throw new Error(response?.message||'The organiser item was not confirmed as deleted.');state.locks.delete(id);removeLocal(id);if(!options||options.render!==false)renderActiveTab();if(!options||options.toast!==false)toast('Removed'); }
-    finally {state.locks.delete(id);}
+    try {
+      const payload={action:'delete_organiser_item',id,type:item?.type||''};
+      const response=await query({...payload,...(task ? taskWriteFields(item,payload) : {})});
+      if(!response||response.result!=='success'||response.queued||response.pending||String(response.id)!==String(id))throw new Error(response?.message||'The organiser item was not confirmed as deleted.');
+      if(task)state.taskRequests.delete(id);
+      state.locks.delete(id);removeLocal(id);
+      if(!options||options.render!==false)renderActiveTab();
+      if(!options||options.toast!==false)toast('Removed');
+    } finally {state.locks.delete(id);}
   }
 
   function uniqueBookings() {
@@ -302,13 +325,20 @@
   }
   function stayList(bookings,kind) { return bookings.length?`<div class="v11115-stay-list">${bookings.map(b=>stayCard(b,kind,false)).join('')}</div>`:'<p class="v11115-empty-inline">None listed for today.</p>'; }
   function isTaskDone(task,today) { const value=task.value||{}; if(value.repeat==='daily')return Array.isArray(value.completedDates)&&value.completedDates.includes(today); return Boolean(value.done); }
-  function canWrite() { return state.organiserReady && state.source.organiser !== 'error'; }
+  function canWrite(task = false) {
+    return state.organiserReady && state.source.organiser !== 'error' && (!task || (!state.tasksUnavailable && !state.taskWritesPaused));
+  }
   function ambiguousStayKey(key) { return !key || state.bookings.filter(booking => String(booking.stayKey || '') === String(key)).length !== 1; }
   function sourceNotice(key, label) {
     if (state.source[key] === 'ready') return '';
     const failed = state.source[key] === 'error';
     const text = failed ? (state.loaded[key] ? `${label} could not refresh. Showing the last loaded information.` : `${label} are unavailable. Refresh to try again.`) : (state.loaded[key] ? `Refreshing ${label.toLowerCase()}…` : `Loading ${label.toLowerCase()}…`);
     return `<p class="v11115-data-notice" data-state="${failed ? 'stale' : 'loading'}" role="status">${esc(text)}</p>`;
+  }
+  function taskNotice() {
+    if (state.tasksUnavailable) return '<p class="v11115-data-notice" data-state="stale" role="status">Tasks could not refresh. Try Refresh again.</p>';
+    if (state.taskWritesPaused) return '<p class="v11115-data-notice" role="status">Task edits are paused during restore.</p>';
+    return sourceNotice('organiser','Tasks');
   }
   function taskInstances() {
     const today=dayKey(new Date());return itemsOf('task').map(task=>{const value=task.value||{},repeat=value.repeat==='daily',date=dateKey(value.dueDate),done=isTaskDone(task,today);return {task,date:repeat?(date>today?date:today):date,done};});
@@ -321,7 +351,7 @@
     const overdue = !done && instanceDate && (instanceDate<today || instanceDate===today && value.dueTime && value.dueTime<nowTime);
     const dueStatus = overdue?'overdue':instanceDate===today?'today':instanceDate?'upcoming':'none';
     const due = overdue ? `Overdue · ${formatShortDate(instanceDate)}` : instanceDate===today?'Today':instanceDate?formatShortDate(instanceDate):'No due date';
-    const locked = state.locks.has(task.id) || !canWrite();
+    const locked = state.locks.has(task.id) || !canWrite(true);
     return `<article class="v11115-task ${done?'is-done':''}" data-task-card="${esc(task.id)}"><label><input type="checkbox" data-task-toggle="${esc(task.id)}" aria-label="${done?'Reopen':'Complete'} task: ${esc(task.title)}" ${done?'checked':''} ${locked||futureDaily?'disabled':''}><span><strong>${esc(task.title)}</strong><small>${task.dogName?`${esc(task.dogName)}${value.dogNumber?` ${esc(value.dogNumber)}`:''} · `:''}<span class="v11115-task-due" data-due-status="${dueStatus}">${esc(due)}${value.dueTime?` · ${esc(value.dueTime)}`:''}</span>${value.repeat==='daily'?' · Daily':''}${value.priority==='urgent'?'<span class="v11115-task-priority" data-priority="urgent">Urgent</span>':''}</small></span></label><div class="v11115-task-actions"><button type="button" data-task-edit="${esc(task.id)}" ${locked?'disabled':''}>Edit</button><button type="button" data-task-delete="${esc(task.id)}" aria-label="Delete task: ${esc(task.title)}" ${locked?'disabled':''}>Delete</button></div></article>`;
   }
   function bindTaskActions(host) {
@@ -386,7 +416,7 @@
     const arrivals=todayBookings('arrival'),departures=todayBookings('departure');
     const nextA=upcomingArrivals().filter(booking=>dateKey(booking.startDate)!==today).slice(0,4),nextD=upcomingCheckouts().filter(booking=>dateKey(booking.endDate)!==today).slice(0,4);
     const stays=(rows,kind)=>state.loaded.directory?stayList(rows,kind):'';
-    host.innerHTML=`<div class="v11115-today-layout"><section class="v11115-today-section"><h2>Tasks to do</h2>${sourceNotice('organiser','Tasks')}<div class="v11115-task-list">${state.loaded.organiser?(due.length?due.map(row=>taskCard(row.task,row.date)).join(''):'<p class="v11115-empty-inline">No tasks due today.</p>'):''}</div></section>
+    host.innerHTML=`<div class="v11115-today-layout"><section class="v11115-today-section"><h2>Tasks to do</h2>${taskNotice()}<div class="v11115-task-list">${state.loaded.organiser?(due.length?due.map(row=>taskCard(row.task,row.date)).join(''):state.tasksUnavailable?'':'<p class="v11115-empty-inline">No tasks due today.</p>'):''}</div></section>
       <div class="v11115-today-stays">${sourceNotice('directory','Stays')}${sourceNotice('operations','Stay statuses')}<section class="v11115-today-section"><h2>Arrivals today</h2>${stays(arrivals,'arrival')}</section><section class="v11115-today-section"><h2>Departures today</h2>${stays(departures,'departure')}</section></div>
       ${state.loaded.directory&&(nextA.length||nextD.length)?`<section class="v11115-next-seven-days"><h2>Coming up · next 7 days</h2><div class="v11115-next-seven-grid">${nextA.length?`<div><h3>Arrivals</h3>${nextA.map(booking=>stayCard(booking,'arrival',true)).join('')}</div>`:''}${nextD.length?`<div><h3>Departures</h3>${nextD.map(booking=>stayCard(booking,'departure',true)).join('')}</div>`:''}</div></section>`:''}</div>`;
     bindTaskActions(host);
@@ -496,7 +526,7 @@
     const host = document.querySelector('[data-organiser-view="tasks"]'); if (!host) return;
     const today = dayKey(new Date()), filter = state.taskFilter || 'open';
     const list = taskInstances().filter(row => filter === 'completed' ? row.done : filter === 'open' ? !row.done : filter === 'today' ? !row.done && (!row.date || row.date <= today) : true).sort(taskSort);
-    host.innerHTML = `<div class="v11115-section-heading"><div><h2>Tasks</h2><p>Plan follow-ups and house jobs. Record completed care in each guest’s Care profile.</p></div></div>${sourceNotice('organiser', 'Tasks')}<div class="v11115-task-filters" role="group" aria-label="Filter tasks">${['open','today','completed','all'].map(key => `<button type="button" data-task-filter="${key}" aria-pressed="${filter===key}">${key === 'today' ? 'Due today' : key[0].toUpperCase()+key.slice(1)}</button>`).join('')}</div><div class="v11115-task-list">${state.loaded.organiser ? (list.length ? list.map(row => taskCard(row.task, row.date)).join('') : '<p class="v11115-empty-inline">No tasks in this view.</p>') : ''}</div>`;
+    host.innerHTML = `<div class="v11115-section-heading"><div><h2>Tasks</h2><p>Plan follow-ups and house jobs. Record completed care in each guest’s Care profile.</p></div></div>${taskNotice()}<div class="v11115-task-filters" role="group" aria-label="Filter tasks">${['open','today','completed','all'].map(key => `<button type="button" data-task-filter="${key}" aria-pressed="${filter===key}">${key === 'today' ? 'Due today' : key[0].toUpperCase()+key.slice(1)}</button>`).join('')}</div><div class="v11115-task-list">${state.loaded.organiser ? (list.length ? list.map(row => taskCard(row.task, row.date)).join('') : state.tasksUnavailable ? '' : '<p class="v11115-empty-inline">No tasks in this view.</p>') : ''}</div>`;
     host.querySelectorAll('[data-task-filter]').forEach(button => button.addEventListener('click', () => {state.taskFilter=button.dataset.taskFilter;renderTasks();}));
     bindTaskActions(host);
   }
@@ -695,7 +725,7 @@
   }
 
   function openTaskModal(existing,template) {
-    if(!state.organiserReady)return;const dogs=planningDogs(),current=existing?.value||{},draftId=existing?.id||newClientId();
+    if(!canWrite(true))return;const dogs=planningDogs(),current=existing?.value||{},draftId=existing?.id||newClientId();
     openModal(`<form class="v11115-modal-form"><span class="v11115-eyebrow">TASK</span><h2 id="v11115ModalTitle">${existing?'Edit task':'Add task'}</h2>${!existing?`<fieldset class="v11115-task-templates"><legend>Start with a template</legend>${['Prepare arrival','Pack belongings','Owner update','Clean & reset'].map(x=>`<button type="button" data-task-template="${esc(x)}">${esc(x)}</button>`).join('')}</fieldset>`:''}<label>Task<input name="title" required maxlength="160" value="${esc(existing?.title||template||'')}" placeholder="What needs doing?"></label><label>Dog or stay <span>(optional)</span><select name="stayKey"><option value="">General house task</option>${existing?.stayKey&&!dogs.some(d=>String(d.stayKey)===String(existing.stayKey))?`<option value="${esc(existing.stayKey)}" selected>${esc(existing.dogName||'Linked stay')} · saved link</option>`:''}${dogs.map(d=>`<option value="${esc(d.stayKey)}" ${existing?.stayKey===d.stayKey?'selected':''}>${esc(d.dogName)} · ${esc(formatShortDate(d.startDate))}–${esc(formatShortDate(d.endDate))}</option>`).join('')}</select></label><div class="v11115-task-date-fields"><label>Due date <span>(optional)</span><input name="dueDate" type="date" value="${esc(current.dueDate||(existing?'':dayKey(new Date())))}"></label><label>Due time <span>(planning only)</span><input name="dueTime" type="time" value="${esc(current.dueTime||'')}"></label></div><label>Priority<select name="priority"><option value="normal" ${current.priority==='urgent'?'':'selected'}>Normal</option><option value="urgent" ${current.priority==='urgent'?'selected':''}>Urgent</option></select></label><label class="v11115-task-repeat"><input name="repeatDaily" type="checkbox" ${current.repeat==='daily'?'checked':''}> Repeat daily</label><div class="v11115-modal-error" data-modal-error></div><div class="v11115-modal-actions"><button type="button" data-organiser-modal-close>Cancel</button><button type="submit">${existing?'Save changes':'Add task'}</button></div></form>`,async data=>{const stayKey=String(data.get('stayKey')||''),dog=dogs.find(d=>String(d.stayKey)===stayKey),value={...current,dueDate:String(data.get('dueDate')||''),dueTime:String(data.get('dueTime')||''),priority:String(data.get('priority')||'normal'),repeat:data.get('repeatDaily')?'daily':'none'};const title=String(data.get('title')||'').trim();if(!title)throw new Error('Enter a task name.');if(value.dueTime&&!value.dueDate&&value.repeat!=='daily')throw new Error('Choose a due date for this time.');if(dog){value.stayId=dog.stayId||'';value.dogId=dog.dogId||'';value.dogNumber=dog.dogNumber||'';}else if(!stayKey){delete value.stayId;delete value.dogId;delete value.dogNumber;}if(!existing){value.done=false;value.completedDates=[];}await saveItem({...existing,id:draftId,type:'task',title:String(data.get('title')||'').trim(),stayKey,dogName:dog?.dogName||(existing&&stayKey===String(existing.stayKey||'')?existing.dogName||'':''),value},{expectedId:draftId});});
     ensureModal().querySelectorAll('[data-task-template]').forEach(b=>b.addEventListener('click',()=>{const input=ensureModal().querySelector('[name=title]');input.value=b.dataset.taskTemplate;input.focus()}));
   }
@@ -722,7 +752,7 @@
         status.textContent = failed.length ? `${failed.map(key=>({organiser:'Tasks',directory:'Stays',operations:'Stay status'})[key]).join(' and ')} unavailable · Refresh to retry` : Object.values(state.source).includes('loading') ? 'Refreshing shared information…' : 'Shared information up to date';
         status.dataset.state = failed.length ? 'stale' : 'ready';
       }
-      const add = document.querySelector('[data-organiser-add-task]'); if(add) add.disabled = !canWrite();
+      const add = document.querySelector('[data-organiser-add-task]'); if(add) add.disabled = !canWrite(true);
       renderActiveTab();
     };
     const bounded = promise => new Promise((resolve,reject) => {
@@ -734,7 +764,13 @@
       apply(response); state.source[key]='ready'; state.loaded[key]=true; sync(); return response;
     }).catch(error=>{state.source[key]='error';sync();throw error;});
     sync();
-    const organiser = track('organiser',query({action:'get_organiser'}),'items',response=>{state.items=response.items;state.organiserReady=true;});
+    const organiser = track('organiser',query({action:'get_organiser'}),'items',response=>{
+      state.taskSource=response.taskSource || 'sheets';
+      state.taskWritesPaused=response.taskWritesPaused === true;
+      state.tasksUnavailable=response.tasksUnavailable === true;
+      state.items=state.tasksUnavailable ? [...response.items,...itemsOf('task')] : response.items;
+      state.organiserReady=true;
+    });
     const directory = track('directory',query({action:'get_guest_directory'}),'bookings',response=>{state.bookings=response.bookings;});
     // Current directory responses already contain verified operations. Older
     // deployments get one fallback read; task rendering never waits for stays.
