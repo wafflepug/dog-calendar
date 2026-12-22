@@ -6023,6 +6023,7 @@ registerWaffleServiceWorker();
     let auditLogRecords = [];
     let remindersNotesRecords = [];
     let activeReminderNoteId = null;
+    let activeReminderUpdatedAt;
     let directoryPhotoRecordsCache = {};
     let directoryIntakeStatusCache = {};
     const directoryIntakeReads = new Map();
@@ -6571,17 +6572,17 @@ registerWaffleServiceWorker();
             }
 
             if (action === 'done') {
-                setReminderDone(noteId, true);
+                setReminderDone(noteId, true, record?.updatedAt);
                 return;
             }
 
             if (action === 'reopen') {
-                setReminderDone(noteId, false);
+                setReminderDone(noteId, false, record?.updatedAt);
                 return;
             }
 
             if (action === 'delete') {
-                deleteReminderNote(noteId);
+                deleteReminderNote(noteId, record?.updatedAt);
             }
         });
 
@@ -9212,6 +9213,7 @@ registerWaffleServiceWorker();
 
 
     function openReminderComposer(record = null) {
+        activeReminderUpdatedAt = record?.updatedAt;
         const composer =
             document.getElementById(
                 'reminderComposer'
@@ -9320,6 +9322,7 @@ registerWaffleServiceWorker();
 
     function closeReminderComposer() {
         activeReminderNoteId = null;
+        activeReminderUpdatedAt = undefined;
 
         document.getElementById(
             'reminderComposer'
@@ -9436,6 +9439,7 @@ registerWaffleServiceWorker();
                     noteId:
                         activeReminderNoteId ||
                         '',
+                    expectedUpdatedAt: activeReminderUpdatedAt,
                     note,
                     dogName,
                     reminderDate,
@@ -9477,7 +9481,8 @@ registerWaffleServiceWorker();
 
     async function setReminderDone(
         noteId,
-        isDone
+        isDone,
+        expectedUpdatedAt
     ) {
         try {
             await queryAppsScript(
@@ -9485,6 +9490,7 @@ registerWaffleServiceWorker();
                     action:
                         'set_reminder_note_done',
                     noteId,
+                    expectedUpdatedAt,
                     isDone:
                         isDone === true
                 },
@@ -9513,7 +9519,7 @@ registerWaffleServiceWorker();
         }
     }
 
-    async function deleteReminderNote(noteId) {
+    async function deleteReminderNote(noteId, expectedUpdatedAt) {
         if (
             !confirm(
                 'Delete this shared sticky note? This cannot be undone.'
@@ -9527,7 +9533,8 @@ registerWaffleServiceWorker();
                 {
                     action:
                         'delete_reminder_note',
-                    noteId
+                    noteId,
+                    expectedUpdatedAt
                 },
                 {
                     maxAttempts: 2,
