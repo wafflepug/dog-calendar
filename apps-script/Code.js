@@ -4687,7 +4687,7 @@ function createV108Boarding_(data) {
   var headerCols=stableStayHeadersV11225_(sheet,true);
   while(appendData.length<headerCols.width)appendData.push("");
   appendData[dogColumns.id] = dogId;
-  var appended=appendStableStayRowV11225_(sheet,appendData,String(data.stayId||""),String(data.clientMutationId||""));
+  var appended=bookingPgCreate_(sheet,appendData,String(data.stayId||""),String(data.clientMutationId||""),dogId,data.requestSource);
   var row=appended.row;
   var dogIdentity=assignV108DogIdentity_(sheet,row,dogId);
   var stayKey=makeGuestStayKey_(dogName,start,end);
@@ -4720,9 +4720,17 @@ function updateV108BoardingDates_(data) {
   rows = sheet.getDataRange().getValues();
   var oldStayKey = makeGuestStayKey_(before.dogName, before.startDate, before.endDate);
   var newStayKey = makeGuestStayKey_(before.dogName, start, end);
-  var operationBefore = oldStayKey !== newStayKey && typeof prepareStayOperationBookingEditV11226_ === "function" &&
-    prepareStayOperationBookingEditV11226_(sheet, oldStayKey, row, stayId);
-  updateStableStayRowV11225_(sheet,row,{4:start,5:end},String(data.clientMutationId||""));
+  var pgPlan = bookingPgDatePlan_(sheet,row,stayId,data,start,end);
+  var operationBefore;
+  var prepareOperation = function() {
+    operationBefore = oldStayKey !== newStayKey && typeof prepareStayOperationBookingEditV11226_ === "function" &&
+      prepareStayOperationBookingEditV11226_(sheet, oldStayKey, row, stayId);
+  };
+  if (pgPlan) bookingPgProject_(sheet,pgPlan,prepareOperation);
+  else {
+    prepareOperation();
+    updateStableStayRowV11225_(sheet,row,{4:start,5:end},String(data.clientMutationId||""));
+  }
   if (oldStayKey !== newStayKey) {
     var updatedBooking = auditBookingSnapshotFromSheetRow_(sheet, row);
     if (operationBefore) syncStayOperationBookingDetailsV11226_(updatedBooking, operationBefore);
@@ -4814,6 +4822,9 @@ function processSheetActionWithV108Receipt_(data) {
   data=data&&typeof data==="object"?Object.assign({},data):{};
   var id=String(data.clientMutationId||"").trim();
   if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note|record_care_routine_event|complete_scheduled_care)$/.test(data.action)) return processSheetAction_(data);
+  if (!id && bookingPgAction_(data.action) && bookingPgStore_().mode !== "sheets") {
+    throw new Error("Refresh the booking screen before saving. A save ID is required.");
+  }
   if(!id || isReadOnlySheetAction_(data.action)) return processSheetAction_(data);
   if (id.length > 128 || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("The booking retry ID is invalid. Refresh and try again.");
   if (!STAY_IDENTITY_ACTIONS_V11225_[String(data.action || "")]) {
@@ -4826,6 +4837,8 @@ function processSheetActionWithV108Receipt_(data) {
   var previousLockFlag = WAFFLE_V11225_RECEIPT_LOCK_HELD_;
   WAFFLE_V11225_RECEIPT_LOCK_HELD_ = true;
   try {
+    var bookingPg = bookingPgAction_(data.action) ? bookingPgStore_() : {mode:"sheets"};
+    if (bookingPg.mode === "rollback") throw new Error("Booking edits are paused while Sheets is restored.");
     var receiptSheet = stayMutationReceiptSheetV11225_();
     var receiptRow = findStayMutationReceiptV11225_(receiptSheet, id);
     var digest = canonicalStayMutationPayloadV11225_(data);
@@ -4836,13 +4849,18 @@ function processSheetActionWithV108Receipt_(data) {
       saved.duplicate = true;
       return saved;
     }
-    if (receipt && receipt.state === "pending") {
+    var resume = receipt && receipt.state === "pending" && bookingPg.mode === "postgres" &&
+      bookingPgRetryBeforeCommit_(bookingPg,receipt,getTargetSheet_());
+    if (receipt && receipt.state === "pending" && !resume) {
       if (receipt.action === "create_boarding" || receipt.action === "create_potential") {
         return recoverCreatedStayMutationV11225_(receiptSheet, receipt, getTargetSheet_());
       }
       return recoverStayMutationV11225_(receiptSheet, receipt, getTargetSheet_());
     }
-    if (receipt) throw new Error("The saved booking receipt has an unknown state. The retry was not replayed.");
+    if (receipt && receipt.state === "aborted") {
+      throw new Error("That booking did not commit before rollback. Refresh the stay before starting a new save.");
+    }
+    if (receipt && !resume) throw new Error("The saved booking receipt has an unknown state. The retry was not replayed.");
 
     // The former timestamp-only receipt table cannot reproduce a response.
     // Refuse a retained legacy ID rather than replaying a possibly committed write.
@@ -4869,9 +4887,10 @@ function processSheetActionWithV108Receipt_(data) {
     if (createsStay) {
       stableStayHeadersV11225_(bookingSheet, true);
       if (findStayRowByIdV11225_(bookingSheet, stayId) >= 2) throw new Error("This Stay ID is already assigned to another booking. Refresh before retrying.");
-      if (stayIdAlreadyReceiptedV11225_(receiptSheet, stayId)) throw new Error("This Stay ID already has a mutation receipt, including a deleted or pending booking. A new create cannot reuse it.");
+      if (stayIdAlreadyReceiptedV11225_(receiptSheet, stayId, resume ? id : "")) throw new Error("This Stay ID already has a mutation receipt, including a deleted or pending booking. A new create cannot reuse it.");
     }
-    if (!createsStay) recoverPendingStayForTargetV11225_(receiptSheet, bookingSheet, stayId);
+    if (resume && stayId !== receipt.stayId) throw new Error("The booking identity changed. Refresh before retrying.");
+    if (!createsStay) recoverPendingStayForTargetV11225_(receiptSheet, bookingSheet, stayId, resume ? id : "");
 
     if (data.action === "update_boarding_dates" && data.source === "Extend stay") {
       var currentStay = auditBookingSnapshotFromSheetRow_(bookingSheet, row);
@@ -4890,8 +4909,8 @@ function processSheetActionWithV108Receipt_(data) {
     }
 
     data.stayId = stayId;
-    var pending = { id: id, action: String(data.action || ""), digest: digest, state: "pending", stayId: stayId };
-    reserveStayMutationV11225_(receiptSheet, pending, row, data);
+    var pending = resume ? receipt : { id: id, action: String(data.action || ""), digest: digest, state: "pending", stayId: stayId };
+    if (!resume) reserveStayMutationV11225_(receiptSheet, pending, row, data, bookingPg.epoch);
     var result;
     try {
       result = processSheetAction_(data);
