@@ -2371,6 +2371,7 @@ function renderTodayAgendaRow(item) {
 }
 
 function patchTodayAgenda(agendaHost, queue) {
+    agendaHost.querySelector(':scope > .v101-skeleton-stack')?.remove();
     let actionFeedback = agendaHost.querySelector('#v10TodayActionFeedback');
     if (!actionFeedback) {
         actionFeedback = document.createElement('span');
