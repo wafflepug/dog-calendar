@@ -8,14 +8,18 @@ function careScheduleSheet_(create) {
   return sheet;
 }
 
-function careScheduleRows_() {
+function careScheduleRow_(cells, index) {
+  return {row:index+2,stayId:cells[0],dogId:cells[1],revision:cells[2],slots:JSON.parse(cells[3])};
+}
+
+function careScheduleRows_(store, stayId) {
+  store = store || careScheduleStore_();
+  if (store.mode !== 'sheets') return readCurrentCareSchedulePg_(store,stayId).map(careScheduleRow_);
   var sheet = careScheduleSheet_(false);
   if (!sheet || !sheet.getLastRow()) return [];
   var rows = sheet.getRange(1,1,sheet.getLastRow(),4).getValues();
   if (JSON.stringify(rows[0]) !== JSON.stringify(CARE_SCHEDULE_HEADERS_)) throw new Error('Care schedule needs review.');
-  return rows.slice(1).map(function(row,index) {
-    return {row:index+2,stayId:row[0],dogId:row[1],revision:row[2],slots:JSON.parse(row[3])};
-  });
+  return rows.slice(1).map(careScheduleRow_);
 }
 
 function careScheduleFor_(id, rows) {
@@ -26,11 +30,13 @@ function careScheduleFor_(id, rows) {
 
 function careScheduleGet_(data) {
   var id = careRoutineLogResolveStay_(data,false);
-  return {result:'success',schedule:careScheduleFor_(id,careScheduleRows_())};
+  return {result:'success',schedule:careScheduleFor_(id,careScheduleRows_(null,id.stayId))};
 }
 
 function careScheduleSave_(data) {
-  var id = careRoutineLogResolveStay_(data,false), previous = careScheduleFor_(id,careScheduleRows_());
+  var store = careScheduleStore_();
+  if (store.mode === 'rollback') throw new Error('Care schedule edits are paused while Sheets is restored.');
+  var id = careRoutineLogResolveStay_(data,false), previous = careScheduleFor_(id,careScheduleRows_(store,id.stayId));
   if (String(data.expectedRevision || '') !== previous.revision) throw new Error('The care schedule changed. Reload before saving.');
   if (!Array.isArray(data.slots) || data.slots.length > 18) throw new Error('Add up to 18 daily care times.');
   var unique = {};
@@ -42,10 +48,14 @@ function careScheduleSave_(data) {
     unique[key] = true;
     return {type:slot.type,time:time};
   });
-  var sheet = careScheduleSheet_(true), revision = Utilities.getUuid();
-  var row = previous.row || sheet.getLastRow()+1;
-  if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(),1);
-  sheet.getRange(row,1,1,4).setValues([[id.stayId,id.dogId,revision,JSON.stringify(slots)]]);
+  var revision = Utilities.getUuid(), cells = [id.stayId,id.dogId,revision,JSON.stringify(slots)];
+  if (store.mode === 'postgres') {
+    appendCareSchedulePg_(store,cells,previous.revision);
+  } else {
+    var sheet = careScheduleSheet_(true), row = previous.row || sheet.getLastRow()+1;
+    if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(),1);
+    sheet.getRange(row,1,1,4).setValues([cells]);
+  }
   return {result:'success',schedule:{stayId:id.stayId,dogId:id.dogId,revision:revision,slots:slots}};
 }
 
