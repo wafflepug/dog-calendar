@@ -64,6 +64,7 @@ function todayContext(sheet, careEvents = []) {
       return stay;
     },
     careActivityStore_: () => ({mode: 'postgres'}),
+    careScheduleStore_: () => ({mode: 'sheets'}),
     careActivityRowsForSchedule_: () => careEvents,
     stayOperationBookingIndexV11226_: () => ({
       byId: Object.fromEntries(bookings.map(booking => [booking.stayId, booking])),

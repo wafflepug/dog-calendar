@@ -43,7 +43,7 @@ function fixture() {
     sitterHandoverRead_:()=>({times:{dropoffTime:'09:00',pickupTime:'16:00'},revision:'r1'}),
     sitterDate_:value=>value,sitterTime_:value=>value,makeIntakeToken_:()=> 'a'.repeat(64)
   });
-  vm.runInContext(['PrivateSales.js','CareActivityPostgres.js','CareSchedule.js','OwnerUpdateStayPhotos.js','BelongingsReturns.js','CareRecordIdentity.js','PalzOwnerStay.js'].map(source).join('\n'),ctx);
+  vm.runInContext(['PrivateSales.js','CareActivityPostgres.js','CareSchedulePostgres.js','CareSchedule.js','OwnerUpdateStayPhotos.js','BelongingsReturns.js','CareRecordIdentity.js','PalzOwnerStay.js'].map(source).join('\n'),ctx);
   return {ctx,tabs,key};
 }
 
