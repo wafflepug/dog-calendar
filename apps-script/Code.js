@@ -856,6 +856,7 @@ function reminderAuditSnapshot_(
 function readRemindersNotesRecords_(
   limit
 ) {
+  if (reminderStoreMode_() !== 'sheets') return reminderReadPgRecords_(limit);
   var sheet =
     getRemindersNotesSheet_();
 
@@ -906,6 +907,10 @@ function readRemindersNotesRecords_(
       }
     );
 
+  return sortReminderNoteRecords_(records);
+}
+
+function sortReminderNoteRecords_(records) {
   records.sort(
     function(a, b) {
       var aDone =
@@ -3701,6 +3706,10 @@ function processReadOnlySheetAction_(data) {
   }
 
   if (action === "get_reminders_notes") {
+    if (reminderStoreMode_() !== 'sheets') {
+      var pgRecords = readRemindersNotesRecords_(data.limit || 500);
+      return {result:"success",action:action,source:"postgres",records:pgRecords,totalReturned:pgRecords.length};
+    }
     return getVersionedWaffleRead_(
       "reminders",
       action,
@@ -4803,6 +4812,7 @@ function processSheetActionWithV108Receipt_(data) {
   assertWaffleActionAllowedDuringMaintenance_(data && data.action);
   data=data&&typeof data==="object"?Object.assign({},data):{};
   var id=String(data.clientMutationId||"").trim();
+  if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note)$/.test(data.action)) return processSheetAction_(data);
   if(!id || isReadOnlySheetAction_(data.action)) return processSheetAction_(data);
   if (id.length > 128 || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("The booking retry ID is invalid. Refresh and try again.");
   if (!STAY_IDENTITY_ACTIONS_V11225_[String(data.action || "")]) {
@@ -5212,6 +5222,9 @@ function processSheetAction_(data) {
   WAFFLE_STAY_OPERATIONS_LOCK_HELD_V11226_ = true;
 
   try {
+    if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note)$/.test(data.action)) {
+      return processReminderMutation_(data);
+    }
     if (data.action === "backfill_stay_ids") {
       return backfillStableStayIdsV11225_(data);
     }
@@ -5288,37 +5301,6 @@ function processSheetAction_(data) {
       return sendTestPushForDevice_(
         data.subscriptionId
       );
-    }
-
-    if (data.action === "save_reminder_note") {
-      var isNewReminderNote = !String(data.noteId || "").trim();
-      result.record = saveReminderNote_(data);
-
-      if (isNewReminderNote) {
-        safeSendPushToCategory_(
-          "reminders",
-          {
-            title: "📌 New Waffle House Note" + (data.dogName ? " — " + String(data.dogName) : ""),
-            body: String(data.note || "A new shared note was added.").slice(0, 180),
-            link: "reminders.html",
-            tag: "new-note-" + String(result.record && result.record.noteId ? result.record.noteId : Date.now()),
-            ttlSeconds: 3600
-          }
-        );
-      }
-      return result;
-    }
-
-    if (data.action === "set_reminder_note_done") {
-      result.record =
-        setReminderNoteDone_(data);
-      return result;
-    }
-
-    if (data.action === "delete_reminder_note") {
-      result.record =
-        deleteReminderNote_(data);
-      return result;
     }
 
     if (data.action === "create_intake_link") {

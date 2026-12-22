@@ -133,7 +133,7 @@ processSheetAction_ = function(data) {
     storeWaffleRequestSource_(getTargetSheet_(), result.row, data.requestSource);
   }
 
-  if (isNewReminder && result && result.record) {
+  if (isNewReminder && result && result.record && !result.duplicate) {
     try {
       sendNewReminderEmail_(result.record);
       result.reminderEmailSent = true;
