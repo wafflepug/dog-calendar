@@ -479,6 +479,21 @@ function resolveStayOperationTargetV11226_(data) {
   return { sheet: sheet, booking: booking, stayId: id || '', stayKey: booking.stayKey, inventory: inventory };
 }
 
+function resolveStayOperationPriorV11226_(target) {
+  var records = readStayOperations_({ stayKeys: [target.stayKey], stayIds: target.stayId ? [target.stayId] : [] }, {inventory:target.inventory});
+  if (records.some(function(r) {
+    return r.identityConflict && r.identityStayId && r.identityStayId.toLowerCase() === target.stayId.toLowerCase();
+  })) throw new Error('An operation record for this Stay ID has conflicting ownership; no operation was changed.');
+  var matches = records.filter(function(r) { return r.stayId && target.stayId && r.stayId.toLowerCase() === target.stayId.toLowerCase(); });
+  var keyRows = records.filter(function(r) { return r.stayKey === target.stayKey; });
+  if (!matches.length && keyRows.length === 1 && !keyRows[0].identityConflict && !keyRows[0].stayId) matches = keyRows;
+  if (!matches.length && keyRows.some(function(r) { return r.identityConflict || !r.stayId; })) throw new Error('An operation row for this stay is quarantined or has unresolved ownership; no operation was changed.');
+  if (matches.length > 1) throw new Error('Several operation rows match this stay; no operation was changed.');
+  var prior = matches.length ? matches[0] : null;
+  if (prior && prior.identityConflict) throw new Error('This operation row has unresolved identity; no operation was changed.');
+  return prior;
+}
+
 function setStayOperationalStatusV11226_(data, status) {
   data = data && typeof data === 'object' ? data : {};
   var started=Date.now(), phaseStarted=started, timing={};
@@ -488,29 +503,38 @@ function setStayOperationalStatusV11226_(data, status) {
   if (lockOwned && !lock.tryLock(5000)) throw new Error('Another Waffle House update is currently being saved. Please try again in a few seconds.');
   markTiming('lockWaitMs');
   try {
+    var store = stayOpPgStore_();
+    if (store.mode === 'rollback') throw new Error('Check-ins and check-outs are paused for the Sheets rollback.');
     var target = resolveStayOperationTargetV11226_(data), sh = getStayOperationsSheet_(), schema = stayOperationHeaderMapV11226_(sh, true);
-    var records = readStayOperations_({ stayKeys: [target.stayKey], stayIds: target.stayId ? [target.stayId] : [] }, data.stayId ? {inventory:target.inventory} : null);
+    var prior = resolveStayOperationPriorV11226_(target);
     markTiming('lookupMs');
-    if (records.some(function(r) {
-      return r.identityConflict && r.identityStayId && r.identityStayId.toLowerCase() === target.stayId.toLowerCase();
-    })) throw new Error('An operation record for this Stay ID has conflicting ownership; no operation was changed.');
-    var matches = records.filter(function(r) { return r.stayId && target.stayId && r.stayId.toLowerCase() === target.stayId.toLowerCase(); });
-    var keyRows = records.filter(function(r) { return r.stayKey === target.stayKey; });
-    if (!matches.length && keyRows.length === 1 && !keyRows[0].identityConflict && !keyRows[0].stayId) matches = keyRows;
-    if (!matches.length && keyRows.some(function(r) { return r.identityConflict || !r.stayId; })) throw new Error('An operation row for this stay is quarantined or has unresolved ownership; no operation was changed.');
-    if (matches.length > 1) throw new Error('Several operation rows match this stay; no operation was changed.');
-    var prior = matches.length ? matches[0] : null;
-    if (prior && prior.identityConflict) throw new Error('This operation row has unresolved identity; no operation was changed.');
-    var rowNumber = prior ? prior.row : -1, existing = prior, now = new Date();
     status = String(status || '').trim().toLowerCase();
     if (status !== 'checked_in' && status !== 'checked_out') throw new Error('Unsupported stay operational status.');
+    var earlyIntent = status === 'checked_out' && (String(data.checkoutType || '').toLowerCase() === 'early' ||
+      data.earlyCheckout === true || String(data.action || '') === 'early_checkout_stay');
+    if (store.mode === 'postgres') {
+      var pending = stayOpPgPending_(store,target.stayId);
+      if (pending.length > 1) throw new Error('Several unverified operations exist for this stay. Review the journal.');
+      if (pending.length) {
+        var restored = stayOpPgProject_(store,sh,schema,prior ? prior.row : -1,target.booking,pending[0]);
+        var recovered = finishStayOperationalStatusV11226_(data,target.booking,restored,prior,markTiming);
+        if (recovered.status === status && (!earlyIntent || recovered.isEarlyCheckout)) return recovered;
+        prior = resolveStayOperationPriorV11226_(target);
+      }
+      if (status === 'checked_out' && prior && prior.status === status &&
+          (!earlyIntent || prior.isEarlyCheckout) && prior.checkedOutAt) {
+        return Object.assign({},prior,{stayKey:target.stayKey,dogName:target.booking.dogName,
+          startDate:target.booking.startDate,endDate:target.booking.endDate});
+      }
+    }
+    var rowNumber = prior ? prior.row : -1, existing = prior, now = new Date();
+    if (store.mode === 'postgres') now.setMilliseconds(0);
     if (status === 'checked_in' && prior && prior.status === 'checked_in' && prior.checkedInAt) {
       return Object.assign({}, prior, {
         stayKey: target.stayKey, dogName: target.booking.dogName,
         startDate: target.booking.startDate, endDate: target.booking.endDate
       });
     }
-    var earlyIntent = status === 'checked_out' && (String(data.checkoutType || '').toLowerCase() === 'early' || data.earlyCheckout === true || String(data.action || '') === 'early_checkout_stay');
     var early = earlyIntent || status === 'checked_out' && !!(existing && existing.isEarlyCheckout);
     var checkedInAt = existing && existing.checkedInAt || '', checkedOutAt = existing && existing.checkedOutAt || '';
     if (status === 'checked_in') { checkedInAt = now; checkedOutAt = ''; }
@@ -522,41 +546,56 @@ function setStayOperationalStatusV11226_(data, status) {
     var values = [now, target.stayKey, target.booking.dogName, target.booking.startDate, target.booking.endDate, status, checkedInAt, checkedOutAt, String(data.note || '').trim(),
       early ? 'early' : (status === 'checked_out' ? 'standard' : ''), early ? EARLY_CHECKOUT_REASON_CODE_V11217_ : '', early ? EARLY_CHECKOUT_REASON_V11217_ : '', originalEndDate, actualCheckoutDate,
       String(requestedBy || '').trim()];
-    var valueNames = STAY_OPERATION_HEADERS_V11226_;
-    var width = Math.max(schema.width, values.length), row = new Array(width);
-    for (var i = 0; i < width; i++) row[i] = '';
-    if (rowNumber > 0) {
-      var old = sh.getRange(rowNumber, 1, 1, width).getValues()[0] || [];
-      for (var j = 0; j < width; j++) row[j] = old[j] === undefined ? '' : old[j];
+    var savedValues = values.concat([target.stayId]);
+    if (store.mode === 'postgres') {
+      savedValues = stayOpPgSave_(store,sh,schema,target,rowNumber,values);
+    } else {
+      var valueNames = STAY_OPERATION_HEADERS_V11226_;
+      var width = Math.max(schema.width, values.length), row = new Array(width);
+      for (var i = 0; i < width; i++) row[i] = '';
+      if (rowNumber > 0) {
+        var old = sh.getRange(rowNumber, 1, 1, width).getValues()[0] || [];
+        for (var j = 0; j < width; j++) row[j] = old[j] === undefined ? '' : old[j];
+      }
+      values.forEach(function(value, index) { row[schema.map[valueNames[index].toLowerCase()] - 1] = value; });
+      row[schema.stayId - 1] = target.stayId;
+      if (rowNumber > 0) sh.getRange(rowNumber, 1, 1, width).setValues([row]);
+      else { sh.appendRow(row); rowNumber = sh.getLastRow(); }
     }
-    values.forEach(function(value, index) { row[schema.map[valueNames[index].toLowerCase()] - 1] = value; });
-    row[schema.stayId - 1] = target.stayId;
-    if (rowNumber > 0) sh.getRange(rowNumber, 1, 1, width).setValues([row]);
-    else { sh.appendRow(row); rowNumber = sh.getLastRow(); }
     markTiming('writeMs');
-    var followUpErrors = [];
-    try { touchWaffleDataVersion_('directory'); } catch (versionError) { followUpErrors.push('Data version refresh failed: ' + String(versionError && versionError.message || versionError)); }
-    markTiming('versionMs');
-    var record = { updatedAt: now.toISOString(), stayId: target.stayId, stayKey: target.stayKey, dogName: target.booking.dogName,
-      startDate: target.booking.startDate, endDate: target.booking.endDate, status: status, checkedInAt: stayOperationIsoV11217_(checkedInAt),
-      checkedOutAt: stayOperationIsoV11217_(checkedOutAt), note: String(data.note || '').trim(), checkoutType: early ? 'early' : (status === 'checked_out' ? 'standard' : ''),
-      checkoutReasonCode: early ? EARLY_CHECKOUT_REASON_CODE_V11217_ : '', checkoutReason: early ? EARLY_CHECKOUT_REASON_V11217_ : '', originalEndDate: originalEndDate,
-      actualCheckoutDate: actualCheckoutDate, checkoutRequestedBy: String(requestedBy || '').trim(),
-      isEarlyCheckout: early };
-    try {
-      logAuditEvent_({ category: 'Boarding', action: status === 'checked_in' ? 'Dog Checked In' : early ? 'Dog Checked Out Early' : 'Dog Checked Out',
-        dogName: target.booking.dogName, bookingType: 'Boarding', reference: target.stayKey, summary: target.booking.dogName + (early ? ' checked out early.' : status === 'checked_in' ? ' checked in.' : ' checked out.'),
-        changedFields: ['Operational Status'].concat(early ? ['Checkout Type','Checkout Reason','Original End Date','Actual Checkout Date','Checkout Requested By'] : []), before: existing, after: record, source: String(data.source || 'Web App') });
-    } catch (error) { followUpErrors.push('Audit follow-up failed: ' + String(error && error.message || error)); }
-    markTiming('auditMs');
-    if (status === 'checked_in') try { syncDogMasterProfileFromStay_(Object.assign({}, data, { stayKey: target.stayKey, stayId: target.stayId, dogName: target.booking.dogName }), {skipResponse:true}); } catch (syncError) { followUpErrors.push('Profile sync failed: ' + String(syncError && syncError.message || syncError)); }
-    if (followUpErrors.length) { record.followUpNeeded = true; record.warning = 'Operation saved. ' + followUpErrors.join(' '); }
-    markTiming('profileSyncMs');
+    var record = finishStayOperationalStatusV11226_(data,target.booking,savedValues,existing,markTiming);
     timing.totalMs=Math.max(0,Date.now()-started);
     record.operationTimings=timing;
     try { console.log(JSON.stringify({event:'stay_operation_timing',status:status,timings:timing})); } catch (_) {}
     return record;
   } finally { if (lockOwned) lock.releaseLock(); }
+}
+
+function finishStayOperationalStatusV11226_(data,booking,values,existing,markTiming) {
+  var status = values[5], early = values[9] === 'early', stayId = values[15];
+  var record = {updatedAt:stayOperationIsoV11217_(values[0]),stayId:stayId,stayKey:values[1],dogName:values[2],
+    startDate:values[3],endDate:values[4],status:status,checkedInAt:stayOperationIsoV11217_(values[6]),
+    checkedOutAt:stayOperationIsoV11217_(values[7]),note:values[8],checkoutType:values[9],checkoutReasonCode:values[10],
+    checkoutReason:values[11],originalEndDate:values[12],actualCheckoutDate:values[13],checkoutRequestedBy:values[14],
+    isEarlyCheckout:early};
+  var followUpErrors = [];
+  try { touchWaffleDataVersion_('directory'); } catch (error) { followUpErrors.push('Data version refresh failed: ' + String(error && error.message || error)); }
+  markTiming('versionMs');
+  try {
+    logAuditEvent_({category:'Boarding',action:status === 'checked_in' ? 'Dog Checked In' : early ? 'Dog Checked Out Early' : 'Dog Checked Out',
+      dogName:booking.dogName,bookingType:'Boarding',reference:booking.stayKey,
+      summary:booking.dogName + (early ? ' checked out early.' : status === 'checked_in' ? ' checked in.' : ' checked out.'),
+      changedFields:['Operational Status'].concat(early ? ['Checkout Type','Checkout Reason','Original End Date','Actual Checkout Date','Checkout Requested By'] : []),
+      before:existing,after:record,source:String(data.source || 'Web App')});
+  } catch (error) { followUpErrors.push('Audit follow-up failed: ' + String(error && error.message || error)); }
+  markTiming('auditMs');
+  if (status === 'checked_in') {
+    try { syncDogMasterProfileFromStay_(Object.assign({},data,{stayKey:booking.stayKey,stayId:stayId,dogName:booking.dogName}),{skipResponse:true}); }
+    catch (error) { followUpErrors.push('Profile sync failed: ' + String(error && error.message || error)); }
+  }
+  if (followUpErrors.length) {record.followUpNeeded = true;record.warning = 'Operation saved. ' + followUpErrors.join(' ');}
+  markTiming('profileSyncMs');
+  return record;
 }
 
 function bindLegacyStayOperationToIdV11226_(sheet, oldStayKey, bookingRow, stayId) {
