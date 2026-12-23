@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'V11217EarlyCheckout.js'), 'utf8');
 const code = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.js'), 'utf8');
 const stayIdentity = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'StableStayIdentity.js'), 'utf8');
+const operationPg = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'StayOperationsPostgres.js'), 'utf8');
 const deleteSource = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'V11198ConfirmedStayDelete.js'), 'utf8');
 const coreStart = code.indexOf('function processSheetAction_(data) {');
 const coreEnd = code.indexOf('var WAFFLE_SPREADSHEET_CACHE_', coreStart);
@@ -31,6 +32,7 @@ function sheet(rows, parent, maxColumns = 30) {
       return {
         getValues: () => Array.from({ length: nr }, (_, y) => Array.from({ length: nc }, (_, x) => cell(r + y, c + x))),
         getDisplayValues() { return this.getValues().map(row => row.map(String)); }, getValue: () => cell(r, c), getDisplayValue: () => String(cell(r, c)),
+        getFormulas: () => Array.from({length:nr}, () => Array(nc).fill('')),
         setValue(v) { cell(r, c); data[r - 1][c - 1] = v; },
         setValues(values) { values.forEach((line, y) => line.forEach((v, x) => { cell(r + y, c + x); data[r + y - 1][c + x - 1] = v; })); }
       };
@@ -49,7 +51,7 @@ function harness(bookings, operations) {
     console, processSheetAction_() {}, WAFFLE_V11225_RECEIPT_LOCK_HELD_: false, isReadOnlySheetAction_() { return false; }, getStayOperationsHeaders_() { return headers.slice(0, 15); },
     SpreadsheetApp: { flush() {} },
     getStayOperationsSheet_() { return ops; }, getTargetSheet_() { return bookingSheet; },
-    PropertiesService: { getScriptProperties() { return { getProperty(key) { return key === 'PALZ_BOOKING_WRITES_STORAGE' || key === 'PALZ_SITTER_PLANNING_V1' ? null : 'Stay_Operations'; } }; } },
+    PropertiesService: { getScriptProperties() { return { getProperty(key) { return ['PALZ_BOOKING_WRITES_STORAGE','PALZ_STAY_OPERATIONS_STORAGE','PALZ_SITTER_PLANNING_V1'].includes(key) ? null : 'Stay_Operations'; } }; } },
     LockService: { getScriptLock() { return { tryLock() { tries++; if (held) return false; held = true; return true; }, releaseLock() { held = false; } }; } },
     Utilities: { formatDate() { return '2026-10-05'; }, getUuid() { return '00000000-0000-4000-8000-0000000000c3'; } }, Session: { getScriptTimeZone() { return 'Australia/Sydney'; } },
     normalizeDateValue_(v) { if (v instanceof Date) return v.toISOString().slice(0, 10); return String(v || '').slice(0, 10); },
@@ -68,6 +70,7 @@ function harness(bookings, operations) {
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'SitterPlanning.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'BookingWritesPostgres.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'RemindersPostgres.js'), 'utf8'), sandbox);
   vm.runInContext(stayIdentity, sandbox);
   vm.runInContext(code.slice(coreStart, coreEnd), sandbox);
   vm.runInContext(code.slice(code.indexOf('function recordStayReviewChange_'), code.indexOf('function logAuditEvent_')), sandbox);
@@ -75,6 +78,7 @@ function harness(bookings, operations) {
   vm.runInContext(code.slice(guestFieldsStart, guestFieldsEnd), sandbox);
   vm.runInContext(deleteSource, sandbox);
   vm.runInContext(source, sandbox);
+  vm.runInContext(operationPg, sandbox);
   return sandbox;
 }
 
@@ -219,4 +223,86 @@ assert.notEqual(earlyRoute.waffleReadVariant_('get_stay_operations', { stayIds: 
 assert.equal(JSON.parse(earlyRoute.waffleReadVariant_('get_guest_directory', {})).stayOperationIdentityVersion, 1, 'legacy directory caches cannot validate as current operation-schema reads');
 assert.equal(JSON.parse(earlyRoute.waffleReadVariant_('get_guest_directory', {})).stayOperationRenameVersion, 1, 'directory caches invalidate pre-rename operation results');
 
-console.log('Stay operation identity backend tests passed');
+function postgresFixture() {
+  const h = harness([headers, booking(ID_A,'Ada')], [opHeaders.concat(['Stay ID','Unknown'])]);
+  const records = [], acknowledgments = new Set(), props = new Map();
+  const request = {stayId:ID_A,stayKey:key,dogName:'Ralph',startDate:'2026-10-04',endDate:'2026-10-09'};
+  const defaults = h.PropertiesService.getScriptProperties();
+  h.PropertiesService.getScriptProperties = () => ({
+    getProperty: key => props.get(key) ?? defaults.getProperty(key),
+    setProperty: (key,value) => props.set(key,value),
+    deleteProperty: key => props.delete(key)
+  });
+  h._ops.getSheetId = () => 88;
+  h._ops.getParent().getId = () => 'sample-workbook';
+  h.Session.getEffectiveUser = h.Session.getActiveUser = () => ({getEmail:()=>'owner@example.test'});
+  let epoch, calls = 0;
+  h.Utilities.getUuid = () => '00000000-0000-4000-8000-000000000' + String(++calls).padStart(3,'0');
+  h.bookingPgQuery_ = (sql,args) => {
+    if (sql.includes('bool_and')) return [{proof:'stay-operations',allowed:'t'}];
+    if (sql.startsWith('INSERT INTO palz_stay_operations.epochs')) {
+      epoch = args[1];
+      return [{epoch:args[0]}];
+    }
+    if (sql.startsWith('SELECT public.pgp_sym_decrypt(target')) return [{layout:epoch}];
+    if (sql.startsWith('INSERT INTO palz_stay_operations.revisions')) {
+      records.push({revision:args[1],stay_id:args[2],plan:args[3]});
+      return [{revision:args[1]}];
+    }
+    if (sql.startsWith('INSERT INTO palz_stay_operations.projections')) {
+      acknowledgments.add(args[1]);
+      return [{revision:args[1]}];
+    }
+    if (sql.includes('LEFT JOIN palz_stay_operations.projections')) {
+      return records.filter(row => (!args[1] || row.stay_id === args[1]) && !acknowledgments.has(row.revision));
+    }
+    throw Error('Unexpected PostgreSQL query');
+  };
+  h.console = {log() {}};
+  assert.equal(h.cutoverLiveStayOperationsPostgres().mode,'postgres');
+  return {h,records,acknowledgments,request};
+}
+
+{
+  const {h,records,acknowledgments,request} = postgresFixture();
+  const append = h._ops.appendRow;
+  h._ops.appendRow = () => {
+    assert.equal(records.length,1,'the PostgreSQL commit precedes the Sheet write');
+    throw Error('Interrupted Sheet write');
+  };
+  assert.throws(() => h.processSheetAction_({...request,action:'checkin_stay'}),/Interrupted Sheet write/);
+  assert.equal(h.verifyLiveStayOperationsPostgres().pending,1);
+  h._ops.appendRow = append;
+  const arrival = h.processSheetAction_({...request,action:'checkin_stay'}).record;
+  assert.equal(arrival.checkedInAt,JSON.parse(records[0].plan).after[6]);
+  assert.equal(records.length,1,'retry uses the committed revision');
+  h._ops.rows[1][16] = 'Retain other data';
+  const departure = h.processSheetAction_({...request,action:'early_checkout_stay',actualCheckoutDate:'2026-10-05'}).record;
+  assert.equal(departure.checkedInAt,arrival.checkedInAt);
+  assert.equal(departure.originalEndDate,'2026-10-09');
+  assert.equal(departure.actualCheckoutDate,'2026-10-05');
+  assert.equal(h._ops.rows[1][16],'Retain other data');
+  assert.equal(h.processSheetAction_({...request,action:'checkout_stay'}).record.checkedOutAt,departure.checkedOutAt);
+  assert.equal(records.length,2);
+  assert.equal(acknowledgments.size,2);
+  assert.equal(h.rollbackLiveStayOperationsToSheets().receipt.recovered,0);
+}
+
+{
+  const {h,records,request} = postgresFixture();
+  const append = h._ops.appendRow;
+  h._ops.appendRow = () => {throw Error('Interrupted Sheet write');};
+  assert.throws(() => h.setStayOperationalStatus_(request,'checked_in'),/Interrupted/);
+  h._ops.appendRow = append;
+  h._ops.rows.push(op(ID_A,key,'checked_out'));
+  assert.throws(() => h.rollbackLiveStayOperationsToSheets(),/competing stay operation/);
+  assert.equal(h._ops.rows[1][5],'checked_out');
+  assert.equal(h.verifyLiveStayOperationsPostgres().mode,'rollback');
+  assert.throws(() => h.setStayOperationalStatus_(request,'checked_in'),/paused/);
+  h._ops.rows.pop();
+  assert.equal(h.rollbackLiveStayOperationsToSheets().receipt.recovered,1);
+  assert.equal(h._ops.rows[1][5],'checked_in');
+  assert.equal(records.length,1);
+}
+
+console.log('Stay operation identity and PostgreSQL rollback tests passed');
