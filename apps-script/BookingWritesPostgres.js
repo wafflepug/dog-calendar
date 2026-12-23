@@ -1,16 +1,23 @@
 var BOOKING_PG_STORAGE_ = 'PALZ_BOOKING_WRITES_STORAGE';
+var POTENTIAL_PG_STORAGE_ = 'PALZ_POTENTIAL_CONFIRMATION_STORAGE';
 
 function bookingPgAction_(action) {
-  return action === 'create_boarding' || action === 'update_boarding_dates';
+  return action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
 }
 
-function bookingPgStore_() {
-  var value = PropertiesService.getScriptProperties().getProperty(BOOKING_PG_STORAGE_);
+function bookingPgProperty_(action) {
+  return action === 'confirm_potential' ? POTENTIAL_PG_STORAGE_ : BOOKING_PG_STORAGE_;
+}
+
+function bookingPgStore_(action) {
+  var property = bookingPgProperty_(action);
+  var value = PropertiesService.getScriptProperties().getProperty(property);
   if (!value) return {mode:'sheets'};
   var store = JSON.parse(value);
   if (!['postgres','rollback'].includes(store.mode) || !validStayIdV11225_(store.epoch)) {
     throw new Error('Booking storage settings need review.');
   }
+  store.confirmation = property === POTENTIAL_PG_STORAGE_;
   return store;
 }
 
@@ -36,7 +43,8 @@ function bookingPgRead_(store,mutationId) {
     'FROM palz_booking_writes.revisions WHERE epoch=$1 AND ($2::text IS NULL OR mutation_id=$2) ORDER BY seq',
     [store.epoch,mutationId || null]).map(function(record) {
       var plan = JSON.parse(record.plan);
-      if (plan.id !== record.mutation_id || plan.stayId !== record.stay_id || !bookingPgAction_(plan.action)) {
+      if (plan.id !== record.mutation_id || plan.stayId !== record.stay_id || !bookingPgAction_(plan.action) ||
+          !!store.confirmation !== (plan.action === 'confirm_potential')) {
         throw new Error('A PostgreSQL booking revision has conflicting identity.');
       }
       return plan;
@@ -72,7 +80,9 @@ function bookingPgRetryBeforeCommit_(store,receipt,bookingSheet) {
   if (row < 2) return false;
   var before = JSON.parse(receipt.responseJson).recoveryPlan.before;
   var now = auditBookingSnapshotFromSheetRow_(bookingSheet,row);
-  return ['startDate','endDate','dogName','dogId','bookingType'].every(function(key) {
+  var fields = ['startDate','endDate','dogName','dogId','bookingType'];
+  if (receipt.action === 'confirm_potential') fields = fields.concat(['breed','ownerName','phone','notes']);
+  return fields.every(function(key) {
     return String(before[key] || '') === String(now[key] || '');
   });
 }
@@ -88,6 +98,7 @@ function bookingPgProject_(sheet,plan,beforeDateEdit) {
   bookingPgAssertTarget_(sheet,plan);
   var row = findStayRowByIdV11225_(sheet,plan.stayId);
   var cols = stableStayHeadersV11225_(sheet,false);
+  if (plan.action === 'confirm_potential') return bookingPgProjectConfirmation_(sheet,plan,row,cols);
   var value = row >= 2 ? sheet.getRange(row,1,1,cols.width).getValues()[0] : null;
   var marker = value ? String(value[cols.mutationId-1] || '') : '';
   if (marker !== plan.id) {
@@ -119,6 +130,59 @@ function bookingPgProject_(sheet,plan,beforeDateEdit) {
     throw new Error('The Sheets booking projection did not verify.');
   }
   return {row:row,stayId:plan.stayId};
+}
+
+function bookingPgConfirmationCells_(row) {
+  return [1,2,3,4,5,6,9,11].map(function(index) {
+    if (index === 3 || index === 4) return normalizeDateValue_(row[index] || row[3]);
+    return String(row[index] || '');
+  });
+}
+
+function bookingPgProjectConfirmation_(sheet,plan,row,cols) {
+  if (row < 2) throw new Error('The potential stay is missing. No confirmation was projected.');
+  var snapshot = plan.snapshot;
+  var values = sheet.getRange(row,1,1,cols.width).getValues()[0];
+  var marker = String(values[cols.mutationId-1] || '');
+  var dogId = v108DogIdentityAt_(sheet.getDataRange().getValues(),row-1).dogId || '';
+  if (marker !== plan.id) {
+    if (marker !== snapshot.marker || dogId !== snapshot.priorDogId ||
+        JSON.stringify(bookingPgConfirmationCells_(values)) !== JSON.stringify(snapshot.before)) {
+      throw new Error('The potential stay changed before projection. The competing record was kept.');
+    }
+    updateStableStayRowV11225_(sheet,row,snapshot.changes,plan.id);
+    SpreadsheetApp.flush();
+  }
+  var rows = sheet.getDataRange().getValues(), saved = rows[row-1];
+  if (String(saved[cols.mutationId-1] || '') !== plan.id ||
+      v108DogIdentityAt_(rows,row-1).dogId !== snapshot.dogId ||
+      JSON.stringify(bookingPgConfirmationCells_(saved)) !== JSON.stringify(snapshot.after)) {
+    throw new Error('The Sheets confirmation projection did not verify.');
+  }
+  return {row:row,stayId:plan.stayId};
+}
+
+function bookingPgConfirm_(store,sheet,row,stayId,data,changes) {
+  if (store.mode !== 'postgres') throw new Error('Potential Stay confirmations are paused while Sheets is restored.');
+  var dogCol = ensureV108DogIdColumn_(sheet).id + 1;
+  var cols = stableStayHeadersV11225_(sheet,false), rows = sheet.getDataRange().getValues();
+  var before = rows[row-1], after = before.slice();
+  var priorDogId = v108DogIdentityAt_(rows,row-1).dogId || '';
+  var dogId = priorDogId || newV108DogId_();
+  var dates = [normalizeDateValue_(changes[4]),normalizeDateValue_(changes[5])];
+  changes = Object.assign({},changes,{4:dates[0],5:dates[1]});
+  changes[dogCol] = dogId;
+  Object.keys(changes).forEach(function(col) {after[Number(col)-1] = changes[col];});
+  var expectedCells = bookingPgConfirmationCells_(after);
+  Object.keys(changes).forEach(function(col) {
+    if (String(changes[col] || '').charAt(0) === '=') changes[col] = "'" + changes[col];
+  });
+  var plan = bookingPgRecord_(store,sheet,'confirm_potential',stayId,String(data.clientMutationId || ''),dates,{
+    marker:String(before[cols.mutationId-1] || ''),priorDogId:priorDogId,dogId:dogId,
+    before:bookingPgConfirmationCells_(before),after:expectedCells,changes:changes
+  });
+  bookingPgProject_(sheet,plan);
+  return dogId;
 }
 
 function bookingPgCreate_(sheet,cells,stayId,id,dogId,requestSource) {
@@ -153,14 +217,14 @@ function bookingPgRestorePending_(receipt,sheet) {
   if (!bookingPgAction_(receipt.action)) return false;
   var epoch = bookingPgEpochForReceipt_(receipt);
   if (!epoch) return false;
-  var store = bookingPgStore_();
+  var store = bookingPgStore_(receipt.action);
   if (store.epoch !== epoch) throw new Error('This booking is pending under a different PostgreSQL checkpoint.');
   var plan = bookingPgRead_(store,receipt.id)[0];
   if (!plan || plan.digest !== receipt.digest || plan.action !== receipt.action || plan.stayId !== receipt.stayId) {
     throw new Error('No matching PostgreSQL booking revision could be verified.');
   }
   bookingPgProject_(sheet,plan,function(row) {
-    if (typeof prepareStayOperationBookingEditV11226_ === 'function') {
+    if (plan.action === 'update_boarding_dates' && typeof prepareStayOperationBookingEditV11226_ === 'function') {
       prepareStayOperationBookingEditV11226_(sheet,makeGuestStayKey_(plan.snapshot.dogName,plan.snapshot.start,plan.snapshot.end),row,plan.stayId);
     }
   });
@@ -200,16 +264,25 @@ function bookingPgVerifyReceipt_(receipt,plan) {
   if (receipt.state === 'pending') return false;
   var result = JSON.parse(receipt.responseJson || '{}'), booking = result.booking || {};
   if (receipt.state !== 'succeeded' || result.result !== 'success' || result.stayId !== plan.stayId ||
-      normalizeDateValue_(booking.startDate) !== plan.dates[0] || normalizeDateValue_(booking.endDate) !== plan.dates[1]) {
+      normalizeDateValue_(booking.startDate) !== plan.dates[0] || normalizeDateValue_(booking.endDate) !== plan.dates[1] ||
+      (plan.action === 'confirm_potential' && (booking.bookingType !== 'Confirmed Boarding' || result.dogId !== plan.snapshot.dogId))) {
     throw new Error('The booking journal has an unverifiable Sheets receipt.');
   }
   return true;
 }
 
 function verifyLiveBookingWritesPostgres() {
+  return verifyBookingPgScope_();
+}
+
+function verifyLivePotentialConfirmationsPostgres() {
+  return verifyBookingPgScope_('confirm_potential');
+}
+
+function verifyBookingPgScope_(action) {
   return bookingPgOwnerLock_(function() {
     bookingPgPreflight_();
-    var store = bookingPgStore_(), sheet = getTargetSheet_(), cols = stableStayHeadersV11225_(sheet,false);
+    var store = bookingPgStore_(action), sheet = getTargetSheet_(), cols = stableStayHeadersV11225_(sheet,false);
     if (!cols.stayId || !cols.mutationId) throw new Error('Stable booking identity is unavailable.');
     var result = {mode:store.mode,postgresReady:true,rollbackDestinationReady:true};
     if (store.epoch) {
@@ -227,8 +300,16 @@ function verifyLiveBookingWritesPostgres() {
 }
 
 function cutoverLiveBookingWritesPostgres() {
+  return cutoverBookingPgScope_();
+}
+
+function cutoverLivePotentialConfirmationsPostgres() {
+  return cutoverBookingPgScope_('confirm_potential');
+}
+
+function cutoverBookingPgScope_(action) {
   return bookingPgOwnerLock_(function(properties) {
-    if (bookingPgStore_().mode !== 'sheets') throw new Error('Booking PostgreSQL is already enabled or restoring Sheets.');
+    if (bookingPgStore_(action).mode !== 'sheets') throw new Error('Booking PostgreSQL is already enabled or restoring Sheets.');
     bookingPgPreflight_();
     var sheet = getTargetSheet_(), cols = stableStayHeadersV11225_(sheet,false);
     if (!cols.stayId || !cols.mutationId) throw new Error('Stable booking identity is unavailable.');
@@ -237,7 +318,7 @@ function cutoverLiveBookingWritesPostgres() {
     bookingPgQuery_("INSERT INTO palz_booking_writes.epochs VALUES ($1,public.pgp_sym_encrypt($2,$3,'cipher-algo=aes256')) RETURNING epoch",
       [store.epoch,JSON.stringify(bookingPgSheetIdentity_(sheet))]);
     bookingPgVerifyEpoch_(store,sheet);
-    properties.setProperty(BOOKING_PG_STORAGE_,JSON.stringify(store));
+    properties.setProperty(bookingPgProperty_(action),JSON.stringify(store));
     var result = {mode:'postgres',rollbackDestinationReady:true};
     console.log(JSON.stringify(result));
     return result;
@@ -245,14 +326,23 @@ function cutoverLiveBookingWritesPostgres() {
 }
 
 function rollbackLiveBookingWritesToSheets() {
+  return rollbackBookingPgScope_();
+}
+
+function rollbackLivePotentialConfirmationsToSheets() {
+  return rollbackBookingPgScope_('confirm_potential');
+}
+
+function rollbackBookingPgScope_(action) {
   return bookingPgOwnerLock_(function(properties) {
-    var store = bookingPgStore_();
+    var property = bookingPgProperty_(action), receiptKey = property.replace(/_STORAGE$/,'_ROLLBACK_RECEIPT');
+    var store = bookingPgStore_(action);
     if (store.mode === 'sheets') {
-      var receipt = properties.getProperty('PALZ_BOOKING_WRITES_ROLLBACK_RECEIPT');
+      var receipt = properties.getProperty(receiptKey);
       return {mode:'sheets',alreadyOnSheets:true,receipt:receipt ? JSON.parse(receipt) : null};
     }
     store.mode = 'rollback';
-    properties.setProperty(BOOKING_PG_STORAGE_,JSON.stringify(store));
+    properties.setProperty(property,JSON.stringify(store));
     var sheet = getTargetSheet_();
     bookingPgVerifyEpoch_(store,sheet);
     var receiptSheet = stayMutationReceiptSheetV11225_(), journal = bookingPgRead_(store);
@@ -274,7 +364,8 @@ function rollbackLiveBookingWritesToSheets() {
     var last = receiptSheet.getLastRow(), cancelled = 0;
     if (last > 1) {
       receiptSheet.getRange(2,1,last-1,STAY_RECEIPT_HEADERS_V11225_.length).getValues().forEach(function(values,index) {
-        if (String(values[3]) !== 'pending' || !bookingPgAction_(String(values[1]))) return;
+        if (String(values[3]) !== 'pending' || !bookingPgAction_(String(values[1])) ||
+            bookingPgProperty_(String(values[1])) !== property) return;
         var receipt = getStayMutationReceiptV11225_(receiptSheet,index+2);
         if (bookingPgEpochForReceipt_(receipt) !== store.epoch || captured.has(receipt.id)) return;
         var row = findStayRowByIdV11225_(sheet,receipt.stayId);
@@ -288,10 +379,10 @@ function rollbackLiveBookingWritesToSheets() {
         cancelled++;
       });
     }
-    invalidateWaffleForAction_('update_boarding_dates');
+    invalidateWaffleForAction_(action || 'update_boarding_dates');
     var proof = {verifiedRevisions:journal.length,recovered:recovered,cancelledBeforeCommit:cancelled,verifiedAt:new Date().toISOString()};
-    properties.setProperty('PALZ_BOOKING_WRITES_ROLLBACK_RECEIPT',JSON.stringify(proof));
-    properties.deleteProperty(BOOKING_PG_STORAGE_);
+    properties.setProperty(receiptKey,JSON.stringify(proof));
+    properties.deleteProperty(property);
     var result = {mode:'sheets',receipt:proof};
     console.log(JSON.stringify(result));
     return result;

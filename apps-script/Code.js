@@ -4822,7 +4822,7 @@ function processSheetActionWithV108Receipt_(data) {
   data=data&&typeof data==="object"?Object.assign({},data):{};
   var id=String(data.clientMutationId||"").trim();
   if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note|record_care_routine_event|complete_scheduled_care)$/.test(data.action)) return processSheetAction_(data);
-  if (!id && bookingPgAction_(data.action) && bookingPgStore_().mode !== "sheets") {
+  if (!id && bookingPgAction_(data.action) && bookingPgStore_(data.action).mode !== "sheets") {
     throw new Error("Refresh the booking screen before saving. A save ID is required.");
   }
   if(!id || isReadOnlySheetAction_(data.action)) return processSheetAction_(data);
@@ -4837,7 +4837,7 @@ function processSheetActionWithV108Receipt_(data) {
   var previousLockFlag = WAFFLE_V11225_RECEIPT_LOCK_HELD_;
   WAFFLE_V11225_RECEIPT_LOCK_HELD_ = true;
   try {
-    var bookingPg = bookingPgAction_(data.action) ? bookingPgStore_() : {mode:"sheets"};
+    var bookingPg = bookingPgAction_(data.action) ? bookingPgStore_(data.action) : {mode:"sheets"};
     if (bookingPg.mode === "rollback") throw new Error("Booking edits are paused while Sheets is restored.");
     var receiptSheet = stayMutationReceiptSheetV11225_();
     var receiptRow = findStayMutationReceiptV11225_(receiptSheet, id);
@@ -4875,6 +4875,7 @@ function processSheetActionWithV108Receipt_(data) {
       var existingRow = findStayRowByIdV11225_(bookingSheet, data.stayId);
       if (existingRow >= 2 && isConfirmedStayBookingTypeV11225_(bookingSheet.getRange(existingRow, 12).getValue())) {
         assertStayRowActionCompatibleV11225_(bookingSheet, existingRow, "update_boarding_dates", data);
+        if (bookingPg.mode === "postgres") recoverPendingStayForTargetV11225_(receiptSheet,bookingSheet,String(data.stayId).toLowerCase(),"");
         return { result: "success", action: data.action, stayId: data.stayId, alreadyConfirmed: true, duplicate: true };
       }
     }
@@ -5517,13 +5518,19 @@ function processSheetAction_(data) {
 
       sitterPlanningAssert_(rows,normalizeDateValue_(data.startDate),normalizeDateValue_(data.endDate || data.startDate),data.dogName,confirmRow);
       // Save any edits in the modal, then mark the SAME row confirmed.
-      updateStableStayRowV11225_(sheet, confirmRow, {
+      var confirmationChanges = {
         2: data.dogName || "", 3: data.breed || "", 4: data.startDate || "",
         5: data.endDate || data.startDate || "", 6: data.ownerName || "",
         7: data.phone || "", 10: data.notes || "", 12: "Confirmed Boarding"
-      }, String(data.clientMutationId || ""));
+      };
+      var confirmationStore = bookingPgStore_("confirm_potential"), journalDogId = "";
+      if (confirmationStore.mode === "sheets") {
+        updateStableStayRowV11225_(sheet,confirmRow,confirmationChanges,String(data.clientMutationId || ""));
+      } else {
+        journalDogId = bookingPgConfirm_(confirmationStore,sheet,confirmRow,confirmStayId.toLowerCase(),data,confirmationChanges);
+      }
       ensureV108DogIdColumn_(sheet);
-      var confirmedIdentity=assignV108DogIdentity_(sheet,confirmRow,"");
+      var confirmedIdentity=assignV108DogIdentity_(sheet,confirmRow,journalDogId);
       var confirmedDogId=confirmedIdentity.dogId;
 
       result.row = confirmRow;
@@ -5537,19 +5544,8 @@ function processSheetAction_(data) {
         confirmRow
       );
       confirmAfter.stayId = confirmStayId;
-      var confirmOldKey = makeGuestStayKey_(confirmBefore.dogName, confirmBefore.startDate, confirmBefore.endDate);
-      var confirmNewKey = makeGuestStayKey_(confirmAfter.dogName, confirmAfter.startDate, confirmAfter.endDate);
-      if (confirmOldKey !== confirmNewKey) {
-        migrateIntakeIdentitiesForGuest_(confirmOldKey, confirmNewKey, confirmAfter.dogName, {
-          mainSheet: sheet,
-          sourceRows: rows,
-          row: confirmRow,
-          before: confirmBefore,
-          after: confirmAfter,
-          dogId: confirmedDogId
-        });
-      }
-      syncIntakeRecordForBooking_(sheet, confirmRow, confirmedDogId);
+      if (journalDogId) result.booking = confirmAfter;
+      syncConfirmedPotentialIntakeV11225_(sheet,confirmRow,confirmBefore,confirmAfter,confirmedDogId,rows);
 
       var confirmChanges = auditObjectChangedFields_(
         confirmBefore,

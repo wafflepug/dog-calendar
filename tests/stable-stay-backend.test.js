@@ -151,7 +151,7 @@ function makeHarness(options = {}) {
       const cols = values.map((_, i) => i);
       const headerValues = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
       const stableIndex = headerValues.map(value => String(value || '').toLowerCase()).indexOf('stay id');
-      return { dogName: values[1], breed: values[2], startDate: sandbox.normalizeDateValue_(values[3]), endDate: sandbox.normalizeDateValue_(values[4]), ownerName: values[5], phone: values[6], bookingType: values[11], dogId: values[12] || '', dogNumber: values[13] || '', stayId: stableIndex < 0 ? '' : values[stableIndex] };
+      return { dogName: values[1], breed: values[2], startDate: sandbox.normalizeDateValue_(values[3]), endDate: sandbox.normalizeDateValue_(values[4]), ownerName: values[5], phone: values[6], notes:values[9], bookingType: values[11], dogId: values[12] || '', dogNumber: values[13] || '', stayId: stableIndex < 0 ? '' : values[stableIndex] };
     },
     auditObjectChangedFields_() { return []; },
     auditBookingFieldLabels_() { return {}; },
@@ -159,6 +159,7 @@ function makeHarness(options = {}) {
     touchWaffleDataVersion_() {},
     migrateBelongingsIdentityForGuest_(...args) { belongingsMigrationCalls.push(args); if (failMigration) { failMigration = false; throw new Error('simulated media-key migration failure'); } return true; },
     migrateIntakeIdentitiesForGuest_() { return { digital: 0, legacy: 0 }; },
+    syncIntakeRecordForBooking_() {},
     getBelongingsSheet_() { return makeSheet('Belongings', [['header']], ss); },
     getBelongingsSheetReadOnly_() { return makeSheet('Belongings', [['header']], ss); },
     readBelongingsRecords_() { return []; },
@@ -615,6 +616,62 @@ function postgresBookingHarness(options = {}) {
   // The live sheet already has stable identity columns before booking cutover.
   ctx.stableStayHeadersV11225_(h.bookings,true);
   return {...h,journal};
+}
+
+{
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness({actualCore:true});
+  ctx.cutoverLiveBookingWritesPostgres();
+  ctx.cutoverLivePotentialConfirmationsPostgres();
+  const original = potentialRequest('create_potential','pg-potential-source',stayA);
+  ctx.processSheetActionWithV108Receipt_(original);
+  assert.equal(journal.length,0,'creating a potential stay still writes only to Sheets');
+  const returningDog = '00000000-0000-4000-8000-000000000555';
+  bookings.getRange(2,13).setValue(returningDog);
+  let intake;
+  ctx.syncIntakeRecordForBooking_ = (_,row,dogId) => {intake = [row,dogId];};
+  const edit = potentialRequest('confirm_potential','pg-potential-confirm',stayA,
+    {originalDogName:'Nori',originalStartDate:original.startDate,originalEndDate:original.endDate,endDate:'2026-12-04'});
+  const getRange = bookings.getRange;
+  bookings.getRange = function(...args) {
+    const range = getRange.apply(this,args), write = range.setValues;
+    if (args[0] === 2 && journal.length) range.setValues = () => {throw Error('sample interrupted projection');};
+    else range.setValues = write;
+    return range;
+  };
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(edit),/pending/);
+  assert.equal(journal.length,1);
+  assert.equal(bookings.rows[1][11],'Potential Stay');
+  assert.equal(ctx.verifyLivePotentialConfirmationsPostgres().pending,1);
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().revisions,0);
+  bookings.getRange = getRange;
+  const originalNote = bookings.getRange(2,10).getValue();
+  bookings.getRange(2,10).setValue('Competing note');
+  assert.throws(()=>ctx.rollbackLivePotentialConfirmationsToSheets(),/competing record was kept/);
+  assert.equal(bookings.rows[1][9],'Competing note');
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(edit),/paused/);
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'postgres');
+  bookings.getRange(2,10).setValue(originalNote);
+  assert.equal(ctx.rollbackLivePotentialConfirmationsToSheets().receipt.recovered,1);
+  assert.equal(bookings.getLastRow(),2);
+  const saved = ctx.processSheetActionWithV108Receipt_(edit);
+  assert.equal(saved.duplicate,true);
+  assert.equal(saved.stayId,stayA);
+  assert.equal(saved.dogId,returningDog);
+  assert.equal(saved.booking.endDate,'2026-12-04');
+  assert.deepEqual(intake,[2,returningDog]);
+}
+
+{
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness({actualCore:true});
+  ctx.cutoverLivePotentialConfirmationsPostgres();
+  ctx.processSheetActionWithV108Receipt_(potentialRequest('create_potential','pg-potential-new',stayB));
+  const confirmation = potentialRequest('confirm_potential','pg-potential-new-confirm',stayB);
+  const saved = ctx.processSheetActionWithV108Receipt_(confirmation);
+  assert.equal(saved.booking.bookingType,'Confirmed Boarding');
+  assert.equal(saved.dogId,JSON.parse(journal[0].plan).snapshot.dogId);
+  assert.equal(bookings.getLastRow(),2);
+  assert.equal(ctx.verifyLivePotentialConfirmationsPostgres().pending,0);
+  assert.equal(ctx.rollbackLivePotentialConfirmationsToSheets().receipt.verifiedRevisions,1);
 }
 
 {
