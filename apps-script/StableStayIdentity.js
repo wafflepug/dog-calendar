@@ -485,6 +485,17 @@ function findStayRowByIdV11225_(sheet, stayId) {
   return found;
 }
 
+function syncConfirmedPotentialIntakeV11225_(sheet,row,before,after,dogId,sourceRows) {
+  var oldKey = makeGuestStayKey_(before.dogName,before.startDate,before.endDate);
+  var newKey = makeGuestStayKey_(after.dogName,after.startDate,after.endDate);
+  if (oldKey !== newKey) {
+    migrateIntakeIdentitiesForGuest_(oldKey,newKey,after.dogName,{
+      mainSheet:sheet,sourceRows:sourceRows,row:row,before:before,after:after,dogId:dogId
+    });
+  }
+  syncIntakeRecordForBooking_(sheet,row,dogId);
+}
+
 function recoverStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
   var action = receipt.action;
   var projected = bookingPgRestorePending_(receipt,bookingSheet);
@@ -548,6 +559,18 @@ function recoverStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
   }
   var snapshot = auditBookingSnapshotFromSheetRow_(bookingSheet, row) || {};
   snapshot.stayId = receipt.stayId;
+  if (action === 'confirm_potential' && projected) {
+    var before = pendingPlan.before;
+    var priorRow = dogRows[row-1].slice();
+    priorRow[1] = before.dogName;
+    priorRow[3] = before.startDate;
+    priorRow[4] = before.endDate;
+    priorRow[11] = before.bookingType;
+    var priorDogCol = ensureV108DogIdColumn_(bookingSheet).id;
+    priorRow[priorDogCol] = before.dogId || '';
+    dogRows[row-1] = priorRow;
+    syncConfirmedPotentialIntakeV11225_(bookingSheet,row,before,snapshot,recoveredDog.dogId,dogRows);
+  }
   var response = { result: 'success', action: action, stayId: receipt.stayId, booking: snapshot,
     row: row, clientMutationId: receipt.id, recovered: true };
   if (recoveredDog) {
