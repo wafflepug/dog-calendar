@@ -228,6 +228,7 @@ function reserveStayMutationV11225_(receiptSheet, receipt, row, data, bookingPgE
   }
   if (bookingPgEpoch) {
     var recovery = JSON.parse(responseJson || '{}');
+    recovery.recoveryPlan = recovery.recoveryPlan || {before:recovery.deletedBooking};
     recovery.recoveryPlan.bookingPgEpoch = bookingPgEpoch;
     responseJson = JSON.stringify(recovery);
   }
@@ -278,6 +279,15 @@ function recoverCreatedStayMutationV11225_(receiptSheet, receipt, bookingSheet) 
       (expected.bookingType && normalizeV108Identity_(actual[11]) !== normalizeV108Identity_(expected.bookingType)) ||
       (expected.dogId && String(dog.dogId || '').trim() !== expected.dogId)) {
     throw new Error('This pending created booking no longer matches its recorded result. It was not replayed.');
+  }
+  if (receipt.action === 'create_potential') {
+    var potential = {result:'success',action:receipt.action,stayId:receipt.stayId,row:row,
+      bookingType:'Potential Stay',booking:auditBookingSnapshotFromSheetRow_(bookingSheet,row),
+      clientMutationId:receipt.id,recovered:true};
+    receipt.state = 'succeeded';
+    receipt.responseJson = JSON.stringify(potential);
+    writeStayMutationReceiptV11225_(receiptSheet,receipt.row,receipt);
+    return potential;
   }
   if (!dog.dogId) throw new Error('The created booking is missing its assigned Dog ID; receipt recovery stopped.');
   dog = assignV108DogIdentity_(bookingSheet, row, dog.dogId);
@@ -503,6 +513,7 @@ function recoverStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
   if (row < 0) {
     if ((action === 'delete_confirmed_stay' || action === 'delete_potential') && receipt.responseJson) {
       var deleted = JSON.parse(receipt.responseJson);
+      delete deleted.recoveryPlan;
       deleted.duplicate = true;
       writeStayMutationReceiptV11225_(receiptSheet, receipt.row, {
         id: receipt.id, action: action, digest: receipt.digest, state: 'succeeded', stayId: receipt.stayId,
@@ -559,6 +570,15 @@ function recoverStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
   }
   var snapshot = auditBookingSnapshotFromSheetRow_(bookingSheet, row) || {};
   snapshot.stayId = receipt.stayId;
+  if (action === 'update_potential' && projected) {
+    var oldKey = makeGuestStayKey_(pendingPlan.before.dogName,pendingPlan.before.startDate,pendingPlan.before.endDate);
+    var newKey = makeGuestStayKey_(snapshot.dogName,snapshot.startDate,snapshot.endDate);
+    if (oldKey !== newKey) {
+      migrateIntakeIdentitiesForGuest_(oldKey,newKey,snapshot.dogName,{
+        mainSheet:bookingSheet,row:row,before:pendingPlan.before,after:snapshot,dogId:snapshot.dogId || ''
+      });
+    }
+  }
   if (action === 'confirm_potential' && projected) {
     var before = pendingPlan.before;
     var priorRow = dogRows[row-1].slice();

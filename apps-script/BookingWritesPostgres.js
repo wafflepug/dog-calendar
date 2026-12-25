@@ -1,11 +1,18 @@
 var BOOKING_PG_STORAGE_ = 'PALZ_BOOKING_WRITES_STORAGE';
 var POTENTIAL_PG_STORAGE_ = 'PALZ_POTENTIAL_CONFIRMATION_STORAGE';
 
+var POTENTIAL_LIFECYCLE_STORAGE_ = 'PALZ_POTENTIAL_LIFECYCLE_STORAGE';
+
+function potentialLifecycleAction_(action) {
+  return ['create_potential','update_potential','delete_potential'].includes(action);
+}
+
 function bookingPgAction_(action) {
-  return action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
+  return potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
 }
 
 function bookingPgProperty_(action) {
+  if (potentialLifecycleAction_(action)) return POTENTIAL_LIFECYCLE_STORAGE_;
   return action === 'confirm_potential' ? POTENTIAL_PG_STORAGE_ : BOOKING_PG_STORAGE_;
 }
 
@@ -17,7 +24,7 @@ function bookingPgStore_(action) {
   if (!['postgres','rollback'].includes(store.mode) || !validStayIdV11225_(store.epoch)) {
     throw new Error('Booking storage settings need review.');
   }
-  store.confirmation = property === POTENTIAL_PG_STORAGE_;
+  store.property = property;
   return store;
 }
 
@@ -44,7 +51,7 @@ function bookingPgRead_(store,mutationId) {
     [store.epoch,mutationId || null]).map(function(record) {
       var plan = JSON.parse(record.plan);
       if (plan.id !== record.mutation_id || plan.stayId !== record.stay_id || !bookingPgAction_(plan.action) ||
-          !!store.confirmation !== (plan.action === 'confirm_potential')) {
+          store.property !== bookingPgProperty_(plan.action)) {
         throw new Error('A PostgreSQL booking revision has conflicting identity.');
       }
       return plan;
@@ -76,12 +83,12 @@ function bookingPgRecord_(store, sheet, action, stayId, id, dates, snapshot) {
 function bookingPgRetryBeforeCommit_(store,receipt,bookingSheet) {
   if (!store.epoch || bookingPgEpochForReceipt_(receipt) !== store.epoch || bookingPgRead_(store,receipt.id).length) return false;
   var row = findStayRowByIdV11225_(bookingSheet,receipt.stayId);
-  if (receipt.action === 'create_boarding') return row < 2;
+  if (receipt.action === 'create_boarding' || receipt.action === 'create_potential') return row < 2;
   if (row < 2) return false;
   var before = JSON.parse(receipt.responseJson).recoveryPlan.before;
   var now = auditBookingSnapshotFromSheetRow_(bookingSheet,row);
   var fields = ['startDate','endDate','dogName','dogId','bookingType'];
-  if (receipt.action === 'confirm_potential') fields = fields.concat(['breed','ownerName','phone','notes']);
+  if (receipt.action === 'confirm_potential' || potentialLifecycleAction_(receipt.action)) fields = fields.concat(['breed','ownerName','phone','notes']);
   return fields.every(function(key) {
     return String(before[key] || '') === String(now[key] || '');
   });
@@ -98,6 +105,7 @@ function bookingPgProject_(sheet,plan,beforeDateEdit) {
   bookingPgAssertTarget_(sheet,plan);
   var row = findStayRowByIdV11225_(sheet,plan.stayId);
   var cols = stableStayHeadersV11225_(sheet,false);
+  if (potentialLifecycleAction_(plan.action)) return projectPotentialLifecycle_(sheet,plan,row,cols);
   if (plan.action === 'confirm_potential') return bookingPgProjectConfirmation_(sheet,plan,row,cols);
   var value = row >= 2 ? sheet.getRange(row,1,1,cols.width).getValues()[0] : null;
   var marker = value ? String(value[cols.mutationId-1] || '') : '';
@@ -263,6 +271,11 @@ function bookingPgVerifyReceipt_(receipt,plan) {
   }
   if (receipt.state === 'pending') return false;
   var result = JSON.parse(receipt.responseJson || '{}'), booking = result.booking || {};
+  if (plan.action === 'delete_potential') booking = result.deletedBooking || {};
+  if (potentialLifecycleAction_(plan.action) && (booking.bookingType !== plan.snapshot.type ||
+      String(booking.dogId || '') !== plan.snapshot.dogId)) {
+    throw new Error('The potential stay receipt has conflicting identity.');
+  }
   if (receipt.state !== 'succeeded' || result.result !== 'success' || result.stayId !== plan.stayId ||
       normalizeDateValue_(booking.startDate) !== plan.dates[0] || normalizeDateValue_(booking.endDate) !== plan.dates[1] ||
       (plan.action === 'confirm_potential' && (booking.bookingType !== 'Confirmed Boarding' || result.dogId !== plan.snapshot.dogId))) {
@@ -313,7 +326,13 @@ function cutoverBookingPgScope_(action) {
     bookingPgPreflight_();
     var sheet = getTargetSheet_(), cols = stableStayHeadersV11225_(sheet,false);
     if (!cols.stayId || !cols.mutationId) throw new Error('Stable booking identity is unavailable.');
-    stayMutationReceiptSheetV11225_();
+    var receipts = stayMutationReceiptSheetV11225_();
+    if (potentialLifecycleAction_(action) && receipts.getLastRow() > 1) {
+      var pending = receipts.getRange(2,2,receipts.getLastRow()-1,3).getValues().some(function(values) {
+        return potentialLifecycleAction_(values[0]) && values[2] === 'pending';
+      });
+      if (pending) throw new Error('Resolve pending Potential Stay saves before switching.');
+    }
     var store = {mode:'postgres',epoch:Utilities.getUuid()};
     bookingPgQuery_("INSERT INTO palz_booking_writes.epochs VALUES ($1,public.pgp_sym_encrypt($2,$3,'cipher-algo=aes256')) RETURNING epoch",
       [store.epoch,JSON.stringify(bookingPgSheetIdentity_(sheet))]);
@@ -350,7 +369,7 @@ function rollbackBookingPgScope_(action) {
     journal.forEach(function(plan) {
       var receipt = bookingPgReadReceipt_(receiptSheet,plan.id);
       if (bookingPgVerifyReceipt_(receipt,plan)) return;
-      if (plan.action === 'create_boarding') recoverCreatedStayMutationV11225_(receiptSheet,receipt,sheet);
+      if (plan.action === 'create_boarding' || plan.action === 'create_potential') recoverCreatedStayMutationV11225_(receiptSheet,receipt,sheet);
       else recoverStayMutationV11225_(receiptSheet,receipt,sheet);
       if (!bookingPgVerifyReceipt_(bookingPgReadReceipt_(receiptSheet,plan.id),plan)) {
         throw new Error('A restored booking receipt did not verify. Edits remain paused.');
@@ -370,7 +389,8 @@ function rollbackBookingPgScope_(action) {
         if (bookingPgEpochForReceipt_(receipt) !== store.epoch || captured.has(receipt.id)) return;
         var row = findStayRowByIdV11225_(sheet,receipt.stayId);
         var cols = stableStayHeadersV11225_(sheet,false);
-        if (row >= 2 && (receipt.action === 'create_boarding' ||
+        if (receipt.action === 'delete_potential' && row < 2) throw new Error('A removal has no matching revision. Edits remain paused.');
+        if (row >= 2 && (receipt.action === 'create_boarding' || receipt.action === 'create_potential' ||
             String(sheet.getRange(row,cols.mutationId).getValue() || '') === receipt.id)) {
           throw new Error('A booking has a Sheets write without a matching PostgreSQL revision. Edits remain paused.');
         }
@@ -387,4 +407,96 @@ function rollbackBookingPgScope_(action) {
     console.log(JSON.stringify(result));
     return result;
   });
+}
+
+function verifyLivePotentialStaysPostgres() {
+  return verifyBookingPgScope_('create_potential');
+}
+
+function cutoverLivePotentialStaysPostgres() {
+  return cutoverBookingPgScope_('create_potential');
+}
+
+function rollbackLivePotentialStaysToSheets() {
+  return rollbackBookingPgScope_('create_potential');
+}
+
+// Preserve formulas and compare the entire row, including any custom columns.
+function potentialLifecycleCells_(sheet,row,width) {
+  var range = sheet.getRange(row,1,1,width);
+  var values = range.getValues()[0], formulas = range.getFormulas()[0];
+  return values.map(function(value,index) {
+    return formulas[index] || value;
+  });
+}
+
+function potentialLifecycleWrite_(sheet,data,row,changes) {
+  var action = data.action, store = bookingPgStore_(action);
+  var id = String(data.clientMutationId || ''), stayId = String(data.stayId || '').toLowerCase();
+  var create = action === 'create_potential', remove = action === 'delete_potential';
+  if (store.mode === 'sheets') {
+    if (create) return appendStableStayRowV11225_(sheet,changes,stayId,id);
+    if (remove) return sheet.deleteRow(row);
+    return updateStableStayRowV11225_(sheet,row,changes,id);
+  }
+  if (store.mode !== 'postgres') throw new Error('Potential Stay changes are paused during rollback.');
+  var source = !remove && data.requestSource && normalizeWaffleRequestSource_(data.requestSource);
+  var sourceCol = source ? getWaffleRequestSourceColumn_(sheet,true) : 0;
+  var cols = stableStayHeadersV11225_(sheet,false), width = sheet.getLastColumn();
+  var before = create ? null : potentialLifecycleCells_(sheet,row,width);
+  var after = create ? changes.slice() : before.slice();
+  if (create) {
+    while (after.length < width) after.push('');
+    after[cols.stayId-1] = stayId;
+  } else {
+    assertStayRowActionCompatibleV11225_(sheet,row,action,data);
+    if (!remove) Object.keys(changes).forEach(function(col) {after[Number(col)-1] = changes[col];});
+  }
+  if (sourceCol) after[sourceCol-1] = source;
+  after[cols.mutationId-1] = id;
+  var target = remove ? before : after;
+  var dates = [normalizeDateValue_(target[3]),normalizeDateValue_(target[4] || target[3])];
+  if (before) {
+    before[3] = normalizeDateValue_(before[3]);
+    before[4] = normalizeDateValue_(before[4]);
+  }
+  var snapshot = {before:before,after:remove ? null : after,type:String(target[11]),
+    dogId:create ? '' : String(auditBookingSnapshotFromSheetRow_(sheet,row).dogId || '')};
+  return bookingPgProject_(sheet,bookingPgRecord_(store,sheet,action,stayId,id,dates,snapshot));
+}
+
+function projectPotentialLifecycle_(sheet,plan,row,cols) {
+  var snapshot = plan.snapshot, width = plan.header.length;
+  var current = row < 2 ? null : potentialLifecycleCells_(sheet,row,width);
+  if (snapshot.after && (snapshot.after[cols.stayId-1] !== plan.stayId ||
+      snapshot.after[cols.mutationId-1] !== plan.id || snapshot.after[11] !== 'Potential Stay')) {
+    throw new Error('The potential stay journal has invalid identity.');
+  }
+  function matches(actual,expected) {
+    if (!actual || !expected) return actual === expected;
+    return actual.every(function(value,index) {
+      if (index === 3 || index === 4) return normalizeDateValue_(value) === normalizeDateValue_(expected[index]);
+      if (index === 6) return String(value) === String(expected[index]);
+      if (index === 0 && plan.action === 'create_potential') return Math.abs(new Date(value)-new Date(expected[index])) < 1000;
+      return JSON.stringify(value) === JSON.stringify(expected[index]);
+    });
+  }
+  if (!matches(current,snapshot.after)) {
+    if (!matches(current,snapshot.before)) throw new Error('The potential stay changed. The competing record was kept.');
+    if (plan.action === 'create_potential') {
+      var cells = snapshot.after.slice();
+      cells[0] = new Date(cells[0]);
+      appendStableStayRowV11225_(sheet,cells,plan.stayId,plan.id);
+    } else if (plan.action === 'delete_potential') {
+      sheet.deleteRow(row);
+    } else {
+      phoneTextCell_(sheet,row,7);
+      sheet.getRange(row,1,1,width).setValues([snapshot.after]);
+    }
+    SpreadsheetApp.flush();
+  }
+  row = findStayRowByIdV11225_(sheet,plan.stayId);
+  var saved = row < 2 ? null : potentialLifecycleCells_(sheet,row,width);
+  if (!matches(saved,snapshot.after)) throw new Error('The Sheets potential stay projection did not verify.');
+  return {row:row,stayId:plan.stayId};
 }

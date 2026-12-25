@@ -752,3 +752,50 @@ function postgresBookingHarness(options = {}) {
   assert.equal(journal.length,1);
   assert.equal(bookings.rows.length,2);
 }
+
+{
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness({actualCore:true});
+  ctx.cutoverLivePotentialStaysPostgres();
+  const apply = request => ctx.processSheetActionWithV108Receipt_(request);
+  const create = potentialRequest('create_potential','pg-new',stayA,{waitlisted:true});
+  apply(create);
+  assert.equal(bookings.rows[1][11],'Potential Stay');
+  assert.equal(bookings.rows[1][12] || '', '');
+  const edit = potentialRequest('update_potential','pg-edit',stayA,{waitlisted:false,endDate:'2026-12-04'});
+  apply(edit);
+  assert.equal(bookings.rows[1][4],'2026-12-04');
+  assert.equal(bookings.rows[1][bookings.rows[0].indexOf('Waitlisted')],false);
+  const remove = potentialRequest('delete_potential','pg-remove',stayA);
+  apply(remove);
+  assert.equal(bookings.getLastRow(),1);
+  assert.equal(journal.length,3);
+  assert.equal(ctx.verifyLivePotentialStaysPostgres().pending,0);
+  assert.equal(ctx.verifyLivePotentialConfirmationsPostgres().mode,'sheets');
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'sheets');
+  assert.equal(ctx.rollbackLivePotentialStaysToSheets().receipt.verifiedRevisions,3);
+  assert.equal(apply(create).duplicate,true);
+  assert.equal(bookings.getLastRow(),1);
+}
+
+for (const action of ['create_potential','update_potential','delete_potential']) {
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness({actualCore:true});
+  const apply = request => ctx.processSheetActionWithV108Receipt_(request);
+  if (action !== 'create_potential') apply(potentialRequest('create_potential','seed',stayA));
+  ctx.cutoverLivePotentialStaysPostgres();
+  const request = potentialRequest(action,'pg-interrupted',stayA,{notes:'new note'});
+  const project = ctx.bookingPgProject_;
+  ctx.bookingPgProject_ = () => {throw Error('interrupted');};
+  assert.throws(()=>apply(request),/pending/);
+  assert.equal(journal.length,1);
+  ctx.bookingPgProject_ = project;
+  if (action !== 'create_potential') {
+    bookings.getRange(2,10).setValue('concurrent change');
+    assert.throws(()=>ctx.rollbackLivePotentialStaysToSheets(),/competing record/);
+    assert.throws(()=>apply(request),/paused/);
+    bookings.getRange(2,10).setValue('quiet room');
+  }
+  assert.equal(ctx.rollbackLivePotentialStaysToSheets().receipt.recovered,1);
+  assert.equal(bookings.getLastRow(),action === 'delete_potential' ? 1 : 2);
+  if (action !== 'delete_potential') assert.equal(bookings.rows[1][9],'new note');
+  assert.equal(apply(request).duplicate,true);
+}
