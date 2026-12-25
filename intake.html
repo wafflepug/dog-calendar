@@ -517,11 +517,13 @@ input:focus,select:focus,textarea:focus {
                 <h3>7. Collection and Extended Care</h3><p>The owner agrees to collect the dog at the agreed time. If the owner is delayed or cannot collect the dog, the owner is responsible for any agreed additional sitting fees and reasonable additional care expenses.</p>
                 <h3>8. Permission to Follow Care Instructions</h3><p>The owner authorises the sitter to exercise reasonable judgment when carrying out the agreed feeding, walking, sleeping and care routine, including making minor adjustments where reasonably necessary for safety, weather, the dog’s wellbeing or circumstances outside the sitter’s control.</p>
                 <h3>9. Indemnity</h3><p>To the extent permitted by law, the owner agrees to reimburse and indemnify the sitter for reasonable third-party claims, losses, liabilities and expenses arising from the dog’s actions or from material information the owner failed to disclose, except to the extent caused by the sitter’s negligence, wilful misconduct or other liability that cannot lawfully be excluded.</p>
-                <h3>10. Agreement</h3><p>By signing below, the owner confirms that they have read and understood these terms and agree that they form part of the dog sitting arrangement.</p>
+                <h3>10. Photos, Videos and Promotional Use</h3><p>The owner consents to the sitter taking photos and videos of their dog during the booking. The owner grants the sitter a royalty-free, non-exclusive licence to use, edit and publish these photos and videos for marketing, advertising and promotion, without payment or further approval. The sitter may include the dog’s first name and general updates about the stay on social media, websites, flyers and other printed materials. If the owner does not want their dog’s photos or videos used publicly, they must notify the sitter in writing before the booking begins.</p>
+                <h3>11. Agreement</h3><p>By signing below, the owner confirms that they have read and understood these terms and agree that they form part of the dog sitting arrangement.</p>
             </div>
 
             <label class="agree"><input type="checkbox" name="accuracyConfirmed"> <span>I confirm that all information provided is accurate.</span></label>
-            <label class="agree"><input type="checkbox" name="termsAccepted"> <span>I have read and agree to the Dog Sitting Terms &amp; Conditions above.</span></label>
+            <p class="signing-context"><strong>Photos and videos</strong> — If you’d prefer to keep your dog’s photos and videos private, please tell your sitter in writing before the booking begins.</p>
+                <label class="agree"><input type="checkbox" name="termsAccepted"> <span>I have read and agree to the Dog Sitting Terms &amp; Conditions above.</span></label>
 
             <div class="grid" style="margin-top:12px">
                 <div class="field full"><label>Owner / Signatory Name <span class="req">*</span></label><input name="signatureName" required></div>
@@ -699,7 +701,7 @@ async function loadIntake() {
 
 function getAnswers() {
     const fd = new FormData(document.getElementById('intakeForm'));
-    const answers = {};
+    const answers = { intakeTermsVersion: "pet-media-v1" };
 
     for (const [key, value] of fd.entries()) {
         answers[key] = value;
@@ -749,6 +751,10 @@ function showMessage(text, type) {
 async function submitIntake(event) {
     event.preventDefault();
 
+    if (intakePrefill?.intakeTermsVersion !== "pet-media-v1") {
+        showMessage("Please refresh the form to load the current terms before signing.", "error");
+        return;
+    }
     const validationError = validateForm();
     if (validationError) {
         showMessage(validationError, 'error');

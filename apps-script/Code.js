@@ -11764,7 +11764,11 @@ var INTAKE_TERMS_ = [
     text: "To the extent permitted by law, the owner agrees to reimburse and indemnify the sitter for reasonable third-party claims, losses, liabilities and expenses arising from the dog’s actions or from material information the owner failed to disclose, except to the extent caused by the sitter’s negligence, wilful misconduct or other liability that cannot lawfully be excluded."
   },
   {
-    title: "10. Agreement",
+    title: "10. Photos, Videos and Promotional Use",
+    text: "The owner consents to the sitter taking photos and videos of their dog during the booking. The owner grants the sitter a royalty-free, non-exclusive licence to use, edit and publish these photos and videos for marketing, advertising and promotion, without payment or further approval. The sitter may include the dog’s first name and general updates about the stay on social media, websites, flyers and other printed materials. If the owner does not want their dog’s photos or videos used publicly, they must notify the sitter in writing before the booking begins."
+  },
+  {
+    title: "11. Agreement",
     text: "By signing below, the owner confirms that they have read and understood these terms and agree that they form part of the dog sitting arrangement."
   }
 ];
@@ -12717,6 +12721,7 @@ function getIntakePrefill_(token) {
     submittedAt: record.submittedAt,
     booking: booking,
     identityResolution: resolved.method,
+    intakeTermsVersion: "pet-media-v1",
     savedAnswers: record.answers || {},
     returningReview: returningIntakeAnswers_(lookup.rows, record, rows, resolved, mainSheet),
     diagnostics: diagnostics
@@ -13218,7 +13223,10 @@ function buildIntakePdf_(
     "These terms form part of the Dog Sitting Intake Form and clarify the responsibilities, expectations and arrangements between the owner and the dog sitter."
   );
 
-  INTAKE_TERMS_.forEach(function(term) {
+  // Older forms did not include promotional consent.
+  var terms = answers.intakeTermsVersion === "pet-media-v1" ? INTAKE_TERMS_ :
+    INTAKE_TERMS_.slice(0, 9).concat([{title: "10. Agreement", text: INTAKE_TERMS_[10].text}]);
+  terms.forEach(function(term) {
     body.appendParagraph(term.title)
       .setHeading(DocumentApp.ParagraphHeading.HEADING2);
 
