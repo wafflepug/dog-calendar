@@ -4909,6 +4909,21 @@ function processSheetActionWithV108Receipt_(data) {
       }
     }
 
+    if (bookingPg.mode === "postgres" && potentialLifecycleAction_(data.action)) {
+      if (data.action !== "delete_potential") {
+        validatePotentialPayload_(data);
+        if ([data.dogName,data.breed,data.ownerName,data.phone,data.notes].some(function(value) {
+          return String(value || "").charAt(0) === "=";
+        })) throw new Error("Potential Stay fields cannot start with a formula.");
+      }
+      if (!createsStay) {
+        var currentPotential = auditBookingSnapshotFromSheetRow_(bookingSheet,row);
+        if ((data.originalStartDate && normalizeDateValue_(data.originalStartDate) !== currentPotential.startDate) ||
+            (data.originalEndDate && normalizeDateValue_(data.originalEndDate) !== (currentPotential.endDate || currentPotential.startDate))) {
+          throw new Error("The Potential Stay dates changed. Refresh before saving.");
+        }
+      }
+    }
     data.stayId = stayId;
     var pending = resume ? receipt : { id: id, action: String(data.action || ""), digest: digest, state: "pending", stayId: stayId };
     if (!resume) reserveStayMutationV11225_(receiptSheet, pending, row, data, bookingPg.epoch);
@@ -4925,6 +4940,9 @@ function processSheetActionWithV108Receipt_(data) {
       }
     }
     result = stableStayMutationResponseV11225_(data, result, stayId);
+    if (bookingPg.mode === "postgres" && potentialLifecycleAction_(data.action) && data.action !== "delete_potential") {
+      result.booking = auditBookingSnapshotFromSheetRow_(bookingSheet,result.row);
+    }
     pending.state = "succeeded";
     pending.responseJson = JSON.stringify(result);
     writeStayMutationReceiptV11225_(receiptSheet, pending.row, pending);
@@ -5389,7 +5407,7 @@ function processSheetAction_(data) {
         while (potentialRow.length < potentialColumn) potentialRow.push("");
         potentialRow[potentialColumn - 1] = true;
       }
-      var potentialAppend = appendStableStayRowV11225_(sheet, potentialRow, String(data.stayId || ""), String(data.clientMutationId || ""));
+      var potentialAppend = potentialLifecycleWrite_(sheet,data,-1,potentialRow);
 
       result.row = potentialAppend.row;
       result.stayId = potentialAppend.stayId;
@@ -5447,7 +5465,7 @@ function processSheetAction_(data) {
         var waitlistColumn = potentialWaitlistColumn_(sheet, data.waitlisted);
         if (waitlistColumn) potentialChanges[waitlistColumn] = data.waitlisted;
       }
-      updateStableStayRowV11225_(sheet, updateRow, potentialChanges, String(data.clientMutationId || ""));
+      potentialLifecycleWrite_(sheet,data,updateRow,potentialChanges);
 
       result.row = updateRow;
       result.bookingType = "Potential Stay";
@@ -5588,7 +5606,7 @@ function processSheetAction_(data) {
       );
       deletedPotential.stayId = ensureStableStayIdV11225_(sheet, deletePotentialRow);
 
-      sheet.deleteRow(deletePotentialRow);
+      potentialLifecycleWrite_(sheet,data,deletePotentialRow);
       result.row = deletePotentialRow;
       result.stayId = deletedPotential.stayId;
       result.deletedBooking = deletedPotential;
