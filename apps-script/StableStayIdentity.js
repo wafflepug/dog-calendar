@@ -508,6 +508,17 @@ function syncConfirmedPotentialIntakeV11225_(sheet,row,before,after,dogId,source
 
 function recoverStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
   var action = receipt.action;
+  if (action === 'update_guest_detail') {
+    var store = bookingPgStore_(action);
+    if (!store.epoch || bookingPgEpochForReceipt_(receipt) !== store.epoch) throw new Error('Guest edit checkpoint changed.');
+    var plan = bookingPgRead_(store,receipt.id)[0];
+    if (!plan || plan.digest !== receipt.digest || plan.stayId !== receipt.stayId) throw new Error('Guest edit is pending verification.');
+    var restored = finishGuestPgWrite_(bookingSheet,plan);
+    receipt.state = 'succeeded';
+    receipt.responseJson = JSON.stringify(restored);
+    writeStayMutationReceiptV11225_(receiptSheet,receipt.row,receipt);
+    return restored;
+  }
   var projected = bookingPgRestorePending_(receipt,bookingSheet);
   var row = findStayRowByIdV11225_(bookingSheet, receipt.stayId);
   if (row < 0) {
