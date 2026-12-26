@@ -619,6 +619,53 @@ function postgresBookingHarness(options = {}) {
 }
 
 {
+  const {sandbox:ctx,bookings,journal,ss} = postgresBookingHarness({actualCore:true});
+  vm.runInContext(code.slice(code.indexOf('var GUEST_DIRECTORY_EDIT_FIELDS_'),code.indexOf('function makeGuestStayKey_')) +
+    code.slice(code.indexOf('function migrateIntakeIdentitiesForGuest_'),code.indexOf('var INTAKE_SUBMISSION_RECEIPT_HEADERS_')) +
+    code.slice(code.indexOf('function intakeSubmissionTokenHash_'),code.indexOf('function findIntakeSubmissionReceiptsForToken_')) +
+    code.slice(code.indexOf('function intakeRowToObject_'),code.indexOf('function findIntakeRecordByStableStayId_')) +
+    code.slice(code.indexOf('function findIntakeRecordByToken_'),code.indexOf('function findIntakeRecordByStayKey_')) +
+    code.slice(code.indexOf('function intakeBookingRowByStableIds_'),code.indexOf('function findIntakeBookingRow_')),ctx);
+  ctx.normalizeIntakeDateValue_ = ctx.normalizeDateValue_;
+  ctx.prepareStayOperationBookingEditV11226_ = () => null;
+  ctx.syncStayOperationBookingDetailsV11226_ = () => {};
+  ctx.syncCoreBookingFieldsToIntakeAttributes_ = () => {};
+  const initial = ctx.processSheetActionWithV108Receipt_(request('guest-start',stayA));
+  const dogId = initial.dogId;
+  const intake = ss.insertSheet('Dog_Intake_Records');
+  intake.appendRow(ctx.INTAKE_HEADERS_);
+  const linked = Array(20).fill('');
+  linked[4]='sample-token'; linked[5]='milo|2026-11-04|2026-11-06'; linked[7]='Milo';
+  linked[9]='2026-11-04'; linked[10]='2026-11-06'; linked[18]=stayA; linked[19]=dogId;
+  intake.appendRow(linked);
+  ctx.getIntakeSheet_ = () => intake;
+  ctx.getLegacyIntakeSheet_ = () => ss.insertSheet('Legacy');
+  assert.equal(ctx.verifyLiveGuestDetailsPostgres().intake.verified,1);
+  ctx.cutoverLiveGuestDetailsPostgres();
+  const edit = {action:'update_guest_detail',clientMutationId:'guest-rename',stayId:stayA,dogId,
+    fieldKey:'dogName',value:'Milo Two',originalDogName:'Milo',startDate:'2026-11-04',endDate:'2026-11-06'};
+  assert.equal(ctx.processSheetActionWithV108Receipt_(edit).record.dogName,'Milo Two');
+  assert.equal(ctx.processSheetActionWithV108Receipt_(edit).duplicate,true);
+  assert.equal(journal.length,1);
+  assert.ok(!journal[0].plan.includes('sample-token'));
+  assert.equal(ctx.findIntakeRecordByToken_(intake,'sample-token').stayId,stayA);
+  assert.equal(ctx.findIntakeRecordByToken_(intake,'sample-token').dogName,'Milo Two');
+  const phone = {...edit,originalDogName:'Milo Two',fieldKey:'phone',value:'0400000012',clientMutationId:'guest-phone'};
+  const write = ctx.updateStableStayRowV11225_;
+  ctx.updateStableStayRowV11225_ = () => {throw Error('Interrupted projection');};
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(phone),/pending/);
+  ctx.updateStableStayRowV11225_ = write;
+  intake.rows[1][4]='changed-token';
+  assert.throws(()=>ctx.rollbackLiveGuestDetailsToSheets(),/competing record/);
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(phone),/paused/);
+  intake.rows[1][4]='sample-token';
+  assert.equal(ctx.rollbackLiveGuestDetailsToSheets().receipt.recovered,1);
+  assert.equal(bookings.rows[1][6],'0400000012');
+  assert.equal(ctx.processSheetActionWithV108Receipt_(phone).duplicate,true);
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'sheets');
+}
+
+{
   const {sandbox:ctx,bookings,journal} = postgresBookingHarness({actualCore:true});
   ctx.cutoverLiveBookingWritesPostgres();
   ctx.cutoverLivePotentialConfirmationsPostgres();

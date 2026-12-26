@@ -4839,7 +4839,7 @@ function processSheetActionWithV108Receipt_(data) {
       PropertiesService.getScriptProperties().getProperty("PALZ_MEET_GREET_ROLLBACK_RECEIPT"))) {
     return meetPgMutation_(data);
   }
-  if (!STAY_IDENTITY_ACTIONS_V11225_[String(data.action || "")]) {
+  if (!STAY_IDENTITY_ACTIONS_V11225_[String(data.action || "")] && data.action !== "update_guest_detail") {
     if(getV108MutationReceipts_()[id]) return {result:"success",action:data.action,duplicate:true,clientMutationId:id};
     var legacyResult=processSheetAction_(data); saveV108MutationReceipt_(id); legacyResult.clientMutationId=id; return legacyResult;
   }
@@ -4851,6 +4851,9 @@ function processSheetActionWithV108Receipt_(data) {
   try {
     var bookingPg = bookingPgAction_(data.action) ? bookingPgStore_(data.action) : {mode:"sheets"};
     if (bookingPg.mode === "rollback") throw new Error("Booking edits are paused while Sheets is restored.");
+    if (data.action === "update_guest_detail" && bookingPg.mode === "postgres" && !validStayIdV11225_(data.stayId)) {
+      throw new Error("Refresh the profile before editing. A stable Stay ID is required.");
+    }
     var receiptSheet = stayMutationReceiptSheetV11225_();
     var receiptRow = findStayMutationReceiptV11225_(receiptSheet, id);
     var digest = canonicalStayMutationPayloadV11225_(data);
@@ -4876,6 +4879,13 @@ function processSheetActionWithV108Receipt_(data) {
 
     // The former timestamp-only receipt table cannot reproduce a response.
     // Refuse a retained legacy ID rather than replaying a possibly committed write.
+    if (data.action === "update_guest_detail" && bookingPg.mode === "sheets") {
+      if (getV108MutationReceipts_()[id]) return {result:"success",action:data.action,duplicate:true,clientMutationId:id};
+      var restoredGuest = processSheetAction_(data);
+      saveV108MutationReceipt_(id);
+      restoredGuest.clientMutationId = id;
+      return restoredGuest;
+    }
     if (getV108MutationReceipts_()[id]) throw new Error("This retry ID belongs to an older booking receipt without a saved result. Refresh the booking before retrying.");
     if ((data.action === "create_boarding" || data.action === "create_potential") &&
         (Number(data.stayIdentityVersion) !== STABLE_STAY_IDENTITY_VERSION_V11225_ || !validStayIdV11225_(data.stayId))) {
@@ -4937,11 +4947,13 @@ function processSheetActionWithV108Receipt_(data) {
       }
     }
     data.stayId = stayId;
+    var guestPlan = data.action === "update_guest_detail" ? guestPgPlan_(bookingSheet,row,data) : null;
     var pending = resume ? receipt : { id: id, action: String(data.action || ""), digest: digest, state: "pending", stayId: stayId };
     if (!resume) reserveStayMutationV11225_(receiptSheet, pending, row, data, bookingPg.epoch);
     var result;
     try {
-      result = processSheetAction_(data);
+      result = guestPlan ? finishGuestPgWrite_(bookingSheet,bookingPgRecord_(bookingPg,bookingSheet,data.action,
+        stayId,id,[guestPlan.before.startDate,guestPlan.before.endDate],guestPlan)) : processSheetAction_(data);
     } catch (primaryError) {
       try {
         var pendingReceipt = getStayMutationReceiptV11225_(receiptSheet, pending.row);
@@ -5843,6 +5855,7 @@ function processSheetAction_(data) {
     // 9. UPDATE A BOARDING GUEST DETAIL FROM THE WEB APP DIRECTORY
     // ----------------------------------------------------
     else if (data.action === "update_guest_detail") {
+      if (PropertiesService.getScriptProperties().getProperty("PALZ_GUEST_DETAIL_STORAGE")) throw new Error("Refresh before saving this guest edit.");
       var fieldKey = String(data.fieldKey || "").trim();
       var fieldConfig = GUEST_DIRECTORY_EDIT_FIELDS_[fieldKey];
 
@@ -5915,87 +5928,7 @@ function processSheetAction_(data) {
         guestRow
       );
 
-      var newStayKey = makeGuestStayKey_(
-        guestAfter.dogName,
-        guestAfter.startDate,
-        guestAfter.endDate
-      );
-
-      var belongingsMigrated = false;
-      var intakeMigrations = {
-        digital: 0,
-        legacy: 0
-      };
-
-      if (oldStayKey !== newStayKey) {
-        guestAfter.stayId = mutationStayId;
-        syncStayOperationBookingDetailsV11226_(guestAfter, guestOperationBefore);
-        belongingsMigrated = migrateBelongingsIdentityForGuest_(
-          sheet.getParent(),
-          oldStayKey,
-          newStayKey,
-          guestAfter.dogName,
-          mutationStayId
-        );
-
-        intakeMigrations =
-          migrateIntakeIdentitiesForGuest_(
-            oldStayKey,
-            newStayKey,
-            guestAfter.dogName,
-            {
-              mainSheet: sheet,
-              sourceRows: rows,
-              row: guestRow,
-              before: guestBefore,
-              after: guestAfter,
-              dogId: String(v108DogIdentityAt_(rows, guestRow - 1).dogId || "").trim()
-            }
-          );
-      }
-
-      syncCoreBookingFieldsToIntakeAttributes_(
-        newStayKey,
-        guestAfter
-      );
-
-      var changedFields = auditObjectChangedFields_(
-        guestBefore,
-        guestAfter,
-        auditBookingFieldLabels_()
-      );
-
-      if (changedFields.length > 0) {
-        logAuditEvent_({
-          category: "Boarding",
-          action: "Guest Detail Updated",
-          dogName: guestAfter.dogName,
-          bookingType: guestAfter.bookingType || "Boarding",
-          reference: sheet.getName() + "!A" + guestRow,
-          summary:
-            fieldConfig.label +
-            " updated for " +
-            guestAfter.dogName +
-            " from the Guest Directory & Care screen.",
-          changedFields: changedFields,
-          before: guestBefore,
-          after: guestAfter,
-          source: "Web App"
-        });
-      }
-
-      result.row = guestRow;
-      result.fieldKey = fieldKey;
-      result.fieldLabel = fieldConfig.label;
-      result.record = guestAfter;
-      result.oldStayKey = oldStayKey;
-      result.newStayKey = newStayKey;
-      result.belongingsMigrated =
-        belongingsMigrated;
-      result.digitalIntakeMigrated =
-        intakeMigrations.digital;
-      result.legacyIntakeMigrated =
-        intakeMigrations.legacy;
+      finishGuestDetail_(result,sheet,rows,guestRow,guestBefore,guestAfter,fieldKey,guestOperationBefore);
     }
 
     // ----------------------------------------------------
@@ -6215,6 +6148,92 @@ function processSheetAction_(data) {
 }
 
 
+
+function finishGuestDetail_(result,sheet,rows,guestRow,guestBefore,guestAfter,fieldKey,guestOperationBefore) {
+  var mutationStayId = guestBefore.stayId, fieldConfig = GUEST_DIRECTORY_EDIT_FIELDS_[fieldKey];
+  var oldStayKey = makeGuestStayKey_(guestBefore.dogName,guestBefore.startDate,guestBefore.endDate);
+  var newStayKey = makeGuestStayKey_(
+    guestAfter.dogName,
+    guestAfter.startDate,
+    guestAfter.endDate
+  );
+
+  var belongingsMigrated = false;
+  var intakeMigrations = {
+    digital: 0,
+    legacy: 0
+  };
+
+  if (oldStayKey !== newStayKey) {
+    guestAfter.stayId = mutationStayId;
+    syncStayOperationBookingDetailsV11226_(guestAfter, guestOperationBefore);
+    belongingsMigrated = migrateBelongingsIdentityForGuest_(
+      sheet.getParent(),
+      oldStayKey,
+      newStayKey,
+      guestAfter.dogName,
+      mutationStayId
+    );
+
+    intakeMigrations =
+      migrateIntakeIdentitiesForGuest_(
+        oldStayKey,
+        newStayKey,
+        guestAfter.dogName,
+        {
+          mainSheet: sheet,
+          sourceRows: rows,
+          row: guestRow,
+          before: guestBefore,
+          after: guestAfter,
+          dogId: String(v108DogIdentityAt_(rows, guestRow - 1).dogId || "").trim()
+        }
+      );
+  }
+
+  syncCoreBookingFieldsToIntakeAttributes_(
+    newStayKey,
+    guestAfter
+  );
+
+  var changedFields = auditObjectChangedFields_(
+    guestBefore,
+    guestAfter,
+    auditBookingFieldLabels_()
+  );
+
+  if (changedFields.length > 0) {
+    logAuditEvent_({
+      category: "Boarding",
+      action: "Guest Detail Updated",
+      dogName: guestAfter.dogName,
+      bookingType: guestAfter.bookingType || "Boarding",
+      reference: sheet.getName() + "!A" + guestRow,
+      summary:
+        fieldConfig.label +
+        " updated for " +
+        guestAfter.dogName +
+        " from the Guest Directory & Care screen.",
+      changedFields: changedFields,
+      before: guestBefore,
+      after: guestAfter,
+      source: "Web App"
+    });
+  }
+
+  result.row = guestRow;
+  result.fieldKey = fieldKey;
+  result.fieldLabel = fieldConfig.label;
+  result.record = guestAfter;
+  result.oldStayKey = oldStayKey;
+  result.newStayKey = newStayKey;
+  result.belongingsMigrated =
+    belongingsMigrated;
+  result.digitalIntakeMigrated =
+    intakeMigrations.digital;
+  result.legacyIntakeMigrated =
+    intakeMigrations.legacy;
+}
 
 var WAFFLE_SPREADSHEET_CACHE_ = null;
 

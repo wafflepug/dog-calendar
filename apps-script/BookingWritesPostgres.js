@@ -14,10 +14,11 @@ function meetPgAction_(action) {
 }
 
 function bookingPgAction_(action) {
-  return action === 'mark_meet_greet_done' || meetPgAction_(action) || potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
+  return action === 'update_guest_detail' || action === 'mark_meet_greet_done' || meetPgAction_(action) || potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
 }
 
 function bookingPgProperty_(action) {
+  if (action === 'update_guest_detail') return 'PALZ_GUEST_DETAIL_STORAGE';
   if (action === 'mark_meet_greet_done') return MEET_DONE_STORAGE_;
   if (meetPgAction_(action)) return MEET_PG_STORAGE_;
   if (potentialLifecycleAction_(action)) return POTENTIAL_LIFECYCLE_STORAGE_;
@@ -100,7 +101,7 @@ function bookingPgRetryBeforeCommit_(store,receipt,bookingSheet) {
   var before = JSON.parse(receipt.responseJson).recoveryPlan.before;
   var now = auditBookingSnapshotFromSheetRow_(bookingSheet,row);
   var fields = ['startDate','endDate','dogName','dogId','bookingType'];
-  if (receipt.action === 'confirm_potential' || potentialLifecycleAction_(receipt.action)) fields = fields.concat(['breed','ownerName','phone','notes']);
+  if (receipt.action === 'update_guest_detail' || receipt.action === 'confirm_potential' || potentialLifecycleAction_(receipt.action)) fields = fields.concat(['breed','ownerName','phone','notes']);
   return fields.every(function(key) {
     return String(before[key] || '') === String(now[key] || '');
   });
@@ -283,6 +284,14 @@ function bookingPgVerifyReceipt_(receipt,plan) {
   }
   if (receipt.state === 'pending') return false;
   var result = JSON.parse(receipt.responseJson || '{}'), booking = result.booking || {};
+  if (plan.action === 'update_guest_detail') {
+    if (receipt.state !== 'succeeded' || result.result !== 'success' || result.stayId !== plan.stayId ||
+        result.clientMutationId !== plan.id || result.fieldKey !== plan.snapshot.field ||
+        result.verifiedRow !== guestPgProof_(plan) || !guestPgMatches_(result.record,plan.snapshot.after)) {
+      throw new Error('The guest edit receipt did not verify.');
+    }
+    return true;
+  }
   if (meetPgAction_(plan.action)) {
     if (receipt.state !== 'succeeded' || result.result !== 'success' || result.stayId !== plan.stayId ||
         result.clientMutationId !== plan.id || result.action !== plan.action ||
@@ -316,6 +325,7 @@ function verifyBookingPgScope_(action) {
     var store = bookingPgStore_(action), sheet = getTargetSheet_(), cols = stableStayHeadersV11225_(sheet,false);
     if (!cols.stayId || !cols.mutationId) throw new Error('Stable booking identity is unavailable.');
     var result = {mode:store.mode,postgresReady:true,rollbackDestinationReady:true};
+    if (action === 'update_guest_detail') result.intake = guestPgCheckLinks_(sheet);
     if (store.epoch) {
       bookingPgVerifyEpoch_(store,sheet);
       var receiptSheet = stayMutationReceiptSheetV11225_();
@@ -345,7 +355,8 @@ function cutoverBookingPgScope_(action) {
     var sheet = getTargetSheet_(), cols = stableStayHeadersV11225_(sheet,false);
     if (!cols.stayId || !cols.mutationId) throw new Error('Stable booking identity is unavailable.');
     var receipts = stayMutationReceiptSheetV11225_();
-    if ((meetPgAction_(action) || potentialLifecycleAction_(action)) && receipts.getLastRow() > 1) {
+    if (action === 'update_guest_detail') guestPgCheckLinks_(sheet);
+    if ((action === 'update_guest_detail' || meetPgAction_(action) || potentialLifecycleAction_(action)) && receipts.getLastRow() > 1) {
       var pending = receipts.getRange(2,2,receipts.getLastRow()-1,3).getValues().some(function(values) {
         return bookingPgProperty_(values[0]) === bookingPgProperty_(action) && values[2] === 'pending';
       });
@@ -395,6 +406,7 @@ function rollbackBookingPgScope_(action) {
       }
       recovered++;
     });
+    if (action === 'update_guest_detail') guestPgVerifyRestored_(sheet,journal);
     if (meetPgAction_(action)) {
       // Check only the final revision of each appointment. Never replay a superseded edit.
       var latest = new Map();
@@ -558,6 +570,153 @@ function projectBookingLifecycle_(sheet,plan,row,cols) {
 
 function verifyLiveMeetGreetsPostgres() {
   return verifyBookingPgScope_('create');
+}
+
+function verifyLiveGuestDetailsPostgres() {
+  return verifyBookingPgScope_('update_guest_detail');
+}
+
+function cutoverLiveGuestDetailsPostgres() {
+  return cutoverBookingPgScope_('update_guest_detail');
+}
+
+function rollbackLiveGuestDetailsToSheets() {
+  return rollbackBookingPgScope_('update_guest_detail');
+}
+
+function guestPgProof_(plan) {
+  return canonicalStayMutationPayloadV11225_({id:plan.id,stayId:plan.stayId,snapshot:plan.snapshot});
+}
+
+function guestPgMatches_(actual,expected) {
+  return actual && ['stayId','dogId','startDate','endDate','bookingType','dogName','breed','ownerName','phone','notes']
+    .every(function(key) {return String(actual[key] || '') === String(expected[key] || '');});
+}
+
+// Use the same stable identity lookup as the owner form. Only a token hash enters the journal.
+function guestPgCheckLinks_(sheet,booking,prior) {
+  var name = PropertiesService.getScriptProperties().getProperty('INTAKE_SHEET_NAME') || 'Dog_Intake_Records';
+  var intake = sheet.getParent().getSheetByName(name.trim());
+  if (!intake || !intake.getLastRow()) throw new Error('The intake worksheet is unavailable.');
+  var rows = intake.getRange(1,1,intake.getLastRow(),INTAKE_HEADERS_.length).getValues();
+  if (JSON.stringify(rows.shift()) !== JSON.stringify(INTAKE_HEADERS_)) throw new Error('Intake layout changed.');
+  var bookings = sheet.getDataRange().getValues(), identities = [], proof = '';
+  var tokens = new Map(), linked = new Set();
+  rows.forEach(function(row) {
+    var token = String(row[4] || '').trim();
+    tokens.set(token,(tokens.get(token) || 0)+1);
+  });
+  rows.forEach(function(row) {
+    var id = String(row[18] || '').trim().toLowerCase(), dog = String(row[19] || '').trim();
+    var token = String(row[4] || '').trim();
+    if (booking && id !== booking.stayId.toLowerCase()) {
+      if (row[5] === makeGuestStayKey_(booking.dogName,booking.startDate,booking.endDate)) {
+        throw new Error('A different or unverified intake uses this booking key.');
+      }
+      return;
+    }
+    if (!id || !dog || !token) {
+      if (booking) throw new Error('The intake needs a verified Stay ID and Dog ID.');
+      return;
+    }
+    var index = intakeBookingRowByStableIds_(sheet,id,dog,bookings);
+    if (index < 2 && !booking) return;
+    if (index < 2 || tokens.get(token) !== 1 || linked.has(id) || (booking && dog.toLowerCase() !== booking.dogId.toLowerCase())) {
+      throw new Error('The intake link is ambiguous or belongs to another stay.');
+    }
+    linked.add(id);
+    if (booking) {
+      var record = findIntakeRecordByToken_(intake,token);
+      if (!record || record.stayId.toLowerCase() !== id || record.dogId.toLowerCase() !== dog.toLowerCase() ||
+          ![booking,prior].some(function(state) {
+            return state && record.stayKey === makeGuestStayKey_(state.dogName,state.startDate,state.endDate) &&
+              record.dogName === state.dogName;
+          })) throw new Error('The intake does not match this stay.');
+      proof = intakeSubmissionTokenHash_(token);
+    }
+    else identities.push([id,dog,intakeSubmissionTokenHash_(token)]);
+  });
+  return booking ? proof : {verified:identities.length,otherRows:rows.length-identities.length,
+    fingerprint:canonicalStayMutationPayloadV11225_(identities.sort())};
+}
+
+function guestPgPlan_(sheet,row,data) {
+  var before = auditBookingSnapshotFromSheetRow_(sheet,row), field = String(data.fieldKey || '').trim();
+  var value = String(data.value == null ? '' : data.value).trim();
+  if (!Object.prototype.hasOwnProperty.call(GUEST_DIRECTORY_EDIT_FIELDS_,field) || /^=/.test(value) ||
+      (field === 'dogName' && !value)) throw new Error('Invalid guest detail.');
+  if (!before.dogId || data.dogId !== before.dogId || !data.originalDogName ||
+      makeGuestStayKey_(before.dogName,before.startDate,before.endDate) !==
+      makeGuestStayKey_(data.originalDogName,data.startDate,data.endDate || data.startDate)) {
+    throw new Error('The guest or stay changed. Refresh before editing.');
+  }
+  var after = Object.assign({},before);
+  after[field] = value;
+  var key = makeGuestStayKey_(after.dogName,after.startDate,after.endDate);
+  if (field === 'dogName' && sheet.getDataRange().getValues().some(function(r,i) {
+    return i && i+1 !== row && String(r[11]).toLowerCase() !== 'meet & greet' &&
+      makeGuestStayKey_(r[1],r[3],r[4] || r[3]) === key;
+  })) throw new Error('Another stay already uses this name and date range.');
+  var proof = guestPgCheckLinks_(sheet,before);
+  if (key !== makeGuestStayKey_(before.dogName,before.startDate,before.endDate)) {
+    var intake = sheet.getParent().getSheetByName((PropertiesService.getScriptProperties().getProperty('INTAKE_SHEET_NAME') || 'Dog_Intake_Records').trim());
+    if (intake.getDataRange().getValues().some(function(r) {return r[5] === key && r[18] !== before.stayId;})) {
+      throw new Error('Another intake uses this booking key.');
+    }
+  }
+  var cols = stableStayHeadersV11225_(sheet,false);
+  return {before:before,after:after,field:field,proof:proof,marker:String(sheet.getRange(row,cols.mutationId).getValue() || '')};
+}
+
+function finishGuestPgWrite_(sheet,plan) {
+  bookingPgAssertTarget_(sheet,plan);
+  var row = findStayRowByIdV11225_(sheet,plan.stayId), snapshot = plan.snapshot;
+  if (row < 2) throw new Error('Guest stay missing. Edits remain pending.');
+  var cols = stableStayHeadersV11225_(sheet,false), marker = String(sheet.getRange(row,cols.mutationId).getValue() || '');
+  var current = auditBookingSnapshotFromSheetRow_(sheet,row), before = snapshot.before, after = snapshot.after;
+  var field = snapshot.field, column = GUEST_DIRECTORY_EDIT_FIELDS_[field].column;
+  if (guestPgCheckLinks_(sheet,current,marker === plan.id ? before : null) !== snapshot.proof || !guestPgMatches_(current,marker === plan.id ? after : before) ||
+      (marker !== plan.id && marker !== snapshot.marker)) throw new Error('Guest details or intake changed. The competing record was kept.');
+  var rows = sheet.getDataRange().getValues(), operation = null;
+  var oldKey = makeGuestStayKey_(before.dogName,before.startDate,before.endDate);
+  if (oldKey !== makeGuestStayKey_(after.dogName,after.startDate,after.endDate)) {
+    if (marker !== plan.id) operation = prepareStayOperationBookingEditV11226_(sheet,oldKey,row,plan.stayId);
+    else {
+      var operations = readStayOperationsV11226_({stayIds:[plan.stayId]});
+      if (operations.length > 1 || operations.some(function(op) {return op.identityConflict;})) throw new Error('Stay status needs review.');
+      operation = operations[0];
+      rows[row-1][1] = before.dogName;
+    }
+  }
+  if (marker !== plan.id) {
+    if (field === 'phone') phoneTextCell_(sheet,row,column);
+    var changes = {};
+    changes[column] = after[field];
+    updateStableStayRowV11225_(sheet,row,changes,plan.id);
+    SpreadsheetApp.flush();
+  }
+  var saved = auditBookingSnapshotFromSheetRow_(sheet,row);
+  if (!guestPgMatches_(saved,after) || String(sheet.getRange(row,cols.mutationId).getValue()) !== plan.id) {
+    throw new Error('Guest projection failed verification.');
+  }
+  var result = {result:'success',action:plan.action,stayId:plan.stayId,clientMutationId:plan.id,verifiedRow:guestPgProof_(plan)};
+  finishGuestDetail_(result,sheet,rows,row,before,saved,field,operation);
+  SpreadsheetApp.flush();
+  if (guestPgCheckLinks_(sheet,saved) !== snapshot.proof) throw new Error('The original intake link did not verify.');
+  return result;
+}
+
+function guestPgVerifyRestored_(sheet,journal) {
+  var latest = new Map();
+  journal.forEach(function(plan) {latest.set(plan.stayId,plan);});
+  latest.forEach(function(plan) {
+    bookingPgAssertTarget_(sheet,plan);
+    var row = findStayRowByIdV11225_(sheet,plan.stayId);
+    var saved = row >= 2 && auditBookingSnapshotFromSheetRow_(sheet,row);
+    if (!guestPgMatches_(saved,plan.snapshot.after) || guestPgCheckLinks_(sheet,saved) !== plan.snapshot.proof) {
+      throw new Error('Guest details or intake links changed. Edits remain paused.');
+    }
+  });
 }
 
 function cutoverLiveMeetGreetsPostgres() {
