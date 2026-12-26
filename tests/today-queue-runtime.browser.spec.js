@@ -8,6 +8,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   test.setTimeout(90000);
   const writes = [];
   const errors = [];
+  const completedMeetKeys = [];
   let arrivalReads = 0, bookingReads = 0, todayPostgresEnabled = false;
   let deferredStartup, deferredReviews;
   const arrival = {
@@ -51,10 +52,21 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
     if (/\/fixture-(coco|milo|scout)\.svg$/.test(url)) return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="teal"/></svg>'});
     if (url.includes('script.google')) {
       const resolved = resolveLocalBackendAction({method:req.method(),url});
+      if (resolved.action === 'mark_meet_greet_done') {
+        const payload = JSON.parse(new URL(url).searchParams.get('payload'));
+        const key = JSON.stringify(['2026-10-16','name:scout']);
+        expect(payload).toMatchObject({originalDogName:'Scout',originalStartDate:'2026-10-16',originalNotes:'Meet at 10:30'});
+        expect(payload.clientMutationId).toBeTruthy();
+        completedMeetKeys.push(key);
+        const callback = new URL(url).searchParams.get('callback');
+        const response = {result:'success',completed:true,clientMutationId:payload.clientMutationId,key,date:'2026-10-16'};
+        return route.fulfill({contentType:'application/javascript',body:callback+'('+JSON.stringify(response)+');'});
+      }
       if (!resolved.policy.allowed && !['get_business_name','get_sitter_day_handovers','get_sitter_handover','get_dog_host_again'].includes(resolved.action)) { writes.push(resolved.action); return route.fulfill({status:403,body:'Read-only fixture'}); }
       const callback = new URL(url).searchParams.get('callback');
       const response = {result:'success',bookings:[],records:[],summaries:[],identities:[],totalPastStays:0};
       if (resolved.action === 'get_today_postgres') {
+        response.meetDone = {mode:'postgres',day:'2026-10-16',keys:completedMeetKeys};
         response.source = todayPostgresEnabled ? 'postgres' : 'sheets';
         if (todayPostgresEnabled) {
           const date = value => value.split('/').reverse().join('-');
@@ -297,6 +309,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   await expect(page.getByRole('combobox',{name:'Filter guests',exact:true})).toHaveValue('');
   await page.goto(baseURL + '/index.html?meetDate=2026-10-16&meetPet=Scout&meetTime=10%3A30#calendar');
   await expect(page.locator('#customBookingModal [data-meet-detail="dog"]')).toHaveText('Scout');
+  expect(completedMeetKeys).toHaveLength(1);
   expect(writes).toEqual([]);
   expect(errors).toEqual([]);
 });

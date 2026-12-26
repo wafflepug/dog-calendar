@@ -14,10 +14,11 @@ function meetPgAction_(action) {
 }
 
 function bookingPgAction_(action) {
-  return meetPgAction_(action) || potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
+  return action === 'mark_meet_greet_done' || meetPgAction_(action) || potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
 }
 
 function bookingPgProperty_(action) {
+  if (action === 'mark_meet_greet_done') return MEET_DONE_STORAGE_;
   if (meetPgAction_(action)) return MEET_PG_STORAGE_;
   if (potentialLifecycleAction_(action)) return POTENTIAL_LIFECYCLE_STORAGE_;
   return action === 'confirm_potential' ? POTENTIAL_PG_STORAGE_ : BOOKING_PG_STORAGE_;
@@ -79,7 +80,11 @@ function bookingPgRecord_(store, sheet, action, stayId, id, dates, snapshot) {
       bookingPgEpochForReceipt_(receipt) !== store.epoch) throw new Error('A current booking receipt is required. Refresh and retry.');
   var plan = {id:id,stayId:stayId,action:action,digest:receipt.digest,target:bookingPgSheetIdentity_(sheet),
     header:bookingPgHeader_(sheet),dates:dates,snapshot:snapshot};
-  // If the transport reports a failure after an insert, recovery uses this same mutation receipt.
+  return bookingPgInsert_(store,plan);
+}
+
+function bookingPgInsert_(store,plan) {
+  var id = plan.id, stayId = plan.stayId;
   var saved = bookingPgQuery_('INSERT INTO palz_booking_writes.revisions(epoch,mutation_id,stay_id,payload) ' +
     "VALUES ($1,$2,$3,public.pgp_sym_encrypt($4,$5,'cipher-algo=aes256')) RETURNING mutation_id",
     [store.epoch,id,stayId,JSON.stringify(plan)]);

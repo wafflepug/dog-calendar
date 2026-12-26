@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.22.04",
-  "releaseName": "Quiet Today Actions Refresh",
+  "assetRevision": "2026.12.26.01",
+  "releaseName": "Shared Meet & Greet Completion",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

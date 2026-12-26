@@ -1401,14 +1401,28 @@ function todayQueueIdentity(event) {
     const dates = v10EventRawDates(event);
     const stayKey = typeof v110StayKeyForEvent === 'function' ? v110StayKeyForEvent(event) : String(props.stayKey || '');
     if (props.isMeetGreet === true) {
-        return JSON.stringify(['meet', stayKey, props.dogId || '', props.dogName || event?.title || '', dates.start || '', String(props.time || ''), props.breed || '']);
+        return JSON.stringify(['meet', stayKey, props.stayId || '', props.dogId || '', props.dogName || event?.title || '', dates.start || '', String(props.time || ''), props.breed || '']);
     }
     if (String(props.stayId || '').trim() && typeof v110EventUniqueKey === 'function') return v110EventUniqueKey(event, stayKey);
     return JSON.stringify([event?.id || '', stayKey, props.dogId || '', props.dogName || event?.title || '', dates.start || '', dates.end || '', props.ownerName || props.owner || '', props.phone || '']);
 }
 
 const todayActionReceipts = new Map();
-const todayPostgres = { snapshot: null, pending: null, nextRead: 0, events: null };
+const todayPostgres = { snapshot: null, pending: null, nextRead: 0, events: null, meetDone: null };
+const pendingMeetDone = new Map();
+
+function todayMeetDoneKey(event) {
+    const props = event.extendedProps;
+    const id = String(props.stayId || '').trim().toLowerCase();
+    return JSON.stringify([v10EventRawDates(event).start, id ? 'id:' + id : 'name:' + String(props.dogName || '').trim().toLowerCase()]);
+}
+
+function isTodayMeetDone(event) {
+    const status = todayPostgres.meetDone;
+    if (status?.mode === 'local') return todayCompletedMeetGreets().includes(todayQueueIdentity(event));
+    if (!status) return false;
+    return status.day === getLocalTodayDateString() && status.keys.includes(todayMeetDoneKey(event));
+}
 
 function todayPostgresIdentity(event) {
     const props = event.extendedProps || {};
@@ -1468,9 +1482,13 @@ function readTodayPostgres() {
     if (WAFFLE_PAGE !== 'calendar' || document.hidden || !document.getElementById('v10TodayAgenda') ||
         todayPostgres.pending || Date.now() < todayPostgres.nextRead) return;
     todayPostgres.nextRead = Date.now() + 30_000;
-    todayPostgres.pending = queryAppsScript({ action: 'get_today_postgres' }, {maxAttempts:1, timeoutMs:6000, dedupe:false})
+    todayPostgres.pending = queryAppsScript({ action: 'get_today_postgres', includeMeetDone: true }, {maxAttempts:1, timeoutMs:6000, dedupe:false})
         .then(response => {
             const value = response?.payload;
+            const status = response?.meetDone;
+            if (status?.mode === 'local' || (['postgres','sheets','rollback'].includes(status?.mode) && Array.isArray(status.keys))) {
+                todayPostgres.meetDone = status;
+            }
             todayPostgres.snapshot = response?.source === 'postgres' && value &&
                 Number.isFinite(value.capturedAt) && Array.isArray(value.bookings) && Array.isArray(value.operations) ? value : null;
         })
@@ -1994,7 +2012,7 @@ function todayCompletedMeetGreets() {
     } catch (_) { return []; }
 }
 
-function markTodayMeetGreetDone(button) {
+async function markTodayMeetGreetDone(button) {
     const identity = button.dataset.todayMeetDone;
     const events = globalCalendar?.getEvents?.() || [];
     const matches = events.filter(event => event.extendedProps?.isMeetGreet === true &&
@@ -2004,13 +2022,46 @@ function markTodayMeetGreetDone(button) {
         if (feedback) feedback.textContent = 'This Meet & Greet could not be found. Refresh Today and try again.';
         return;
     }
-    try {
-        localStorage.setItem('waffle:meet-greets-done', JSON.stringify({
-            date: getLocalTodayDateString(), identities: [...new Set([...todayCompletedMeetGreets(), identity])]
-        }));
-    } catch (_) {
-        if (feedback) feedback.textContent = 'Could not save the acknowledgement in this browser.';
+    const status = todayPostgres.meetDone;
+    if (!status || (status.mode !== 'local' && status.day !== getLocalTodayDateString())) {
+        if (feedback) feedback.textContent = 'Checking today’s appointments. Try again shortly.';
+        todayPostgres.nextRead = 0;
+        readTodayPostgres();
         return;
+    }
+    if (status.mode === 'local') {
+        try {
+            localStorage.setItem('waffle:meet-greets-done', JSON.stringify({
+                date: getLocalTodayDateString(), identities: [...new Set([...todayCompletedMeetGreets(), identity])]
+            }));
+        } catch (_) {
+            if (feedback) feedback.textContent = 'Could not save the acknowledgement in this browser.';
+            return;
+        }
+    } else {
+        const event = matches[0], props = event.extendedProps, key = todayMeetDoneKey(event);
+        if (button.disabled || status.keys.includes(key)) return;
+        const id = pendingMeetDone.get(key) || v108MutationId();
+        pendingMeetDone.set(key,id);
+        button.disabled = true;
+        try {
+            const result = await sendPayloadToAppsScript({
+                action:'mark_meet_greet_done', clientMutationId:id, stayId:props.stayId || '',
+                originalDogName:props.dogName, originalStartDate:status.day, originalNotes:props.notes || ''
+            });
+            if (result?.completed !== true || result.key !== key || result.clientMutationId !== id || result.date !== status.day) {
+                throw new Error('The completion could not be confirmed. Refresh Today and retry.');
+            }
+            pendingMeetDone.delete(key);
+            const latest = todayPostgres.meetDone;
+            if (latest?.day === status.day && !latest.keys.includes(key)) latest.keys.push(key);
+            todayPostgres.nextRead = 0;
+        } catch (error) {
+            if (feedback) feedback.textContent = error.message || 'Could not confirm the acknowledgement. Try again.';
+            return;
+        } finally {
+            button.disabled = false;
+        }
     }
     const name = button.closest('.v10-agenda-row').querySelector('strong')?.textContent || 'Guest';
     const receipt = confirmTodayAction(identity,'meet',name+' · Meet & Greet done',Date.now(),todayActionPosition(button));
@@ -2514,7 +2565,7 @@ function renderV10OperationsHome(events) {
             if (dates.start === today) {
                 meets++;
 
-                if (!todayCompletedMeetGreets().includes(todayQueueIdentity(event))) agenda.push(todayQueueItem(event, 'meet', dogName, ['Meet & Greet', !props.timeUnconfirmed && props.time].filter(Boolean).join(' · '), 300 + meetGreetTimeToMinutes(props.time || '')));
+                if (!isTodayMeetDone(event)) agenda.push(todayQueueItem(event, 'meet', dogName, ['Meet & Greet', !props.timeUnconfirmed && props.time].filter(Boolean).join(' · '), 300 + meetGreetTimeToMinutes(props.time || '')));
             }
 
             if (
@@ -8685,7 +8736,7 @@ registerWaffleServiceWorker();
                         'save_belongings',
                         'delete_belongings_photo', 'set_belonging_returned',
                         // These update the operations sheet, not calendar dates.
-                        'checkin_stay', 'checkout_stay', 'early_checkout_stay', 'save_business_name'
+                        'checkin_stay', 'checkout_stay', 'early_checkout_stay', 'save_business_name', 'mark_meet_greet_done'
                     ]);
 
                     if (!belongingsOnlyActions.has(String(payload.action || ''))) {
