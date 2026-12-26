@@ -487,3 +487,35 @@ test('Today groups matching household arrivals and departures while saving only 
     ['stay-1', 'dog-1', 'checked_in'], ['stay-5', 'dog-5', 'checked_out']
   ]);
 });
+
+test('shared Done waits for a matching receipt, retries the same ID and survives a new Today read', async ({page}) => {
+  await loadQueue(page);
+  await page.evaluate(() => {
+    const day = '2026-10-16';
+    const event = {title:'Scout',extendedProps:{isMeetGreet:true,dogName:'Scout',stayId:'stay-1',
+      start:day,end:day,time:'10:30',notes:'Meet at 10:30'}};
+    window.globalCalendar = {getEvents:()=>[event]};
+    window.v108MutationId = () => 'sample-save';
+    window.acknowledgements = [];
+    todayPostgres.nextRead = Infinity;
+    todayPostgres.meetDone = {mode:'postgres',day,keys:[]};
+    window.sendPayloadToAppsScript = async data => {
+      window.acknowledgements.push(data);
+      return {completed:true,key:window.acknowledgements.length === 1 ? 'other' : todayMeetDoneKey(event),
+        clientMutationId:data.clientMutationId,date:day};
+    };
+    renderV10OperationsHome([event]);
+  });
+  const done = page.locator('[data-today-meet-done]');
+  await done.click();
+  await expect(done).toBeEnabled();
+  await done.click();
+  await expect(done).toHaveCount(0);
+  expect(await page.evaluate(()=>window.acknowledgements.map(item=>item.clientMutationId))).toEqual(['sample-save','sample-save']);
+  await page.evaluate(()=>{
+    const events = window.globalCalendar.getEvents();
+    todayPostgres.meetDone = {mode:'sheets',day:'2026-10-16',keys:[todayMeetDoneKey(events[0])]};
+    renderV10OperationsHome(events);
+  });
+  await expect(done).toHaveCount(0);
+});

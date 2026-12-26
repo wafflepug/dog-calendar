@@ -3675,7 +3675,14 @@ function processReadOnlySheetAction_(data) {
   if (action === "get_belongings_returns") return belongingsReturns_(data, false);
   if (action === "get_care_schedule") return careScheduleGet_(data);
   if (action === "get_today_care_schedule") return careScheduleToday_();
-  if (action === "get_today_postgres") return getTodayPostgres_();
+  if (action === "get_today_postgres") {
+    var today = getTodayPostgres_();
+    if (data.includeMeetDone === true) {
+      try { today.meetDone = readMeetDoneToday_(); }
+      catch (_) { today.meetDone = {mode:'unavailable'}; }
+    }
+    return today;
+  }
   if (action === "get_calendar_postgres") return getCalendarPostgres_();
   if (action === "get_prearrival_checks") return palzPrearrivalChecks_();
   if (action === "get_care_routine_log") {
@@ -4822,6 +4829,7 @@ function processSheetActionWithV108Receipt_(data) {
   data=data&&typeof data==="object"?Object.assign({},data):{};
   var id=String(data.clientMutationId||"").trim();
   if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note|record_care_routine_event|complete_scheduled_care)$/.test(data.action)) return processSheetAction_(data);
+  if (data.action === "mark_meet_greet_done") return markMeetDone_(data);
   if (!id && bookingPgAction_(data.action) && bookingPgStore_(data.action).mode !== "sheets") {
     throw new Error("Refresh the booking screen before saving. A save ID is required.");
   }

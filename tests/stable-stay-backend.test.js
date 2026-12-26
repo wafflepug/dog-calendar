@@ -888,3 +888,60 @@ for (const request of [meetCreate,meetEdit,meetMove,meetDelete]) {
   ctx.processSheetAction_ = data => ({result:'success',action:data.action});
   assert.equal(apply({...meetCreate,clientMutationId:'after-rollback'}).result,'success');
 }
+
+{
+  const {sandbox:ctx,bookings,ss,journal} = postgresBookingHarness({actualCore:true});
+  const day = '2027-03-03';
+  ctx.todayPostgresToday_ = () => day;
+  vm.runInContext(code.slice(code.indexOf('function normalizeMeetGreetEditDate_'),code.indexOf('function findBookingRow_(')),ctx);
+  vm.runInContext(fs.readFileSync(path.join(root,'apps-script','MeetDonePostgres.js'),'utf8'),ctx);
+  const insert = ss.insertSheet;
+  ss.insertSheet = function(name) {
+    const sheet = insert.call(this,name);
+    sheet.getSheetId = () => 15;
+    return sheet;
+  };
+  const apply = data => ctx.processSheetActionWithV108Receipt_(data);
+  const done = {action:'mark_meet_greet_done',clientMutationId:'sample-done',originalDogName:'Waffle',originalStartDate:day,stayId:stayA,originalNotes:'Meet at 10:00'};
+  const sample = ['', 'Waffle','Pug',day,day,'Sample Alex','0000000001','','',done.originalNotes,'','Meet & Greet'];
+  bookings.appendRow(sample);
+  bookings.getRange(2,ctx.stableStayHeadersV11225_(bookings,false).stayId).setValue(stayA);
+  bookings.appendRow([...sample.slice(0,1),'Bubbles',...sample.slice(2)]);
+  const initial = JSON.stringify(bookings.getDataRange().getValues());
+  assert.equal(ctx.readMeetDoneToday_().mode,'local');
+  assert.throws(()=>apply(done),/Refresh Today/);
+  ctx.cutoverLiveMeetDonePostgres();
+  assert.equal(ctx.verifyLiveMeetDonePostgres().pending,0);
+  assert.throws(()=>apply({...done,originalStartDate:'2027-03-04'}),/today/);
+  assert.throws(()=>apply({...done,originalNotes:'Meet at 11:00'}),/changed/);
+  assert.throws(()=>apply({...done,stayId:''}),/changed/);
+  const lock = ctx.LockService.getScriptLock();
+  assert.ok(lock.tryLock());
+  assert.throws(()=>apply(done),/Another appointment/);
+  lock.releaseLock();
+  const result = apply(done);
+  assert.equal(result.completed,true);
+  assert.equal(apply(done).key,result.key);
+  assert.equal(apply({...done,clientMutationId:'sample-duplicate'}).duplicate,true);
+  assert.equal(journal.length,1);
+  assert.deepEqual(Array.from(ctx.readMeetDoneToday_().keys),[result.key]);
+  const second = {...done,stayId:'',originalDogName:'Bubbles',clientMutationId:'sample-two'};
+  const project = ctx.meetDoneProject_;
+  ctx.meetDoneProject_ = () => {throw Error('interrupted');};
+  assert.throws(()=>apply(second),/interrupted/);
+  ctx.meetDoneProject_ = project;
+  assert.equal(ctx.verifyLiveMeetDonePostgres().pending,1);
+  const ledger = ss.getSheetByName('Meet_Greet_Completions');
+  ledger.getRange(2,2).setValue('competing edit');
+  assert.throws(()=>ctx.rollbackLiveMeetDoneToSheets(),/competing row/);
+  assert.throws(()=>apply(second),/paused/);
+  ledger.getRange(2,2).setValue(day);
+  assert.equal(ctx.rollbackLiveMeetDoneToSheets().receipt.verifiedRevisions,2);
+  assert.equal(ctx.readMeetDoneToday_().mode,'sheets');
+  assert.equal(ctx.readMeetDoneToday_().keys.length,2);
+  assert.equal(apply(second).duplicate,true);
+  assert.equal(ledger.getLastRow(),3);
+  assert.equal(JSON.stringify(bookings.getDataRange().getValues()),initial);
+  assert.equal(ctx.verifyLiveMeetGreetsPostgres().mode,'sheets');
+  assert.equal(ctx.verifyLivePotentialStaysPostgres().mode,'sheets');
+}
