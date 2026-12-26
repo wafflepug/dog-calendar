@@ -49,22 +49,28 @@ function linkReturningPotential_(sheet, rows, data) {
   var attributes = profile.intakeAttributes || {};
   var primary = profile.dogPhoto;
   var gallery = profile.dogPhotoGallery || [];
+  var copiedCare = hasStoredIntakeAttributes_(attributes) || !!primary || gallery.length > 0 ||
+    Object.keys(sourceCare.riskFlags || {}).some(function(flag) { return sourceCare.riskFlags[flag] === true; });
+  var journaled = data.action === 'link_returning_potential' && masterPgEnabled_(data.action);
 
   if (!alreadyLinked) {
     var columns = ensureV108DogIdColumn_(sheet);
     var changes = { 2: source.dogName, 3: source.breed, 10: target.notes || source.notes || '' };
     changes[columns.id + 1] = dogId;
     changes[columns.number + 1] = sourceDog.dogNumber;
-    setBookingPetSpecies_(sheet, [], sourceDog.species);
+    if (!journaled) setBookingPetSpecies_(sheet, [], sourceDog.species);
     var speciesColumn = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].findIndex(function(header) {
       return String(header).trim().toLowerCase() === 'species';
     });
     if (speciesColumn >= 0) changes[speciesColumn + 1] = sourceDog.species === 'cat' ? 'Cat' : 'Dog';
-    updateStableStayRowV11225_(sheet, targetRow, changes);
+    if (journaled) {
+      masterPgLink_(sheet,targetRow,data,changes,copiedCare ? {
+        stayId:stayId,dogId:dogId,stayKey:linkedKey,dogName:source.dogName,startDate:target.startDate,
+        endDate:target.endDate,attributes:attributes,risks:sourceCare.riskFlags || {},primary:primary || null,gallery:gallery
+      } : null);
+    } else updateStableStayRowV11225_(sheet, targetRow, changes);
   }
-  var copiedCare = hasStoredIntakeAttributes_(attributes) || !!primary || gallery.length > 0 ||
-    Object.keys(sourceCare.riskFlags || {}).some(function(flag) { return sourceCare.riskFlags[flag] === true; });
-  if (copiedCare) {
+  if (copiedCare && !journaled) {
     var destination = getBelongingsSheet_();
     var existing = readBelongingsRecords_(destination, [linkedKey])[0] || {};
     var merged = Object.assign({}, attributes);
