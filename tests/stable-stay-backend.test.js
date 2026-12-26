@@ -621,6 +621,45 @@ function postgresBookingHarness(options = {}) {
 
 {
   const {sandbox:ctx,bookings,journal,ss,props} = postgresBookingHarness({actualCore:true});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','apps-script','HostAgainPostgres.js'),'utf8'),ctx);
+  vm.runInContext(code.slice(code.indexOf('function dogHostAgain_'),code.indexOf('function resolveV108DogRows_')),ctx);
+  ctx.PropertiesService.getScriptProperties().getProperties = ()=>Object.fromEntries(props);
+  const a = '00000000-0000-4000-8000-000000000111';
+  const b = '00000000-0000-4000-8000-000000000222';
+  for (const id of [a,a,b]) bookings.appendRow(['','Milo','','','','','','','','','','Boarding',id]);
+  ctx.resolveV108DogRows_ = (rows,{dogId})=>{
+    if (!rows.some(row=>row[12]===dogId)) throw Error('Unknown pet');
+  };
+  props.set('PALZ_HOST_AGAIN_'+a,'true');
+  const source = ctx.verifyLiveHostAgainPostgres();
+  const sheet = ss.insertSheet('Would_Host_Again');
+  sheet.getSheetId = ()=>7;
+  sheet.appendRow(ctx.HOST_PREF_HEADER_);
+  ctx.cutoverLiveHostAgainPostgres();
+  assert.equal(ctx.verifyLiveHostAgainPostgres().preferences.fingerprint,source.preferences.fingerprint);
+  const save = (dogId,liked,id)=>ctx.processSheetActionWithV108Receipt_({action:'save_dog_host_again',dogId,liked,clientMutationId:id});
+  assert.equal(save(a,false,'remove').liked,false);
+  assert.equal(save(b,true,'like').liked,true);
+  assert.equal(save(b,true,'like').liked,true);
+  assert.equal(journal.length,3);
+  assert.throws(()=>save(a,true,'like'),/reused/);
+  assert.throws(()=>save(stayA,true,'unknown'),/Unknown/);
+  assert.deepEqual(Array.from(ctx.dogHostAgain_({dogIds:[a,b]},false).likedDogIds),[b]);
+  sheet.rows[1][1]='No';
+  assert.throws(()=>ctx.rollbackLiveHostAgainToSheets(),/Competing/);
+  assert.throws(()=>save(a,true,'late'),/paused/);
+  sheet.rows[1][1]='Yes';
+  assert.equal(ctx.rollbackLiveHostAgainToSheets().verifiedRows,2);
+  assert.equal(ctx.dogHostAgain_({dogId:a},false).liked,false);
+  assert.equal(ctx.dogHostAgain_({dogId:b},false).liked,true);
+  assert.equal(save(b,false,'later').liked,false);
+  assert.equal(ctx.rollbackLiveHostAgainToSheets().mode,'sheets');
+  assert.equal(ctx.dogHostAgain_({dogId:b},false).liked,false);
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'sheets');
+}
+
+{
+  const {sandbox:ctx,bookings,journal,ss,props} = postgresBookingHarness({actualCore:true});
   vm.runInContext(code.slice(code.indexOf('function v108DogIdentityColumns_'),code.indexOf('function assignV108DogIdentity_')) +
     code.slice(code.indexOf('function dogIdError_'),code.indexOf('function assertV108DogNameMatchesId_')) +
     code.slice(code.indexOf('function getDogMasterHeaders_'),code.indexOf('function parseJsonObjectV11_')) +

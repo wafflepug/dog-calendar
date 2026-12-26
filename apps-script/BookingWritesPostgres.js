@@ -18,10 +18,12 @@ function masterPgAction_(action) {
 }
 
 function bookingPgAction_(action) {
+  if (action === 'save_dog_host_again') return true;
   return masterPgAction_(action) || action === 'update_guest_detail' || action === 'mark_meet_greet_done' || meetPgAction_(action) || potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
 }
 
 function bookingPgProperty_(action) {
+  if (action === 'save_dog_host_again') return 'PALZ_HOST_PREF_STORAGE';
   if (masterPgAction_(action)) return 'PALZ_MASTER_PETS_STORAGE';
   if (action === 'update_guest_detail') return 'PALZ_GUEST_DETAIL_STORAGE';
   if (action === 'mark_meet_greet_done') return MEET_DONE_STORAGE_;
