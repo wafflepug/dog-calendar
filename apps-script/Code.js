@@ -4827,6 +4827,10 @@ function processSheetActionWithV108Receipt_(data) {
   }
   if(!id || isReadOnlySheetAction_(data.action)) return processSheetAction_(data);
   if (id.length > 128 || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("The booking retry ID is invalid. Refresh and try again.");
+  if (meetPgAction_(data.action) && (bookingPgStore_(data.action).mode !== "sheets" ||
+      PropertiesService.getScriptProperties().getProperty("PALZ_MEET_GREET_ROLLBACK_RECEIPT"))) {
+    return meetPgMutation_(data);
+  }
   if (!STAY_IDENTITY_ACTIONS_V11225_[String(data.action || "")]) {
     if(getV108MutationReceipts_()[id]) return {result:"success",action:data.action,duplicate:true,clientMutationId:id};
     var legacyResult=processSheetAction_(data); saveV108MutationReceipt_(id); legacyResult.clientMutationId=id; return legacyResult;

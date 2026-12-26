@@ -799,3 +799,92 @@ for (const action of ['create_potential','update_potential','delete_potential'])
   if (action !== 'delete_potential') assert.equal(bookings.rows[1][9],'new note');
   assert.equal(apply(request).duplicate,true);
 }
+
+function meetHarness() {
+  const h = postgresBookingHarness({actualCore:true});
+  const ctx = h.sandbox;
+  vm.runInContext(code.slice(code.indexOf('function normalizeMeetGreetEditDate_'),code.indexOf('function findBookingRow_(')),ctx);
+  vm.runInContext(fs.readFileSync(path.join(root,'apps-script','V111Features.js'),'utf8').split('var v111BaseProcessSheetAction_')[0],ctx);
+  ctx.auditBookingSnapshotFromValues_ = values => ({dogName:values[1],notes:values[9]});
+  ctx.cutoverLiveMeetGreetsPostgres();
+  return {...h,apply:request=>ctx.processSheetActionWithV108Receipt_(request)};
+}
+
+const meetCreate = {action:'create',clientMutationId:'meet-new',dogName:'Coco',breed:'Poodle',
+  ownerName:'Sample Kim',phone:'0000000004',requestSource:'Facebook',startDate:'2027-03-15',notes:'Meet at 14:30; bring lead'};
+const meetEdit = {...meetCreate,action:'update',clientMutationId:'meet-edit',originalDogName:'Coco',
+  originalStartDate:meetCreate.startDate,originalNotes:meetCreate.notes,startDate:'2027-03-16',time:'15:15'};
+const meetMove = {action:'update_meet_greet_schedule',clientMutationId:'meet-drag',originalDogName:'Coco',
+  originalStartDate:'2027-03-16',startDate:'2027-03-17',time:'16:45'};
+const meetDelete = {action:'delete',clientMutationId:'meet-delete',originalDogName:'Coco',originalStartDate:'2027-03-17'};
+
+{
+  const {sandbox:ctx,bookings,journal,apply} = meetHarness();
+  const saved = apply(meetCreate);
+  assert.equal(saved.booking.requestSource,'Facebook');
+  assert.equal(saved.booking.phone,'0000000004');
+  assert.equal(apply(meetCreate).duplicate,true);
+  assert.throws(()=>apply({...meetCreate,phone:'0000000005'}),/reused/);
+  assert.equal(apply(meetEdit).booking.notes,'Meet at 15:15; bring lead');
+  assert.equal(apply(meetMove).booking.notes,'Meet at 16:45; bring lead');
+  assert.equal(bookings.rows[1][3],'2027-03-17');
+  assert.equal(bookings.rows[1][4],'2027-03-17');
+  apply(meetDelete);
+  assert.equal(bookings.getLastRow(),1);
+  assert.equal(journal.length,4);
+  assert.equal(ctx.verifyLiveMeetGreetsPostgres().pending,0);
+  assert.equal(ctx.verifyLivePotentialStaysPostgres().mode,'sheets');
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'sheets');
+  assert.equal(ctx.rollbackLiveMeetGreetsToSheets().receipt.verifiedRevisions,4);
+  assert.equal(apply(meetCreate).duplicate,true);
+  assert.equal(bookings.getLastRow(),1);
+}
+
+for (const request of [meetCreate,meetEdit,meetMove,meetDelete]) {
+  const {sandbox:ctx,bookings,apply} = meetHarness();
+  const sequence = [meetCreate,meetEdit,meetMove,meetDelete];
+  for (const prior of sequence.slice(0,sequence.indexOf(request))) apply(prior);
+  const project = ctx.bookingPgProject_;
+  ctx.bookingPgProject_ = () => {throw Error('interrupted');};
+  assert.throws(()=>apply(request),/interrupted/);
+  assert.throws(()=>apply({...meetCreate,clientMutationId:'rival'}),/pending/);
+  ctx.bookingPgProject_ = project;
+  if (request !== meetCreate) {
+    const note = bookings.rows[1][9];
+    bookings.getRange(2,10).setValue('concurrent edit');
+    assert.throws(()=>ctx.rollbackLiveMeetGreetsToSheets(),/competing record/);
+    assert.throws(()=>apply(request),/paused/);
+    bookings.getRange(2,10).setValue(note);
+  }
+  assert.equal(ctx.rollbackLiveMeetGreetsToSheets().receipt.recovered,1);
+  assert.equal(bookings.getLastRow(),request === meetDelete ? 1 : 2);
+  assert.equal(apply(request).duplicate,true);
+}
+
+{
+  const {bookings,apply,journal} = meetHarness();
+  const row = [new Date(),'Coco','Poodle','2027-03-15','2027-03-15','Sample Kim','0000000004','','',meetCreate.notes,'','Meet & Greet'];
+  bookings.appendRow(row);
+  bookings.appendRow(row);
+  assert.throws(()=>apply(meetEdit),/uniquely/);
+  assert.equal(journal.length,0);
+  bookings.deleteRow(3);
+  assert.equal(apply(meetEdit).booking.startDate,'2027-03-16');
+  assert.equal(bookings.getLastRow(),2);
+}
+
+{
+  const {sandbox:ctx,bookings,apply} = meetHarness();
+  const lock = ctx.LockService.getScriptLock();
+  assert.ok(lock.tryLock());
+  assert.throws(()=>apply(meetCreate),/Another booking/);
+  lock.releaseLock();
+  apply(meetCreate);
+  bookings.getRange(2,7).setValue('0000000009');
+  assert.throws(()=>ctx.rollbackLiveMeetGreetsToSheets(),/competing record/);
+  assert.equal(bookings.rows[1][6],'0000000009');
+  bookings.getRange(2,7).setValue(meetCreate.phone);
+  assert.equal(ctx.rollbackLiveMeetGreetsToSheets().mode,'sheets');
+  ctx.processSheetAction_ = data => ({result:'success',action:data.action});
+  assert.equal(apply({...meetCreate,clientMutationId:'after-rollback'}).result,'success');
+}
