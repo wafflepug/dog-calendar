@@ -4205,6 +4205,11 @@ function indexV108BookingStayKeys_(rows) {
 }
 
 function dogHostAgain_(data, write) {
+  var store = bookingPgStore_("save_dog_host_again");
+  var properties = PropertiesService.getScriptProperties();
+  if (store.epoch || properties.getProperty("PALZ_HOST_PREF_SHEETS")) {
+    return hostedDogPreference_(data,write,store);
+  }
   if (!write && Array.isArray(data.dogIds)) {
     var ids = data.dogIds.slice(0, 40).map(function(id) { return String(id).toLowerCase(); });
     var stored = PropertiesService.getScriptProperties().getProperties();
@@ -4214,7 +4219,6 @@ function dogHostAgain_(data, write) {
   }
   var dogId = String(data.dogId || "").trim().toLowerCase();
   if (!validStayIdV11225_(dogId)) throw new Error("A valid Dog ID is required.");
-  var properties = PropertiesService.getScriptProperties();
   var key = "PALZ_HOST_AGAIN_" + dogId;
   if (write) {
     if (typeof data.liked !== "boolean") throw new Error("Choose whether you would host this pet again.");
@@ -4838,7 +4842,7 @@ function processSheetActionWithV108Receipt_(data) {
   if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note|record_care_routine_event|complete_scheduled_care)$/.test(data.action)) return processSheetAction_(data);
   if (data.action === "mark_meet_greet_done") return markMeetDone_(data);
   // These actions use the core script lock, including clients without queue IDs.
-  if (masterPgAction_(data.action)) return processSheetAction_(data);
+  if (masterPgAction_(data.action) || data.action === "save_dog_host_again") return processSheetAction_(data);
   if (!id && bookingPgAction_(data.action) && bookingPgStore_(data.action).mode !== "sheets") {
     throw new Error("Refresh the booking screen before saving. A save ID is required.");
   }
