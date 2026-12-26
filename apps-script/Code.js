@@ -4032,8 +4032,15 @@ function linkV108StayToDog_(data) {
   var sourceIdentityRowsBefore = sourceIdentity.dogId ? findV108DogRowsById_(rows, sourceIdentity.dogId).length : 0;
   var targetStaysBefore = targetRows.length;
   var before = {dogId:sourceIdentity.dogId, dogNumber:sourceIdentity.dogNumber};
-  sheet.getRange(sourceRow, columns.id + 1).setValue(targetDogId);
-  sheet.getRange(sourceRow, columns.number + 1).setValue(number);
+  if (data.action === "link_stay_to_dog" && masterPgEnabled_(data.action)) {
+    var changes = {};
+    changes[columns.id + 1] = targetDogId;
+    changes[columns.number + 1] = number;
+    masterPgLink_(sheet,sourceRow,data,changes,null);
+  } else {
+    sheet.getRange(sourceRow, columns.id + 1).setValue(targetDogId);
+    sheet.getRange(sourceRow, columns.number + 1).setValue(number);
+  }
 
   logAuditEvent_({
     category:"Care",
@@ -4830,6 +4837,8 @@ function processSheetActionWithV108Receipt_(data) {
   var id=String(data.clientMutationId||"").trim();
   if (/^(?:save_reminder_note|set_reminder_note_done|delete_reminder_note|record_care_routine_event|complete_scheduled_care)$/.test(data.action)) return processSheetAction_(data);
   if (data.action === "mark_meet_greet_done") return markMeetDone_(data);
+  // These actions use the core script lock, including clients without queue IDs.
+  if (masterPgAction_(data.action)) return processSheetAction_(data);
   if (!id && bookingPgAction_(data.action) && bookingPgStore_(data.action).mode !== "sheets") {
     throw new Error("Refresh the booking screen before saving. A save ID is required.");
   }
@@ -5231,7 +5240,13 @@ function saveDogMasterProfile_(data, options){
   var rec=stayKey?(readBelongingsRecords_(getBelongingsSheetReadOnly_(),[stayKey],rows)[0]||null):null;
   var profile=rec&&rec.intakeAttributes?rec.intakeAttributes:(derived.profile||{}), flags=rec&&rec.riskFlags?rec.riskFlags:(derived.riskFlags||{}), primary=rec?(rec.dogPhoto||derived.primaryPhoto||null):(derived.primaryPhoto||null), gallery=rec?(rec.dogPhotoGallery||derived.photoGallery||[]):(derived.photoGallery||[]), now=new Date();
   var dataRow=[now,key,dogName,breed,String(data.ownerName||derived.ownerName||"").trim(),String(data.phone||derived.phone||"").trim(),String(data.notes||derived.notes||"").trim(),JSON.stringify(profile),JSON.stringify(flags),primary?JSON.stringify(primary):"",JSON.stringify(gallery),stayKey,Number(derived.stayCount||0)];
-  var sh=getDogMasterSheet_(), row=findDogMasterRow_(sh,key); phoneTextCell_(sh,row===-1?sh.getLastRow()+1:row,6); if(row===-1){sh.appendRow(dataRow);row=sh.getLastRow();}else sh.getRange(row,1,1,dataRow.length).setValues([dataRow]);
+  if (data.action === "save_dog_master_profile" && masterPgEnabled_(data.action)) {
+    masterPgSave_(masterPgSheet_(getTargetSheet_().getParent()),data,dataRow,dogId,stayKey);
+  } else {
+    var sh=getDogMasterSheet_(), row=findDogMasterRow_(sh,key);
+    phoneTextCell_(sh,row===-1?sh.getLastRow()+1:row,6);
+    if(row===-1){sh.appendRow(dataRow);row=sh.getLastRow();}else sh.getRange(row,1,1,dataRow.length).setValues([dataRow]);
+  }
   touchWaffleDataVersion_("directory"); logAuditEvent_({category:"Care",action:"Master Dog Profile Saved",dogName:dogName,bookingType:"Dog Master",reference:key,summary:"Persistent master profile saved for "+dogName+".",changedFields:["Dog Master Profile"],after:{masterKey:key,dogName:dogName,breed:breed,lastStayKey:stayKey},source:"Web App"});
   if(options && options.skipResponse === true) return {persisted:true,masterKey:key};
   return getDogMasterProfile_({masterKey:key,dogId:dogId,dogName:dogName,breed:breed});
@@ -5305,6 +5320,10 @@ function processSheetAction_(data) {
     };
 
     if (data.action === "backfill_dog_ids") return backfillV108DogIds_();
+    if (masterPgAction_(data.action) && masterPgEnabled_(data.action)) {
+      var retry = masterPgRetry_(data);
+      if (retry) return retry;
+    }
     if (data.action === "link_stay_to_dog") return linkV108StayToDog_(data);
     if (data.action === "link_returning_potential") return linkReturningPotential_(sheet, rows, data);
 

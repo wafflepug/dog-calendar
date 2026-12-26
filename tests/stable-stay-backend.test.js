@@ -179,6 +179,7 @@ function makeHarness(options = {}) {
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'SitterPlanning.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'BookingWritesPostgres.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'MasterPetsPostgres.js'), 'utf8'), sandbox);
   const loaded = `${helperSource}\n${code.slice(wrapperStart, wrapperEnd)}\n${code.slice(createStart, createEnd)}\n${code.slice(updateLookupStart, updateLookupEnd)}\n${code.slice(updateStart, updateEnd)}\n` +
     (options.actualCore ? `${code.slice(coreStart, coreEnd)}\n${deleteSource}\n` : '') +
   `${code.slice(inheritanceStart, createStart)}\n${code.slice(currentReadStart, currentReadEnd)}\n${code.slice(potentialReadStart, potentialReadEnd)}\n` +
@@ -616,6 +617,62 @@ function postgresBookingHarness(options = {}) {
   // The live sheet already has stable identity columns before booking cutover.
   ctx.stableStayHeadersV11225_(h.bookings,true);
   return {...h,journal};
+}
+
+{
+  const {sandbox:ctx,bookings,journal,ss,props} = postgresBookingHarness({actualCore:true});
+  vm.runInContext(code.slice(code.indexOf('function v108DogIdentityColumns_'),code.indexOf('function assignV108DogIdentity_')) +
+    code.slice(code.indexOf('function dogIdError_'),code.indexOf('function assertV108DogNameMatchesId_')) +
+    code.slice(code.indexOf('function getDogMasterHeaders_'),code.indexOf('function parseJsonObjectV11_')) +
+    code.slice(code.indexOf('function dogMasterKeyForIdentity_'),code.indexOf('function deriveDogMasterProfile_')) +
+    code.slice(code.indexOf('function saveDogMasterProfile_'),code.indexOf('function parseStayPhotosJson_')) +
+    fs.readFileSync(path.join(__dirname,'..','apps-script','ReturningPotential.js'),'utf8'),ctx);
+  const dogId = '00000000-0000-4000-8000-000000000555';
+  const past = '00000000-0000-4000-8000-000000000666';
+  const master = ss.insertSheet('Dog_Master_Profiles');
+  master.getSheetId = () => 6;
+  master.appendRow(ctx.getDogMasterHeaders_());
+  const row = (id,day,type,dog='',number='')=>['','Milo','Pug',day,day,'Ari','0412345678','','','Notes','',type,dog,number,id,''];
+  bookings.appendRow(row(stayA,'2026-01-01','Confirmed Boarding',dogId,'#00001'));
+  bookings.appendRow(row(past,'2026-01-02','Boarding'));
+  bookings.appendRow(row(stayB,'2027-01-02','Potential Stay'));
+  ctx.resolveCareBookingIdentity_ = (key,id)=>id ? {ok:true,identity:{stayId:id}} : {ok:false,reason:'no-booking-proves-stay-key'};
+  ctx.readCareRecordIdentityState_ = ()=>({ok:true,rows:[],byKey:{}});
+  ctx.deriveDogMasterProfile_ = ()=>({stayCount:1});
+  ctx.getDogMasterProfile_ = ()=>({persisted:true});
+  ctx.getGuestProfileDetail_ = ()=>({resolution:{status:'resolved'},intakeAttributes:{feed:'6pm'},dogPhoto:{id:'portrait'}});
+  ctx.hasStoredIntakeAttributes_ = attrs=>!!attrs.feed;
+  const care = {};
+  ctx.readBelongingsRecords_ = (_,keys)=>care[keys[0]] ? [care[keys[0]]] : [];
+  ctx.upsertBelongingsRecord_ = (_,data)=>{care[data.stayKey]=data;return 2;};
+  ctx.getBelongingsSheet_ = ()=>({getRange:()=>({setValue:value=>{care['milo|2027-01-02|2027-01-02'].dogPhoto=JSON.parse(value);}})});
+  ctx.v108CurrentDateKey_ = ()=>'2026-12-01';
+  ctx.cutoverLiveMasterPetsPostgres();
+  const save = {action:'save_dog_master_profile',clientMutationId:'profile-1',dogName:'Milo',breed:'Pug',dogId,
+    stayId:stayA,stayKey:'milo|2026-01-01|2026-01-01',notes:'Short walks'};
+  assert.equal(ctx.processSheetActionWithV108Receipt_(save).record.persisted,true);
+  assert.equal(ctx.processSheetActionWithV108Receipt_(save).duplicate,true);
+  assert.equal(master.rows[1][6],'Short walks');
+  const link = {action:'link_stay_to_dog',sourceRow:3,sourceFingerprint:ctx.v108DogLinkFingerprint_(bookings.rows[2]),
+    sourceStayKey:'milo|2026-01-02|2026-01-02',targetDogId:dogId,confirmLink:true,confirmTargetDogId:dogId,confirmTargetDogNumber:'#00001'};
+  assert.equal(ctx.processSheetActionWithV108Receipt_(link).dogId,dogId);
+  const potential = {action:'link_returning_potential',stayId:stayB,sourceStayId:stayA,dogId,expectedStayKey:'milo|2027-01-02|2027-01-02'};
+  const write = ctx.updateStableStayRowV11225_;
+  ctx.updateStableStayRowV11225_ = ()=>{throw Error('Interrupted projection');};
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(potential),/Interrupted/);
+  assert.equal(journal.length,3);
+  assert.equal(ctx.verifyLiveMasterPetsPostgres().pending,1);
+  ctx.updateStableStayRowV11225_ = write;
+  bookings.rows[3][9]='Competing note';
+  assert.throws(()=>ctx.rollbackLiveMasterPetsToSheets(),/competing record/);
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(save),/paused/);
+  bookings.rows[3][9]='Notes';
+  assert.equal(ctx.rollbackLiveMasterPetsToSheets().receipt.verifiedRows,3);
+  assert.equal(bookings.rows[3][12],dogId);
+  assert.equal(care[potential.expectedStayKey].dogPhoto.id,'portrait');
+  assert.equal(ctx.verifyLiveMasterPetsPostgres().links.withMaster,3);
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'sheets');
+  assert.equal(props.has('PALZ_MASTER_PETS_PENDING'),false);
 }
 
 {

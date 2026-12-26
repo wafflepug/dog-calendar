@@ -359,9 +359,7 @@ function recoverMissingDogMasterPhotoV11208_(data, savedMaster) {
           usableDogPhotoGalleryV11208_(savedMaster.photoGallery),
           existingMasterPhoto
         );
-        existingSheet.getRange(existingRow, 10).setValue(JSON.stringify(existingMasterPhoto));
-        existingSheet.getRange(existingRow, 11).setValue(JSON.stringify(repairedGallery));
-        existingSheet.getRange(existingRow, 1).setValue(new Date());
+        saveRecoveredMasterPhotoV11208_(data, existingSheet, existingRow, existingMasterPhoto, repairedGallery);
         savedMaster.primaryPhoto = existingMasterPhoto;
         savedMaster.photoGallery = repairedGallery;
         touchWaffleDataVersion_('directory');
@@ -419,9 +417,7 @@ function recoverMissingDogMasterPhotoV11208_(data, savedMaster) {
   }
 
   /* Dog_Master columns 10/11 are Primary Photo JSON / Photo Gallery JSON. */
-  sheet.getRange(row, 10).setValue(JSON.stringify(primary));
-  sheet.getRange(row, 11).setValue(JSON.stringify(gallery));
-  sheet.getRange(row, 1).setValue(new Date());
+  saveRecoveredMasterPhotoV11208_(data, sheet, row, primary, gallery);
   touchWaffleDataVersion_('directory');
 
   var sourceStayKey = String((source && source.stayKey) || '').trim();
@@ -439,6 +435,20 @@ function recoverMissingDogMasterPhotoV11208_(data, savedMaster) {
     primaryPhoto: primary,
     photoGallery: gallery
   };
+}
+
+function saveRecoveredMasterPhotoV11208_(data, sheet, row, primary, gallery) {
+  if (data.action === 'save_dog_master_profile' && masterPgEnabled_(data.action)) {
+    var cells = sheet.getRange(row,1,1,getDogMasterHeaders_().length).getValues()[0];
+    cells[0] = new Date();
+    cells[9] = JSON.stringify(primary);
+    cells[10] = JSON.stringify(gallery);
+    masterPgSave_(sheet,Object.assign({},data,{clientMutationId:Utilities.getUuid()}),cells,cells[1].slice(4),cells[11]);
+    return;
+  }
+  sheet.getRange(row, 10).setValue(JSON.stringify(primary));
+  sheet.getRange(row, 11).setValue(JSON.stringify(gallery));
+  sheet.getRange(row, 1).setValue(new Date());
 }
 
 /*
