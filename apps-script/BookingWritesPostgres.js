@@ -7,11 +7,18 @@ function potentialLifecycleAction_(action) {
   return ['create_potential','update_potential','delete_potential'].includes(action);
 }
 
+var MEET_PG_STORAGE_ = 'PALZ_MEET_GREET_STORAGE';
+
+function meetPgAction_(action) {
+  return ['create','update','delete','update_meet_greet_schedule'].includes(action);
+}
+
 function bookingPgAction_(action) {
-  return potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
+  return meetPgAction_(action) || potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
 }
 
 function bookingPgProperty_(action) {
+  if (meetPgAction_(action)) return MEET_PG_STORAGE_;
   if (potentialLifecycleAction_(action)) return POTENTIAL_LIFECYCLE_STORAGE_;
   return action === 'confirm_potential' ? POTENTIAL_PG_STORAGE_ : BOOKING_PG_STORAGE_;
 }
@@ -105,7 +112,7 @@ function bookingPgProject_(sheet,plan,beforeDateEdit) {
   bookingPgAssertTarget_(sheet,plan);
   var row = findStayRowByIdV11225_(sheet,plan.stayId);
   var cols = stableStayHeadersV11225_(sheet,false);
-  if (potentialLifecycleAction_(plan.action)) return projectPotentialLifecycle_(sheet,plan,row,cols);
+  if (meetPgAction_(plan.action) || potentialLifecycleAction_(plan.action)) return projectBookingLifecycle_(sheet,plan,row,cols);
   if (plan.action === 'confirm_potential') return bookingPgProjectConfirmation_(sheet,plan,row,cols);
   var value = row >= 2 ? sheet.getRange(row,1,1,cols.width).getValues()[0] : null;
   var marker = value ? String(value[cols.mutationId-1] || '') : '';
@@ -271,6 +278,12 @@ function bookingPgVerifyReceipt_(receipt,plan) {
   }
   if (receipt.state === 'pending') return false;
   var result = JSON.parse(receipt.responseJson || '{}'), booking = result.booking || {};
+  if (meetPgAction_(plan.action)) {
+    if (receipt.state !== 'succeeded' || result.result !== 'success' || result.stayId !== plan.stayId ||
+        result.clientMutationId !== plan.id || result.action !== plan.action ||
+        result.verifiedRow !== meetPgProof_(plan)) throw new Error('The Meet & Greet receipt did not verify.');
+    return true;
+  }
   if (plan.action === 'delete_potential') booking = result.deletedBooking || {};
   if (potentialLifecycleAction_(plan.action) && (booking.bookingType !== plan.snapshot.type ||
       String(booking.dogId || '') !== plan.snapshot.dogId)) {
@@ -327,11 +340,11 @@ function cutoverBookingPgScope_(action) {
     var sheet = getTargetSheet_(), cols = stableStayHeadersV11225_(sheet,false);
     if (!cols.stayId || !cols.mutationId) throw new Error('Stable booking identity is unavailable.');
     var receipts = stayMutationReceiptSheetV11225_();
-    if (potentialLifecycleAction_(action) && receipts.getLastRow() > 1) {
+    if ((meetPgAction_(action) || potentialLifecycleAction_(action)) && receipts.getLastRow() > 1) {
       var pending = receipts.getRange(2,2,receipts.getLastRow()-1,3).getValues().some(function(values) {
-        return potentialLifecycleAction_(values[0]) && values[2] === 'pending';
+        return bookingPgProperty_(values[0]) === bookingPgProperty_(action) && values[2] === 'pending';
       });
-      if (pending) throw new Error('Resolve pending Potential Stay saves before switching.');
+      if (pending) throw new Error('Resolve pending saves before switching.');
     }
     var store = {mode:'postgres',epoch:Utilities.getUuid()};
     bookingPgQuery_("INSERT INTO palz_booking_writes.epochs VALUES ($1,public.pgp_sym_encrypt($2,$3,'cipher-algo=aes256')) RETURNING epoch",
@@ -369,13 +382,27 @@ function rollbackBookingPgScope_(action) {
     journal.forEach(function(plan) {
       var receipt = bookingPgReadReceipt_(receiptSheet,plan.id);
       if (bookingPgVerifyReceipt_(receipt,plan)) return;
-      if (plan.action === 'create_boarding' || plan.action === 'create_potential') recoverCreatedStayMutationV11225_(receiptSheet,receipt,sheet);
+      if (meetPgAction_(plan.action)) finishMeetPgWrite_(sheet,receiptSheet,receipt,plan);
+      else if (plan.action === 'create_boarding' || plan.action === 'create_potential') recoverCreatedStayMutationV11225_(receiptSheet,receipt,sheet);
       else recoverStayMutationV11225_(receiptSheet,receipt,sheet);
       if (!bookingPgVerifyReceipt_(bookingPgReadReceipt_(receiptSheet,plan.id),plan)) {
         throw new Error('A restored booking receipt did not verify. Edits remain paused.');
       }
       recovered++;
     });
+    if (meetPgAction_(action)) {
+      // Check only the final revision of each appointment. Never replay a superseded edit.
+      var latest = new Map();
+      journal.forEach(function(plan) {latest.set(plan.stayId,plan);});
+      latest.forEach(function(plan) {
+        bookingPgAssertTarget_(sheet,plan);
+        var row = findStayRowByIdV11225_(sheet,plan.stayId);
+        var actual = row < 2 ? null : bookingLifecycleCells_(sheet,row,plan.header.length);
+        if (!bookingLifecycleMatches_(actual,plan.snapshot.after,plan.snapshot)) {
+          throw new Error('A saved Meet & Greet changed. The competing record was kept and edits remain paused.');
+        }
+      });
+    }
     if (JSON.stringify(journal) !== JSON.stringify(bookingPgRead_(store))) {
       throw new Error('The booking journal changed during restore. Edits remain paused.');
     }
@@ -390,7 +417,7 @@ function rollbackBookingPgScope_(action) {
         var row = findStayRowByIdV11225_(sheet,receipt.stayId);
         var cols = stableStayHeadersV11225_(sheet,false);
         if (receipt.action === 'delete_potential' && row < 2) throw new Error('A removal has no matching revision. Edits remain paused.');
-        if (row >= 2 && (receipt.action === 'create_boarding' || receipt.action === 'create_potential' ||
+        if (row >= 2 && (receipt.action === 'create' || receipt.action === 'create_boarding' || receipt.action === 'create_potential' ||
             String(sheet.getRange(row,cols.mutationId).getValue() || '') === receipt.id)) {
           throw new Error('A booking has a Sheets write without a matching PostgreSQL revision. Edits remain paused.');
         }
@@ -422,7 +449,7 @@ function rollbackLivePotentialStaysToSheets() {
 }
 
 // Preserve formulas and compare the entire row, including any custom columns.
-function potentialLifecycleCells_(sheet,row,width) {
+function bookingLifecycleCells_(sheet,row,width) {
   var range = sheet.getRange(row,1,1,width);
   var values = range.getValues()[0], formulas = range.getFormulas()[0];
   return values.map(function(value,index) {
@@ -443,7 +470,7 @@ function potentialLifecycleWrite_(sheet,data,row,changes) {
   var source = !remove && data.requestSource && normalizeWaffleRequestSource_(data.requestSource);
   var sourceCol = source ? getWaffleRequestSourceColumn_(sheet,true) : 0;
   var cols = stableStayHeadersV11225_(sheet,false), width = sheet.getLastColumn();
-  var before = create ? null : potentialLifecycleCells_(sheet,row,width);
+  var before = create ? null : bookingLifecycleCells_(sheet,row,width);
   var after = create ? changes.slice() : before.slice();
   if (create) {
     while (after.length < width) after.push('');
@@ -465,29 +492,52 @@ function potentialLifecycleWrite_(sheet,data,row,changes) {
   return bookingPgProject_(sheet,bookingPgRecord_(store,sheet,action,stayId,id,dates,snapshot));
 }
 
-function projectPotentialLifecycle_(sheet,plan,row,cols) {
+function bookingLifecycleMatches_(actual,expected,snapshot) {
+  if (!actual || !expected) return actual === expected;
+  return actual.every(function(value,index) {
+    if (index === 3 || index === 4) return normalizeDateValue_(value) === normalizeDateValue_(expected[index]);
+    if (index === 6) return String(value) === String(expected[index]);
+    if (index === 0 && !snapshot.before) return Math.abs(new Date(value)-new Date(expected[index])) < 1000;
+    return JSON.stringify(value) === JSON.stringify(expected[index]);
+  });
+}
+
+function projectBookingLifecycle_(sheet,plan,row,cols) {
   var snapshot = plan.snapshot, width = plan.header.length;
-  var current = row < 2 ? null : potentialLifecycleCells_(sheet,row,width);
+  var current = row < 2 ? null : bookingLifecycleCells_(sheet,row,width);
   if (snapshot.after && (snapshot.after[cols.stayId-1] !== plan.stayId ||
-      snapshot.after[cols.mutationId-1] !== plan.id || snapshot.after[11] !== 'Potential Stay')) {
-    throw new Error('The potential stay journal has invalid identity.');
+      snapshot.after[cols.mutationId-1] !== plan.id || snapshot.after[11] !== (meetPgAction_(plan.action) ? 'Meet & Greet' : 'Potential Stay'))) {
+    throw new Error('The booking journal has invalid identity.');
   }
-  function matches(actual,expected) {
-    if (!actual || !expected) return actual === expected;
-    return actual.every(function(value,index) {
-      if (index === 3 || index === 4) return normalizeDateValue_(value) === normalizeDateValue_(expected[index]);
-      if (index === 6) return String(value) === String(expected[index]);
-      if (index === 0 && plan.action === 'create_potential') return Math.abs(new Date(value)-new Date(expected[index])) < 1000;
-      return JSON.stringify(value) === JSON.stringify(expected[index]);
+  if (meetPgAction_(plan.action) && snapshot.before && !snapshot.before[cols.stayId-1] && row < 2) {
+    // Legacy appointments are identified by their exact original row, never a remembered row number.
+    var matchesBefore = [];
+    sheet.getDataRange().getValues().forEach(function(values,index) {
+      if (index && values[11] === 'Meet & Greet' && !values[cols.stayId-1] &&
+          bookingLifecycleMatches_(bookingLifecycleCells_(sheet,index+1,width),snapshot.before,snapshot)) matchesBefore.push(index+1);
     });
+    if (matchesBefore.length > 1 || (!matchesBefore.length && snapshot.after)) {
+      throw new Error('The original Meet & Greet cannot be verified. Edits remain paused.');
+    }
+    if (!matchesBefore.length && !snapshot.after) {
+      var sameAppointment = sheet.getDataRange().getValues().some(function(values,index) {
+        return index && values[11] === 'Meet & Greet' && values[1] === snapshot.before[1] &&
+          normalizeDateValue_(values[3]) === snapshot.before[3];
+      });
+      if (sameAppointment) throw new Error('The booking changed. The competing record was kept.');
+    }
+    if (matchesBefore.length) {
+      row = matchesBefore[0];
+      current = bookingLifecycleCells_(sheet,row,width);
+    }
   }
-  if (!matches(current,snapshot.after)) {
-    if (!matches(current,snapshot.before)) throw new Error('The potential stay changed. The competing record was kept.');
-    if (plan.action === 'create_potential') {
+  if (!bookingLifecycleMatches_(current,snapshot.after,snapshot)) {
+    if (!bookingLifecycleMatches_(current,snapshot.before,snapshot)) throw new Error('The booking changed. The competing record was kept.');
+    if (!snapshot.before) {
       var cells = snapshot.after.slice();
       cells[0] = new Date(cells[0]);
       appendStableStayRowV11225_(sheet,cells,plan.stayId,plan.id);
-    } else if (plan.action === 'delete_potential') {
+    } else if (!snapshot.after) {
       sheet.deleteRow(row);
     } else {
       phoneTextCell_(sheet,row,7);
@@ -496,7 +546,148 @@ function projectPotentialLifecycle_(sheet,plan,row,cols) {
     SpreadsheetApp.flush();
   }
   row = findStayRowByIdV11225_(sheet,plan.stayId);
-  var saved = row < 2 ? null : potentialLifecycleCells_(sheet,row,width);
-  if (!matches(saved,snapshot.after)) throw new Error('The Sheets potential stay projection did not verify.');
+  var saved = row < 2 ? null : bookingLifecycleCells_(sheet,row,width);
+  if (!bookingLifecycleMatches_(saved,snapshot.after,snapshot)) throw new Error('The Sheets booking projection did not verify.');
   return {row:row,stayId:plan.stayId};
+}
+
+function verifyLiveMeetGreetsPostgres() {
+  return verifyBookingPgScope_('create');
+}
+
+function cutoverLiveMeetGreetsPostgres() {
+  return cutoverBookingPgScope_('create');
+}
+
+function rollbackLiveMeetGreetsToSheets() {
+  return rollbackBookingPgScope_('create');
+}
+
+function meetPgProof_(plan) {
+  return canonicalStayMutationPayloadV11225_({id:plan.id,stayId:plan.stayId,after:JSON.stringify(plan.snapshot.after)});
+}
+
+function finishMeetPgWrite_(sheet,receipts,receipt,plan) {
+  if (receipt.digest !== plan.digest || receipt.stayId !== plan.stayId || receipt.action !== plan.action) {
+    throw new Error('The Meet & Greet receipt conflicts with the journal.');
+  }
+  var projected = bookingPgProject_(sheet,plan);
+  var result = {result:'success',action:plan.action,stayId:plan.stayId,clientMutationId:plan.id,
+    row:projected.row,verifiedRow:meetPgProof_(plan)};
+  if (projected.row >= 2) {
+    result.booking = auditBookingSnapshotFromSheetRow_(sheet,projected.row);
+    result.booking.requestSource = readWaffleRequestSource_(sheet,projected.row);
+  }
+  receipt.state = 'succeeded';
+  receipt.responseJson = JSON.stringify(result);
+  writeStayMutationReceiptV11225_(receipts,receipt.row,receipt);
+  return result;
+}
+
+function meetPgMutation_(data) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error('Another booking is being saved. Try again shortly.');
+  try {
+    var store = bookingPgStore_(data.action);
+    if (store.mode === 'rollback') throw new Error('Meet & Greet edits are paused during rollback.');
+    var sheet = getTargetSheet_(), receipts = stayMutationReceiptSheetV11225_();
+    var id = String(data.clientMutationId).trim(), digest = canonicalStayMutationPayloadV11225_(data);
+    var receipt = bookingPgReadReceipt_(receipts,id);
+    if (receipt) {
+      if (receipt.digest !== digest || receipt.action !== data.action) throw new Error('Save ID reused with different details.');
+      if (receipt.state === 'succeeded') return Object.assign(JSON.parse(receipt.responseJson),{duplicate:true});
+      if (receipt.state !== 'pending' || store.epoch !== bookingPgEpochForReceipt_(receipt)) {
+        throw new Error('This save is no longer active. Refresh before retrying.');
+      }
+      var committed = bookingPgRead_(store,id)[0];
+      if (committed) return finishMeetPgWrite_(sheet,receipts,receipt,committed);
+    } else if (getV108MutationReceipts_()[id]) {
+      return {result:'success',action:data.action,duplicate:true,clientMutationId:id};
+    }
+    if (store.mode === 'sheets') {
+      var previousLock = WAFFLE_V11225_RECEIPT_LOCK_HELD_;
+      WAFFLE_V11225_RECEIPT_LOCK_HELD_ = true;
+      try {
+        var legacy = processSheetAction_(data);
+        saveV108MutationReceipt_(id);
+        legacy.clientMutationId = id;
+        return legacy;
+      } finally {WAFFLE_V11225_RECEIPT_LOCK_HELD_ = previousLock;}
+    }
+    var pending = receipts.getLastRow() > 1 && receipts.getRange(2,1,receipts.getLastRow()-1,4).getValues()
+      .some(function(values) {return values[0] !== id && meetPgAction_(values[1]) && values[3] === 'pending';});
+    if (pending) throw new Error('A Meet & Greet save is pending. Retry the original save first.');
+    var create = data.action === 'create', remove = data.action === 'delete';
+    var row = create ? -1 : findMeetGreetForEdit_(sheet,sheet.getDataRange().getValues(),data);
+    var source = !remove && data.requestSource && normalizeWaffleRequestSource_(data.requestSource);
+    var sourceCol = source ? getWaffleRequestSourceColumn_(sheet,true) : 0;
+    var cols = stableStayHeadersV11225_(sheet,false), width = sheet.getLastColumn();
+    var before = create ? null : bookingLifecycleCells_(sheet,row,width);
+    if (before && before[11] !== 'Meet & Greet') throw new Error('The appointment type changed.');
+    var existing = before && String(before[cols.stayId-1] || '').toLowerCase();
+    var stayId = existing || (receipt ? receipt.stayId : Utilities.getUuid());
+    if (!validStayIdV11225_(stayId) || (existing && findStayRowByIdV11225_(sheet,stayId) !== row) ||
+        (receipt && receipt.stayId !== stayId)) throw new Error('Meet & Greet identity changed.');
+    var after = remove ? null : meetPgValues_(data,before,width);
+    if (after) {
+      if (sourceCol) after[sourceCol-1] = source;
+      after[cols.stayId-1] = stayId;
+      after[cols.mutationId-1] = id;
+    }
+    var target = after || before;
+    var dates = [normalizeDateValue_(target[3]),normalizeDateValue_(target[4] || target[3])];
+    if (before) {
+      before[3] = normalizeDateValue_(before[3]);
+      before[4] = normalizeDateValue_(before[4]);
+    }
+    var snapshot = {before:before,after:after};
+    var fingerprint = canonicalStayMutationPayloadV11225_({before:before,after:after && after.slice(1)});
+    if (receipt) {
+      if (JSON.parse(receipt.responseJson).recoveryPlan.fingerprint !== fingerprint) {
+        throw new Error('The original appointment changed. Retry blocked.');
+      }
+    } else {
+      receipt = {id:id,action:data.action,stayId:stayId,digest:digest,state:'pending',createdAt:new Date(),
+        responseJson:JSON.stringify({recoveryPlan:{bookingPgEpoch:store.epoch,fingerprint:fingerprint}})};
+      receipt.row = writeStayMutationReceiptV11225_(receipts,-1,receipt);
+    }
+    var plan = bookingPgRecord_(store,sheet,data.action,stayId,id,dates,snapshot);
+    var result = finishMeetPgWrite_(sheet,receipts,receipt,plan);
+    var previous = before && auditBookingSnapshotFromValues_(before);
+    logAuditEvent_({category:'Meet & Greet',action:create ? 'Meet & Greet Created' : remove ? 'Meet & Greet Deleted' : 'Meet & Greet Updated',
+      dogName:target[1],bookingType:'Meet & Greet',reference:sheet.getName()+'!A'+(remove ? row : result.row),
+      summary:target[1]+' · '+dates[0],before:previous,after:result.booking,source:data.action === 'update_meet_greet_schedule' ? 'Calendar Drag' : 'Web App'});
+    return result;
+  } finally {lock.releaseLock();}
+}
+
+function meetPgValues_(data,before,width) {
+  var values = before ? before.slice() : Array(width).fill('');
+  if (!before) {
+    values[0] = new Date();
+    values[11] = 'Meet & Greet';
+  }
+  if (data.action !== 'update_meet_greet_schedule') {
+    if (!String(data.dogName || '').trim()) throw new Error('Pet name is required.');
+    values[1] = String(data.dogName).trim();
+    values[2] = String(data.breed || '').trim();
+    if (data.ownerName !== undefined) values[5] = String(data.ownerName || '').trim();
+    if (data.phone !== undefined) values[6] = String(data.phone || '').trim();
+  }
+  if (!before || data.startDate !== undefined) values[3] = values[4] = normalizeMeetGreetEditDate_(data.startDate);
+  else {
+    values[3] = normalizeDateValue_(values[3]);
+    values[4] = normalizeDateValue_(values[4] || values[3]);
+  }
+  if (data.time !== undefined) {
+    var time = String(data.time).trim();
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('Enter a valid Meet & Greet time.');
+    var notes = String(values[9] || '').trim(), oldTime = /\b(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*(?:AM|PM)\b)?/i;
+    values[9] = oldTime.test(notes) ? notes.replace(oldTime,time) :
+      'Meet & Greet scheduled at '+time+(notes ? '\n'+notes : '');
+  } else if (data.notes !== undefined) values[9] = String(data.notes || '');
+  if ([1,2,5,6,9].some(function(index) {return String(values[index]).charAt(0) === '=';})) {
+    throw new Error('Meet & Greet fields cannot start with a formula.');
+  }
+  return values;
 }
