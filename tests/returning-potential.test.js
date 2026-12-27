@@ -55,7 +55,7 @@ function fixture({ targetOwner = 'Darwin', conflictingDestination = false } = {}
     logAuditEvent_() {},
     PropertiesService: {getScriptProperties: () => ({getProperty: () => null})}
   };
-  vm.runInNewContext(code, globals);
+  vm.runInNewContext(fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8')+code, globals);
   return { rows, careWrites, run: () => globals.linkReturningPotential_(sheet, rows, request), care: () => care, bookingWrites: () => bookingWrites };
 }
 

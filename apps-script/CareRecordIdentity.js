@@ -231,6 +231,11 @@ function assertCareRecordWriteIdentity_(sheet, data) {
   var row = resolved.row ? resolved.row.rowNumber : findBelongingsRow_(sheet, resolved.identity.stayKey);
   if (row < 0) throw new Error('Care write blocked: the uniquely identified Care row was not found.');
   var hasIdentityColumns = ensureCareRecordIdentityHeadersForWrite_(sheet, careRecordIdentityWritesEnabled_());
-  if (careRecordIdentityWritesEnabled_() && hasIdentityColumns) sheet.getRange(row, getBelongingsHeaders_().length + 1, 1, 2).setValues([[resolved.identity.stayId, resolved.identity.dogId]]);
+  if (careRecordIdentityWritesEnabled_() && hasIdentityColumns) {
+    var columns = getBelongingsHeaders_().length, ids = {};
+    ids[columns+1] = resolved.identity.stayId;
+    ids[columns+2] = resolved.identity.dogId;
+    carePgWrite_('care',sheet,row,ids);
+  }
   return { row: row, identity: resolved.identity };
 }

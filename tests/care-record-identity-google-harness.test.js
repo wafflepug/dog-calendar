@@ -123,7 +123,8 @@ function runHarness({ projectId = 'synthetic-script-id', spreadsheetId = 'synthe
     Date, console
   };
   vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync('apps-script/CareRecordIdentity.js', 'utf8') + '\n' + harness, sandbox);
+  vm.runInContext(fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8') + '\n' +
+    fs.readFileSync('apps-script/CareRecordIdentity.js', 'utf8') + '\n' + harness, sandbox);
   sandbox.CARE_ID_TEST_CONFIG_ = {
     spreadsheetId, scriptId: 'synthetic-script-id',
     productionSpreadsheetIds: ['known-production-spreadsheet-id'],

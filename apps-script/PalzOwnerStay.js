@@ -30,7 +30,7 @@ function palzOwnerStayIssue_(payload, id) {
   if (matches.length > 1 || matches.some(function(entry){return entry.row[1] !== id.dogId;})) throw new Error('Owner link identity needs review.');
   var current = matches[0];
   if (payload.operation === 'revoke') {
-    if (current) sheet.getRange(current.index,3,1,PALZ_OWNER_STAY_HEADERS_.length-2).clearContent();
+    if (current) carePgWrite_('links',sheet,current.index,[id.stayId,id.dogId,'','','','','','','','']);
     return {};
   }
   if (payload.operation === 'link_status') return {active:!!(current && current.row[2] && Number(current.row[3]) > Date.now())};
@@ -44,7 +44,7 @@ function palzOwnerStayIssue_(payload, id) {
   var row = [id.stayId,id.dogId,palzOwnerStayHash_(token),expires,JSON.stringify(note),intake].concat(chunks);
   var index = current ? current.index : sheet.getLastRow()+1;
   if (index > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(),1);
-  sheet.getRange(index,1,1,row.length).setValues([row]);
+  carePgWrite_('links',sheet,index,row);
   return {token:token,expires:expires};
 }
 
@@ -69,8 +69,7 @@ function palzOwnerHandoverRequest_(id, next) {
     .filter(function(entry) { return entry.row[0] === id.stayId; }) : [];
   if (matches.length > 1 || matches.some(function(entry) { return entry.row[1] !== id.dogId; })) throw new Error('Handover request identity needs review.');
   if (!next) return matches.length ? JSON.parse(matches[0].row[2]) : null;
-  if (matches.length) sheet.getRange(matches[0].index,1,1,3).setValues([[id.stayId,id.dogId,JSON.stringify(next)]]);
-  else sheet.appendRow([id.stayId,id.dogId,JSON.stringify(next)]);
+  carePgWrite_('requests',sheet,matches.length ? matches[0].index : 0,[id.stayId,id.dogId,JSON.stringify(next)]);
   return next;
 }
 
@@ -237,6 +236,7 @@ function palzOwnerStayResponse_(action, raw) {
     if (action === 'palz_operator') privateSalesAuthorize_(payload.key);
     lock = LockService.getScriptLock();
     lock.waitLock(15000);
+    carePgLockHeld_ = true;
     if (action === 'palz_operator' && payload.operation === 'care_identity_audit') {
       return jsonResponse_({result:'success',value:palzCareIdentityAudit_()});
     }
@@ -256,7 +256,7 @@ function palzOwnerStayResponse_(action, raw) {
     return jsonResponse_({result:'success',value:result});
   } catch (error) {
     return jsonResponse_({result:'error',error:action === 'owner_stay' && !/^This stay|^Choose|^Handover|^Same-day|^Drop-off|^Pickup/.test(error.message) ? 'The stay link could not be loaded or updated.' : error.message});
-  } finally { if (lock && lock.hasLock()) lock.releaseLock(); }
+  } finally { carePgLockHeld_ = false; if (lock && lock.hasLock()) lock.releaseLock(); }
 }
 
 function palzPrearrivalChecks_() {

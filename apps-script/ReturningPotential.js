@@ -83,8 +83,10 @@ function linkReturningPotential_(sheet, rows, data) {
       intakeAttributes: merged, intakeAttributesSource: existing.intakeAttributesSource || 'Copied from previous stay',
       riskFlags: Object.assign({}, sourceCare.riskFlags || {}, existing.riskFlags || {})
     });
-    if (primary && !existing.dogPhoto) destination.getRange(saved, 30).setValue(JSON.stringify(primary));
-    if (gallery.length && !(existing.dogPhotoGallery || []).length) destination.getRange(saved, 33).setValue(JSON.stringify(gallery));
+    var media = {};
+    if (primary && !existing.dogPhoto) media[30] = JSON.stringify(primary);
+    if (gallery.length && !(existing.dogPhotoGallery || []).length) media[33] = JSON.stringify(gallery);
+    if (Object.keys(media).length) carePgWrite_('care',destination,saved,media);
   }
   if (!alreadyLinked) {
     logAuditEvent_({

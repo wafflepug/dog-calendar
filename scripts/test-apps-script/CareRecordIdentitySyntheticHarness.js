@@ -281,9 +281,7 @@ function migrateBelongingsIdentityForGuest_(
       (oldMatches[0].dogId && oldMatches[0].dogId !== bookingProof.identity.dogId) ||
       (identityState.byKey[newStayKey] || []).length) return false;
 
-  belongingsSheet.getRange(row, 1).setValue(new Date());
-  belongingsSheet.getRange(row, 2).setValue(newStayKey);
-  belongingsSheet.getRange(row, 3).setValue(String(newDogName || "").trim());
+  carePgWrite_('care',belongingsSheet,row,{1:new Date(),2:newStayKey,3:String(newDogName || '').trim()});
 
   return true;
 }

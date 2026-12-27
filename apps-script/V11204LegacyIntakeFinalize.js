@@ -125,12 +125,12 @@ function finalizeLegacyIntakeForSelectedBookingV11204(payload) {
   var remaining = Array.isArray(plan.conflicts) ? plan.conflicts : [];
   var finalStatus = remaining.length ? 'Review Required' : 'Complete';
 
-  legacySheet.getRange(record.row, 2).setValue(new Date());
-  legacySheet.getRange(record.row, 4).setValue(finalStayKey);
-  legacySheet.getRange(record.row, 5).setValue(finalDogName);
-  legacySheet.getRange(record.row, 20).setValue(JSON.stringify(mergedApplied));
-  legacySheet.getRange(record.row, 21).setValue(JSON.stringify(remaining));
-  legacySheet.getRange(record.row, 22).setValue(finalStatus);
+  carePgWrite_('legacy',legacySheet,record.row,{2:new Date(),
+    4:finalStayKey,
+    5:finalDogName,
+    20:JSON.stringify(mergedApplied),
+    21:JSON.stringify(remaining),
+    22:finalStatus});
 
   var changedFields = []
     .concat(Array.isArray(applyResult.changedFields) ? applyResult.changedFields : [])

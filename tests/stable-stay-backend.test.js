@@ -178,6 +178,7 @@ function makeHarness(options = {}) {
     };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'SitterPlanning.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'BookingWritesPostgres.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'MasterPetsPostgres.js'), 'utf8'), sandbox);
   const loaded = `${helperSource}\n${code.slice(wrapperStart, wrapperEnd)}\n${code.slice(createStart, createEnd)}\n${code.slice(updateLookupStart, updateLookupEnd)}\n${code.slice(updateStart, updateEnd)}\n` +
@@ -655,9 +656,20 @@ function postgresBookingHarness(options = {}) {
     }
     if (sql.startsWith('INSERT INTO palz_booking_writes.revisions')) {
       assert.equal(h.lockHeld,true);
+      if (sql.includes('jsonb_to_recordset')) {
+        return JSON.parse(args[1]).map(entry=>{
+          assert.ok(!journal.some(item=>item.epoch===args[0] && item.mutation_id===entry.id));
+          journal.push({epoch:args[0],mutation_id:entry.id,stay_id:entry.stay,plan:entry.payload});
+          return {mutation_id:entry.id};
+        });
+      }
       assert.ok(!journal.some(item=>item.epoch===args[0] && item.mutation_id===args[1]));
       journal.push({epoch:args[0],mutation_id:args[1],stay_id:args[2],plan:args[3]});
       return [{mutation_id:args[1]}];
+    }
+    if (sql.includes('left(mutation_id')) {
+      const rows = journal.filter(row=>row.epoch===args[0] && (!args[1] || row.mutation_id.startsWith(args[1])));
+      return args[1] ? rows.slice(-1) : rows;
     }
     if (sql.includes(' AS plan FROM')) return journal.filter(row=>row.epoch===args[0] && (!args[1]||row.mutation_id===args[1]));
     throw Error('Unexpected PostgreSQL query');
@@ -665,6 +677,83 @@ function postgresBookingHarness(options = {}) {
   // The live sheet already has stable identity columns before booking cutover.
   ctx.stableStayHeadersV11225_(h.bookings,true);
   return {...h,journal};
+}
+
+{
+  const {sandbox:ctx,ss,props,journal} = postgresBookingHarness({actualCore:true});
+  const read = name=>fs.readFileSync('apps-script/'+name+'.js','utf8');
+  vm.runInContext(['PalzOwnerStay','BelongingsReturns','CareRecordIdentity'].map(read).join('\n'),ctx);
+  vm.runInContext(code.slice(code.indexOf('var INTAKE_HEADERS_'),code.indexOf('function getIntakeSubmissionReceiptsSheet_'))+
+    code.slice(code.indexOf('var LEGACY_INTAKE_HEADERS_'),code.indexOf('var GEMINI_LEGACY_INTAKE_MODEL_DEFAULT_'))+
+    code.slice(code.indexOf('var BELONGINGS_ITEM_CONFIG_'),code.indexOf('var INTAKE_ATTRIBUTE_CONFIG_'))+
+    code.slice(code.indexOf('function getBelongingsHeaders_'),code.indexOf('function getBelongingsSheet_')),ctx);
+  ctx.palzPrivateWorkbook_ = ()=>ss;
+  const add = (name,header)=> {
+    const sheet=ss.insertSheet(name);
+    sheet.getSheetId=()=>name;
+    sheet.getMaxRows=()=>100;
+    sheet.appendRow(header);
+    return sheet;
+  };
+  const times = add('Stay_Handover_Times',['Stay ID','Dog ID','Times JSON','Revision']);
+  const requests=add('Owner_Handover_Requests',['Stay ID','Dog ID','Request JSON']);
+  const dogId='00000000-0000-4000-8000-000000000555';
+  const booking={stayId:stayA,dogId,stayKey:'sample',startDate:'2027-01-01',endDate:'2027-01-02'};
+  const id={...booking,booking};
+  ctx.careRoutineLogResolveStay_=()=>id;
+  ctx.recordStayReviewChange_=()=>{};
+  ctx.palzOwnerHandoverState_=()=>({canEdit:true,canEditDropoff:true});
+  times.appendRow([stayA,dogId,'{"dropoffTime":"08:00","pickupTime":"15:00"}','r1']);
+  times.appendRow([stayB,dogId,'{"dropoffTime":"09:00","pickupTime":"16:00"}','r2']);
+  const other=times.rows[2].slice();
+  ctx.cutoverLiveHandoverPostgres();
+  ctx.saveSitterHandover_({...id,expectedRevision:'r1',dropoffTime:'10:00',pickupTime:'15:00'});
+  ctx.saveIntakeHandoverTimes_(id,{dropOffTime:'11:00'},'r1');
+  assert.equal(ctx.sitterHandoverRead_(id).times.dropoffTime,'10:00');
+  const request=ctx.palzOwnerHandoverRequest_(id);
+  assert.equal(request.status,'pending');
+  assert.equal(ctx.palzOwnerHandoverReview_({operation:'handover_approve',requestId:request.id},id).times.dropoffTime,'11:00');
+  assert.equal(ctx.verifyLiveHandoverPostgres().matches,true);
+  assert.deepEqual(times.rows[2],other);
+  assert.equal(JSON.parse(requests.rows[1][2]).status,'approved');
+  const intake=add('Dog_Intake_Records',ctx.INTAKE_HEADERS_);
+  const legacy=add('Legacy_Intake_Documents',ctx.LEGACY_INTAKE_HEADERS_);
+  const care=add('Pet_Belongings',ctx.getBelongingsHeaders_());
+  const returns=add('Stay_Belongings_Returns',ctx.BELONGINGS_RETURN_HEADERS_);
+  const receipts=add('Intake_Submission_Receipts',ctx.INTAKE_SUBMISSION_RECEIPT_HEADERS_);
+  const links=add('Owner_Stay_Links',ctx.PALZ_OWNER_STAY_HEADERS_);
+  const cells=Array(20).fill('');
+  cells[4]='sample-intake-token'; cells[18]=stayA; cells[19]=dogId;
+  intake.appendRow(cells);
+  ctx.cutoverLiveCareRecordsPostgres();
+  ctx.carePgWrite_('intake',intake,2,{4:'Complete',14:'{"food":"sample"}',15:'pdf-ref',17:'signature-ref'});
+  ctx.carePgWrite_('receipts',receipts,0,[new Date(),new Date(),'hash','submission','digest','Complete',stayA,dogId]);
+  ctx.carePgWrite_('legacy',legacy,0,[new Date(),new Date(),'document','sample']);
+  ctx.carePgWrite_('links',links,0,[stayA,dogId,'sample-hash',123,'""','sample-intake-token']);
+  ctx.carePgWrite_('returns',returns,0,[stayA,dogId,'{"blanket":true}']);
+  ctx.carePgWrite_('care',care,2,{2:'sample',6:true,7:'blue',25:true,31:'{"feedingTimes":"8am"}'});
+  ctx.carePgWrite_('care',care,2,{24:'["bag"]',30:'"primary"',33:'["primary","other"]',34:'["stay"]'});
+  assert.equal(ctx.verifyLiveCareRecordsPostgres().matches,true);
+  assert.equal(intake.rows[1][4],cells[4]);
+  assert.equal(care.rows[1][30],'{"feedingTimes":"8am"}');
+  const project=ctx.carePgProjection_;
+  ctx.carePgProjection_=()=>{throw Error('Interrupted after commit');};
+  assert.throws(()=>ctx.carePgWrite_('care',care,2,{30:'"other"',33:'["other","primary"]'}),/Interrupted/);
+  ctx.carePgProjection_=project;
+  assert.throws(()=>ctx.carePgWrite_('care',care,2,{7:'red'}),/paused/);
+  care.rows[1][6]='competing';
+  assert.throws(()=>ctx.rollbackLiveCareRecordsToSheets(),/competing/);
+  assert.equal(care.rows[1][6],'competing');
+  care.rows[1][6]='blue';
+  assert.equal(ctx.rollbackLiveCareRecordsToSheets().mode,'sheets');
+  assert.equal(care.rows[1][29],'"other"');
+  assert.equal(care.rows[1][24],true);
+  assert.equal(care.rows[1][23],'["bag"]');
+  assert.equal(ctx.verifyLiveHandoverPostgres().mode,'postgres');
+  assert.equal(ctx.rollbackLiveHandoverToSheets().mode,'sheets');
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'sheets');
+  assert.equal(props.has('PALZ_CARE_RECORDS_STORAGE_PENDING'),false);
+  assert.ok(journal.length>10);
 }
 
 {

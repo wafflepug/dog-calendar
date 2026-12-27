@@ -167,9 +167,7 @@ function seedDogStayPhotoFromMasterV11208_(data, persistedMaster) {
   );
 
   /* Pet_Belongings columns 30/33 are primary dog photo / gallery JSON. */
-  sheet.getRange(row, 30).setValue(JSON.stringify(primary));
-  sheet.getRange(row, 33).setValue(JSON.stringify(gallery));
-  sheet.getRange(row, 1).setValue(new Date());
+  carePgWrite_('care',sheet,row,{1:new Date(),30:JSON.stringify(primary),33:JSON.stringify(gallery)});
 
   touchWaffleDataVersion_('directory');
 
@@ -237,9 +235,7 @@ function seedDogStayPhotoForConfirmedBookingV11208_(data) {
       .concat(usableDogPhotoGalleryV11208_(source && source.photoGallery)),
     primary
   );
-  sheet.getRange(row, 30).setValue(JSON.stringify(primary));
-  sheet.getRange(row, 33).setValue(JSON.stringify(gallery));
-  sheet.getRange(row, 1).setValue(new Date());
+  carePgWrite_('care',sheet,row,{1:new Date(),30:JSON.stringify(primary),33:JSON.stringify(gallery)});
   touchWaffleDataVersion_('directory');
   return { applied:true, reason:'selected-dog-photo-inherited', primaryPhoto:primary, photoGallery:gallery };
 }
