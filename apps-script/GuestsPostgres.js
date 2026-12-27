@@ -10,6 +10,10 @@ function getGuestsPostgres_(data) {
   if (!enabled() || !/^[a-f0-9]{64}$/.test(password) || !/^[a-f0-9]{64}$/.test(encryptionKey)) return fallback;
 
   try {
+    var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,true,function() {
+      return bookingRecordGuests_(roster);
+    }) : fallback;
     var day = todayPostgresToday_();
     var version = todayPostgresVersions_(properties);
     var current = function() {

@@ -1,0 +1,408 @@
+// Full, encrypted booking, pet and operations records. The append-only booking
+// role is reused. The care journal supplies the current intake and media rows.
+var BOOKING_RECORDS_KEY_ = 'PALZ_BOOKING_RECORDS_STORAGE';
+var bookingRecordView_ = null;
+
+function bookingRecordsStore_() {
+  var props = PropertiesService.getScriptProperties(), raw = props.getProperty(BOOKING_RECORDS_KEY_);
+  if (!raw) return null;
+  var store = JSON.parse(raw);
+  if (!validStayIdV11225_(store.epoch) || !['postgres','rollback'].includes(store.mode)) {
+    throw new Error('Booking record settings need review.');
+  }
+  return store;
+}
+
+function bookingRecordTables_() {
+  var bookings = getTargetSheet_(), book = bookings.getParent(), props = PropertiesService.getScriptProperties();
+  var pets = book.getSheetByName((props.getProperty('DOG_MASTER_SHEET_NAME') || 'Dog_Master_Profiles').trim());
+  var ops = book.getSheetByName((props.getProperty('STAY_OPERATIONS_SHEET_NAME') || 'Stay_Operations').trim());
+  if (!pets || !ops || !bookings.getLastRow() || !pets.getLastRow() || !ops.getLastRow()) {
+    throw new Error('The booking, pet or operations worksheet is missing.');
+  }
+  return {bookings:bookings,pets:pets,operations:ops};
+}
+
+function bookingRecordGrid_(sheet) {
+  var range = sheet.getRange(1,1,sheet.getLastRow(),sheet.getLastColumn());
+  if (range.getFormulas().some(function(row){return row.some(Boolean);})) {
+    throw new Error('Review formulas in '+sheet.getName()+' before migrating.');
+  }
+  return range.getValues().map(carePgCells_);
+}
+
+function bookingRecordValidate_(kind,grid) {
+  var header = grid[0].map(function(value){return String(value).trim().toLowerCase();});
+  var key = kind === 'bookings' ? header.indexOf('stay id') : kind === 'pets' ? header.indexOf('master key') : -1;
+  if (kind === 'bookings' && (header[1] !== 'dog name' || header[3] !== 'start date' || header[11] !== 'booking type' ||
+      header.indexOf('dog id') < 0 || header.indexOf('last stay mutation id') < 0)) throw new Error('Booking layout needs review.');
+  if (kind === 'pets' && JSON.stringify(grid[0]) !== JSON.stringify(getDogMasterHeaders_())) throw new Error('Pet layout needs review.');
+  if (kind === 'operations' && header.indexOf('stay key') < 0) throw new Error('Operation layout needs review.');
+  if (kind !== 'operations' && (key < 0 || header.indexOf(header[key]) !== header.lastIndexOf(header[key]))) {
+    throw new Error('Booking or pet key is ambiguous.');
+  }
+  var seen = new Set();
+  grid.slice(1).forEach(function(row) {
+    if (row.length !== header.length) throw new Error('Record width changed.');
+    if (key < 0) return;
+    var value = String(row[key] || '').trim().toLowerCase();
+    if (kind === 'bookings' && !value) return; // Legacy appointments without a Stay ID.
+    if (!value || seen.has(value) || (kind === 'bookings' && !validStayIdV11225_(value))) {
+      throw new Error('Check duplicate or invalid '+kind+' identities.');
+    }
+    seen.add(value);
+  });
+}
+
+function bookingRecordProof_(grids) {
+  var result = {};
+  Object.keys(grids).forEach(function(kind){
+    var grid = grids[kind];
+    bookingRecordValidate_(kind,grid);
+    result[kind] = {rows:grid.length-1,fingerprint:canonicalStayMutationPayloadV11225_(grid)};
+  });
+  return result;
+}
+
+function bookingRecordSource_(tables) {
+  var grids = {};
+  Object.keys(tables).forEach(function(kind){grids[kind] = bookingRecordGrid_(tables[kind]);});
+  return grids;
+}
+
+function bookingRecordLatest_(store,kind) {
+  var entries = bookingPgQuery_(
+    "SELECT DISTINCT ON (split_part(mutation_id,'_',2)) mutation_id,public.pgp_sym_decrypt(payload,$3) AS plan "+
+    "FROM palz_booking_writes.revisions WHERE epoch=$1 AND ($2::text IS NULL OR split_part(mutation_id,'_',2)=$2) "+
+    "ORDER BY split_part(mutation_id,'_',2),seq DESC",[store.epoch,kind || null]);
+  var latest = {};
+  entries.forEach(function(entry) {
+    var data = JSON.parse(entry.plan);
+    if (!store.targets[data.kind] || data.id !== entry.mutation_id || data.id.indexOf('grid_'+data.kind+'_') !== 0 ||
+        !Array.isArray(data.grid) || data.fingerprint !== canonicalStayMutationPayloadV11225_(data.grid)) {
+      throw new Error('Could not verify the PostgreSQL record revision.');
+    }
+    latest[data.kind] = data;
+  });
+  var result = {};
+  (kind ? [kind] : Object.keys(store.targets)).forEach(function(name) {
+    if (!latest[name]) throw new Error('Missing PostgreSQL record checkpoint.');
+    result[name] = latest[name];
+  });
+  return result;
+}
+
+function bookingRecordCommit_(store,kind,grid,operation) {
+  var id = 'grid_'+kind+'_'+Utilities.getUuid();
+  var data = {id:id,kind:kind,grid:grid,operation:operation,fingerprint:canonicalStayMutationPayloadV11225_(grid)};
+  var result = bookingPgQuery_(
+    "INSERT INTO palz_booking_writes.revisions(epoch,mutation_id,stay_id,payload) "+
+    "VALUES ($1,$2,$1,public.pgp_sym_encrypt($3,$4,'cipher-algo=aes256,compress-algo=1')) RETURNING mutation_id",
+    [store.epoch,id,JSON.stringify(data)]);
+  if (result.length !== 1 || result[0].mutation_id !== id) throw new Error('Booking record commit did not verify.');
+  return data;
+}
+
+function bookingRecordCheckTarget_(store,kind,sheet) {
+  var target = store.targets[kind];
+  if (!target || target.name !== sheet.getName() || target.sheetId !== sheet.getSheetId() ||
+      store.bookId !== sheet.getParent().getId()) throw new Error('The record worksheet changed.');
+}
+
+function bookingRecordRestoreCells_(cells) {
+  return cells.map(function(cell){return cell && typeof cell === 'object' ? new Date(cell.date) : cell;});
+}
+
+function bookingRecordProject_(sheet,plan) {
+  var op = plan.operation;
+  var current = bookingRecordGrid_(sheet);
+  if (JSON.stringify(current) === JSON.stringify(plan.grid)) return;
+  if (!op || canonicalStayMutationPayloadV11225_(current) !== op.before) {
+    throw new Error('A competing booking or pet edit was kept. Review the pending revision.');
+  }
+  if (op.type === 'delete') sheet.deleteRow(op.row);
+  else if (op.type === 'append') sheet.appendRow(bookingRecordRestoreCells_(plan.grid[op.row-1]));
+  else {
+    var cells = bookingRecordRestoreCells_(plan.grid[op.row-1]);
+    sheet.getRange(op.row,1,1,cells.length).setValues([cells]);
+  }
+  SpreadsheetApp.flush();
+  if (JSON.stringify(bookingRecordGrid_(sheet)) !== JSON.stringify(plan.grid)) {
+    throw new Error('Booking record readback failed. Writes remain paused.');
+  }
+}
+
+// All writers use the same lock as the existing booking receipts. A failure
+// between commit and projection leaves a durable fence and a replayable plan.
+function bookingRecordWrite_(kind,sheet,row,changes,fromForm) {
+  var store = bookingRecordsStore_();
+  if (!store) {
+    if (changes === null) return sheet.deleteRow(row);
+    if (!row) return sheet.appendRow(changes);
+    if (Array.isArray(changes)) return sheet.getRange(row,1,1,changes.length).setValues([changes]);
+    Object.keys(changes).forEach(function(col){sheet.getRange(row,col).setValue(changes[col]);});
+    return;
+  }
+  if (!carePgLockHeld_ && !(typeof WAFFLE_V11225_RECEIPT_LOCK_HELD_ !== 'undefined' && WAFFLE_V11225_RECEIPT_LOCK_HELD_) &&
+      !(typeof WAFFLE_STAY_OPERATIONS_LOCK_HELD_V11226_ !== 'undefined' && WAFFLE_STAY_OPERATIONS_LOCK_HELD_V11226_)) {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) throw new Error('Another booking update is in progress.');
+    carePgLockHeld_ = true;
+    try {return bookingRecordWrite_(kind,sheet,row,changes,fromForm);}
+    finally {carePgLockHeld_ = false;lock.releaseLock();}
+  }
+  var props = PropertiesService.getScriptProperties(), pendingKey = BOOKING_RECORDS_KEY_+'_PENDING';
+  if (store.mode !== 'postgres' || props.getProperty(pendingKey)) throw new Error('Booking records are paused for verification.');
+  bookingRecordCheckTarget_(store,kind,sheet);
+  var prior = bookingRecordLatest_(store,kind)[kind], grid = prior.grid;
+  var current = bookingRecordGrid_(sheet);
+  // Sheets can add an empty optional column or receive one form response.
+  var width = grid[0].length;
+  if (current[0].length > width && current.slice(1).every(function(line){
+    return line.slice(width).every(function(cell){return cell === '';});
+  })) {
+    grid[0] = grid[0].concat(current[0].slice(width));
+    grid.slice(1).forEach(function(line){while (line.length < grid[0].length) line.push('');});
+  }
+  if (fromForm && kind === 'bookings' && row === grid.length+1 && current.length === row) {
+    grid.push(current[row-1].slice());
+  }
+  if (JSON.stringify(grid) !== JSON.stringify(current)) throw new Error('The worksheet differs from PostgreSQL. Refresh before editing.');
+  var type = changes === null ? 'delete' : !row ? 'append' : 'edit';
+  row = row || grid.length+1;
+  if (row < 2 || row > grid.length+1 || (type === 'delete' && row > grid.length)) throw new Error('Invalid booking row.');
+  if (row === grid.length+1) type = 'append';
+  if (type === 'delete') grid.splice(row-1,1);
+  else {
+    var values = type === 'append' ? Array(grid[0].length).fill('') : grid[row-1].slice();
+    if (Array.isArray(changes)) changes.forEach(function(value,index){values[index]=value;});
+    else Object.keys(changes).forEach(function(col){values[Number(col)-1]=changes[col];});
+    grid[row-1] = carePgCells_(values);
+  }
+  bookingRecordValidate_(kind,grid);
+  if (JSON.stringify(grid) === JSON.stringify(current)) return;
+  props.setProperty(pendingKey,JSON.stringify({kind:kind,prior:prior.id}));
+  var plan = bookingRecordCommit_(store,kind,grid,{type:type,row:row,before:canonicalStayMutationPayloadV11225_(current),prior:prior.id});
+  bookingRecordProject_(sheet,plan);
+  props.deleteProperty(pendingKey);
+}
+
+function bookingRecordCompare_(store,tables) {
+  var latest = bookingRecordLatest_(store), grids = {};
+  Object.keys(tables).forEach(function(kind){
+    bookingRecordCheckTarget_(store,kind,tables[kind]);
+    grids[kind] = latest[kind].grid;
+  });
+  var proof = bookingRecordProof_(bookingRecordSource_(tables));
+  if (JSON.stringify(proof) !== JSON.stringify(bookingRecordProof_(grids))) {
+    throw new Error('Booking and pet records differ from the Sheets projection.');
+  }
+  return proof;
+}
+
+function verifyLiveBookingRecordsPostgres() {
+  return bookingPgOwnerLock_(function(props) {
+    bookingPgPreflight_();
+    var store = bookingRecordsStore_(), tables = bookingRecordTables_();
+    var result = {mode:store ? store.mode : 'sheets',pending:!!props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING'),
+      source:store ? bookingRecordCompare_(store,tables) : bookingRecordProof_(bookingRecordSource_(tables))};
+    var care = carePgSettings_('records'), careTables = carePgTables_('records');
+    if (care.mode !== 'postgres' || props.getProperty(care.key+'_PENDING')) throw new Error('Care records need verification.');
+    carePgCheckTables_(care,careTables);
+    var saved = carePgProof_(carePgSavedRows_(care,careTables));
+    if (JSON.stringify(saved) !== JSON.stringify(carePgProof_(carePgSnapshot_(careTables)))) throw new Error('Care projection differs.');
+    result.care = saved.counts;
+    if (store) {
+      result.rollbackReady = !result.pending;
+      result.readers = bookingRecordVerifyReaders_(store);
+      if (store.mode === 'postgres' && [getTodayPostgres_(),getGuestsPostgres_({roster:'active'}),
+          getGuestsPostgres_({roster:'past'}),getCalendarPostgres_()].some(function(response){return response.source !== 'postgres';})) {
+        throw new Error('A live reader fell back to Sheets.');
+      }
+    }
+    console.log(JSON.stringify(result));
+    return result;
+  });
+}
+
+function cutoverLiveBookingRecordsPostgres() {
+  return bookingPgOwnerLock_(function(props) {
+    if (bookingRecordsStore_() || props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING')) throw new Error('Booking records already active.');
+    bookingPgPreflight_();
+    var tables = bookingRecordTables_(), grids = bookingRecordSource_(tables), baseline = bookingRecordProof_(grids);
+    var store = {mode:'postgres',epoch:Utilities.getUuid(),targets:{},bookId:tables.bookings.getParent().getId(),
+      timezone:tables.bookings.getParent().getSpreadsheetTimeZone()};
+    Object.keys(tables).forEach(function(kind) {
+      store.targets[kind] = {name:tables[kind].getName(),sheetId:tables[kind].getSheetId()};
+    });
+    bookingPgQuery_("INSERT INTO palz_booking_writes.epochs VALUES ($1,public.pgp_sym_encrypt($2,$3,'cipher-algo=aes256')) RETURNING epoch",
+      [store.epoch,JSON.stringify(store.targets)]);
+    Object.keys(grids).forEach(function(kind){bookingRecordCommit_(store,kind,grids[kind],null);});
+    if (JSON.stringify(baseline) !== JSON.stringify(bookingRecordCompare_(store,tables))) throw new Error('Booking records changed during cutover.');
+    var readers = bookingRecordVerifyReaders_(store);
+    touchWaffleDataVersion_("directory");
+    touchWaffleDataVersion_("calendar");
+    props.setProperty(BOOKING_RECORDS_KEY_,JSON.stringify(store));
+    var result = {mode:'postgres',source:baseline,readers:readers,rollbackReady:true};
+    console.log(JSON.stringify(result));
+    return result;
+  });
+}
+
+function rollbackLiveBookingRecordsToSheets() {
+  return bookingPgOwnerLock_(function(props) {
+    var store = bookingRecordsStore_();
+    if (!store) return {mode:'sheets'};
+    store.mode = 'rollback';
+    props.setProperty(BOOKING_RECORDS_KEY_,JSON.stringify(store));
+    var tables = bookingRecordTables_(), pendingKey = BOOKING_RECORDS_KEY_+'_PENDING';
+    var pending = JSON.parse(props.getProperty(pendingKey) || 'null');
+    if (pending) {
+      var plan = bookingRecordLatest_(store,pending.kind)[pending.kind];
+      bookingRecordCheckTarget_(store,pending.kind,tables[pending.kind]);
+      if (plan.id !== pending.prior) {
+        if (!plan.operation || plan.operation.prior !== pending.prior) throw new Error('Unexpected pending booking revision.');
+        bookingRecordProject_(tables[pending.kind],plan);
+      }
+    }
+    var proof = bookingRecordCompare_(store,tables);
+    props.deleteProperty(pendingKey);
+    props.deleteProperty(BOOKING_RECORDS_KEY_);
+    touchWaffleDataVersion_('directory');
+    touchWaffleDataVersion_('calendar');
+    return {mode:'sheets',verified:proof};
+  });
+}
+
+// Read-only data adapter for the existing roster and identity builders. No
+// writes, sheet creation or cache refreshes are available inside this view.
+function bookingRecordViewFor_(store,includeCare) {
+  var latest = bookingRecordLatest_(store), sheets = {}, byId = {};
+  var book = {
+    getId:function(){return store.bookId;},
+    getSpreadsheetTimeZone:function(){return store.timezone;},
+    getSheetByName:function(name){return sheets[name] || null;},
+    getSheetById:function(id){return byId[id] || null;}
+  };
+  function add(name,id,grid) {
+    var rows = grid.map(bookingRecordRestoreCells_);
+    function range(row,col,height,width) {
+      var data = rows.slice(row-1,row-1+(height || 1)).map(function(line) {
+        return line.slice(col-1,col-1+(width || 1));
+      });
+      function display(value) {
+        return value instanceof Date ? Utilities.formatDate(value,store.timezone,'yyyy-MM-dd') : String(value == null ? '' : value);
+      }
+      return {
+        getValues:function(){return data;},
+        getDisplayValues:function(){return data.map(function(line){return line.map(display);});},
+        getValue:function(){return data[0][0];},
+        getDisplayValue:function(){return display(data[0][0]);}
+      };
+    }
+    var sheet = {
+      getName:function(){return name;},getSheetId:function(){return id;},getParent:function(){return book;},
+      getLastRow:function(){return rows.length;},getLastColumn:function(){return rows[0].length;},
+      getMaxColumns:function(){return rows[0].length;},getRange:range,
+      getDataRange:function(){return range(1,1,rows.length,rows[0].length);}
+    };
+    sheets[name] = sheet;
+    if (id !== null) byId[id] = sheet;
+  }
+  Object.keys(latest).forEach(function(kind){
+    var target = store.targets[kind];
+    add(target.name,target.sheetId,latest[kind].grid);
+  });
+  if (includeCare) {
+    var care = carePgSettings_('records');
+    if (care.mode !== 'postgres') throw new Error('Care records unavailable.');
+    var headers = {care:getBelongingsHeaders_(),intake:INTAKE_HEADERS_,legacy:LEGACY_INTAKE_HEADERS_};
+    var grids = {care:[headers.care],intake:[headers.intake],legacy:[headers.legacy]};
+    var records = bookingPgQuery_(
+      "SELECT DISTINCT ON (split_part(mutation_id,'_',2),split_part(mutation_id,'_',3)) "+
+      "mutation_id,public.pgp_sym_decrypt(payload,$2) AS plan FROM palz_booking_writes.revisions "+
+      "WHERE epoch=$1 AND split_part(mutation_id,'_',2) IN ('care','intake','legacy') "+
+      "ORDER BY split_part(mutation_id,'_',2),split_part(mutation_id,'_',3),seq DESC",[care.epoch]);
+    records.forEach(function(record) {
+      var plan = JSON.parse(record.plan), grid = grids[plan.kind];
+      if (!grid || plan.id !== record.mutation_id || plan.row < 2 || grid[plan.row-1] ||
+          plan.id.indexOf(carePgPrefix_(plan.kind,plan.row)) !== 0) throw new Error('Care record identity conflict.');
+      if (plan.kind === 'care' && plan.cells.length === headers.care.length+2) {
+        grid[0] = headers.care.concat([CARE_RECORD_STAY_ID_HEADER_,CARE_RECORD_DOG_ID_HEADER_]);
+      }
+      grid[plan.row-1] = plan.cells;
+    });
+    Object.keys(grids).forEach(function(kind) {
+      var grid = grids[kind];
+      for (var i=1;i<grid.length;i++) {
+        if (!grid[i] || grid[i].length !== grid[0].length) throw new Error('Missing or incomplete care record.');
+      }
+      add(care.targets[kind][1],care.targets[kind][2],grid);
+    });
+  }
+  return book;
+}
+
+function bookingRecordRead_(store,includeCare,build) {
+  var props = PropertiesService.getScriptProperties();
+  function version() {
+    if (props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') ||
+        (includeCare && props.getProperty('PALZ_CARE_RECORDS_STORAGE_PENDING'))) {
+      throw new Error('Records are awaiting projection.');
+    }
+    return todayPostgresVersions_(props);
+  }
+  var baseline = version();
+  var previous = bookingRecordView_;
+  try {
+    bookingRecordView_ = bookingRecordViewFor_(store,includeCare);
+    var result = build();
+    if (baseline !== version()) throw new Error('Records changed during the read.');
+    return result;
+  } finally {bookingRecordView_ = previous;}
+}
+
+function bookingRecordToday_() {
+  var sheet = getTargetSheet_(), rows = sheet.getDataRange().getValues();
+  var operations = readStayOperations_(null,{sheet:sheet,rows:rows});
+  return {result:'success',source:'postgres',payload:projectPostgresToday_(rows,operations,todayPostgresToday_(),Date.now())};
+}
+
+function bookingRecordGuests_(roster) {
+  var payload = roster === 'past' ? getPastGuestDirectoryPayload_({rosterOnly:true}) : getGuestDirectoryPayload_(true);
+  return Object.assign({},payload,{result:'success',source:'postgres',capturedAt:Date.now()});
+}
+
+function bookingRecordCalendar_() {
+  var rows = getTargetSheet_().getDataRange().getDisplayValues();
+  var csv = rows.map(function(row) {
+    return row.map(function(value){return '"'+value.replace(/"/g,'""')+'"';}).join(',');
+  }).join('\r\n');
+  return {result:'success',source:'postgres',capturedAt:Date.now(),csv:csv,potentialStays:readPotentialStayRecords_()};
+}
+
+function bookingRecordVerifyReaders_(store) {
+  var props = PropertiesService.getScriptProperties();
+  ['TODAY','GUESTS','CALENDAR'].forEach(function(name) {
+    if (props.getProperty('PALZ_'+name+'_POSTGRES_ENABLED') !== 'true') throw new Error(name+' reader is disabled.');
+  });
+  return bookingRecordRead_(store,true,function() {
+    var today = bookingRecordToday_(), active = bookingRecordGuests_('active'), past = bookingRecordGuests_('past');
+    var calendar = bookingRecordCalendar_();
+    if (!today.payload.bookings || !active.bookings || !past.bookings || !calendar.csv || !calendar.potentialStays) throw new Error('A record reader failed.');
+    return {today:today.payload.bookings.length,active:active.bookings.length,past:past.bookings.length,
+      potential:calendar.potentialStays.length,calendarRows:getTargetSheet_().getLastRow()-1};
+  });
+}
+
+function bookingRecordRoute_(data,build) {
+  var actions = ['get_guest_directory','get_past_guest_directory','get_guest_profile','get_guest_belongings',
+    'get_dog_history','get_dog_master_profile','get_potential_stays','get_belongings','get_intake_statuses',
+    'get_legacy_intake_statuses','get_stay_operations','list_dog_identities','get_returning_guest_prefill'];
+  if (!actions.includes(data.action) || data.verifySavedStatus === true) return build();
+  try {
+    var store = bookingRecordsStore_();
+    if (store && store.mode === 'postgres') return bookingRecordRead_(store,true,build);
+  } catch (_) { /* Fall back to the verified Sheets projection. */ }
+  return build();
+}

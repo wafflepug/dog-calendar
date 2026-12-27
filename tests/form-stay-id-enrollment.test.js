@@ -34,6 +34,7 @@ function fixture(row) {
     }
   };
   const sandbox = {
+    PropertiesService: {getScriptProperties:()=>({getProperty:()=>null})},
     getTargetSheet_: () => sheet,
     LockService: { getScriptLock: () => ({ tryLock() { if(locked) return false; locked=true; return true; }, releaseLock() { locked=false; } }) },
     Utilities: { getUuid: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12,'0')}` },
@@ -41,6 +42,7 @@ function fixture(row) {
     normalizeDateValue_: value => value instanceof Date ? value.toISOString().slice(0,10) : String(value || '').slice(0,10)
   };
   vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync('apps-script/BookingRecordsPostgres.js','utf8'),sandbox);
   vm.runInContext(`${stable}\n${code.slice(start,end)}`, sandbox);
   return { sheet, enroll: sandbox.enrollFormBookingStayIdV11225_ };
 }

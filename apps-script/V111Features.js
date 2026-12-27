@@ -45,7 +45,9 @@ function storeWaffleRequestSource_(sheet, row, value) {
   if (!source || !sheet || Number(row || 0) < 2) return "";
 
   var column = getWaffleRequestSourceColumn_(sheet, true);
-  sheet.getRange(Number(row), column).setValue(source);
+  var fields = {};
+  fields[column] = source;
+  bookingRecordWrite_('bookings',sheet,Number(row),fields);
   return source;
 }
 

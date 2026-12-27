@@ -78,7 +78,8 @@ function ensureStableStayIdV11225_(sheet, rowNumber) {
   var id = String(sheet.getRange(rowNumber, cols.stayId).getValue() || '').trim();
   if (!id) {
     id = Utilities.getUuid();
-    sheet.getRange(rowNumber, cols.stayId).setValue(id);
+    var fields = {}; fields[cols.stayId] = id;
+    bookingRecordWrite_('bookings',sheet,rowNumber,fields);
   }
   if (!validStayIdV11225_(id)) throw new Error('Stored Stay ID is malformed; booking changes are blocked.');
   return id.toLowerCase();
@@ -86,7 +87,8 @@ function ensureStableStayIdV11225_(sheet, rowNumber) {
 
 function setStableStayMutationMarkerV11225_(sheet, rowNumber, mutationId) {
   var cols = stableStayHeadersV11225_(sheet, true);
-  sheet.getRange(rowNumber, cols.mutationId).setValue(String(mutationId || '').trim());
+  var fields = {}; fields[cols.mutationId] = String(mutationId || '').trim();
+  bookingRecordWrite_('bookings',sheet,rowNumber,fields);
 }
 
 function updateStableStayRowV11225_(sheet, rowNumber, changes, mutationId) {
@@ -101,7 +103,7 @@ function updateStableStayRowV11225_(sheet, rowNumber, changes, mutationId) {
     row[Number(column) - 1] = changes[column];
   });
   if (mutationId) row[cols.mutationId - 1] = String(mutationId);
-  sheet.getRange(rowNumber, 1, 1, width).setValues([row]);
+  bookingRecordWrite_('bookings',sheet,rowNumber,row);
 }
 
 function isConfirmedStayBookingTypeV11225_(value) {
@@ -342,7 +344,7 @@ function appendStableStayRowV11225_(sheet, rowData, stayId, mutationId) {
   data[cols.mutationId - 1] = String(mutationId || '');
   data[6] = String(data[6] == null ? "" : data[6]);
   phoneTextCell_(sheet, sheet.getLastRow()+1, 7);
-  sheet.appendRow(data);
+  bookingRecordWrite_('bookings',sheet,0,data);
   return { row: sheet.getLastRow(), stayId: data[cols.stayId - 1] };
 }
 
@@ -381,7 +383,8 @@ function backfillStableStayIdsV11225_(options) {
       var id = Utilities.getUuid();
       id = String(id).toLowerCase();
       if (!validStayIdV11225_(id) || seen[id]) throw new Error('Could not generate a unique Stay ID; backfill stopped.');
-      sheet.getRange(i + 1, cols.stayId).setValue(id);
+      var fields = {}; fields[cols.stayId] = id;
+      bookingRecordWrite_('bookings',sheet,i+1,fields);
       seen[id] = true;
       assigned++;
     }

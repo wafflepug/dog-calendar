@@ -559,8 +559,8 @@ function setStayOperationalStatusV11226_(data, status) {
       }
       values.forEach(function(value, index) { row[schema.map[valueNames[index].toLowerCase()] - 1] = value; });
       row[schema.stayId - 1] = target.stayId;
-      if (rowNumber > 0) sh.getRange(rowNumber, 1, 1, width).setValues([row]);
-      else { sh.appendRow(row); rowNumber = sh.getLastRow(); }
+      bookingRecordWrite_('operations',sh,rowNumber > 0 ? rowNumber : 0,row);
+      if (rowNumber < 2) rowNumber = sh.getLastRow();
     }
     markTiming('writeMs');
     var record = finishStayOperationalStatusV11226_(data,target.booking,savedValues,existing,markTiming);
@@ -614,7 +614,8 @@ function bindLegacyStayOperationToIdV11226_(sheet, oldStayKey, bookingRow, stayI
     throw new Error('Legacy stay operations have ambiguous ownership. Review those records before changing or deleting this booking.');
   }
   schema = stayOperationHeaderMapV11226_(ops, true);
-  ops.getRange(matching[0].row, schema.stayId).setValue(stayId);
+  var fields = {}; fields[schema.stayId] = stayId;
+  bookingRecordWrite_('operations',ops,matching[0].row,fields);
   return true;
 }
 
@@ -644,7 +645,7 @@ function syncStayOperationBookingDetailsV11226_(booking, operation) {
   Object.keys(details).forEach(function(field) {
     if (schema.map[field]) row[schema.map[field] - 1] = details[field];
   });
-  if (row.some(function(value, index) { return value !== previous[index]; })) range.setValues([row]);
+  if (row.some(function(value, index) { return value !== previous[index]; })) bookingRecordWrite_('operations',sheet,operation.row,row);
 }
 
 /* These assignments intentionally follow the legacy V11.2.17 assignments. */

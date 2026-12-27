@@ -41,6 +41,8 @@ function fixture() {
     auditMeetGreetScheduleText_: () => 'fixture', logAuditEvent_: event => audits.push(event),
     findStayRowByIdV11225_: () => 2
   });
+  context.PropertiesService = {getScriptProperties:()=>({getProperty:()=>null})};
+  vm.runInContext(fs.readFileSync("apps-script/BookingRecordsPostgres.js","utf8"),context);
   vm.runInContext(code.slice(helpersStart, helpersEnd) +
     '\nfunction update(data) { const result = {result:"success"}; if (false) {}\n' +
     code.slice(editStart, editEnd) + '\nreturn result; }', context);

@@ -457,6 +457,7 @@
       if (profileCacheIdentity(card) !== identity || profileStayKey(card) !== stayKey) return;
       const response = await sendPayloadToAppsScript({
         action: 'update_request_source',
+        stayId: String(record.stayId || record.identity?.stayId || card.dataset.directoryStayId || ''),
         stayKey,
         dogName: String(record.dogName || card.dataset.directoryDogName || card.dataset.dogName || ''),
         requestSource

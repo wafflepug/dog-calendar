@@ -89,8 +89,8 @@ function stayOpPgProject_(store,sheet,schema,rowNumber,booking,plan) {
       else if (value.charAt(0) === '=') value = "'" + value;
       row[column-1] = value;
     });
-    if (range) range.setValues([row]);
-    else {sheet.appendRow(row);rowNumber = sheet.getLastRow();}
+    bookingRecordWrite_('operations',sheet,rowNumber > 0 ? rowNumber : 0,row);
+    if (rowNumber < 2) rowNumber = sheet.getLastRow();
     SpreadsheetApp.flush();
   }
   if (!stayOpPgEqual_(stayOpPgReadRow_(sheet,rowNumber,layout),expected,false)) {

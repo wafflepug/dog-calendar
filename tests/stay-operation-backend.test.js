@@ -68,6 +68,7 @@ function harness(bookings, operations) {
     _held(value) { held = value; }, _tries() { return tries; }, _bookings: bookingSheet, _ops: ops
   };
   vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync('apps-script/BookingRecordsPostgres.js','utf8'),sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'SitterPlanning.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'BookingWritesPostgres.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'RemindersPostgres.js'), 'utf8'), sandbox);
