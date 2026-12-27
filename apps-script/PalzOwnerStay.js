@@ -4,8 +4,26 @@ function palzOwnerStayHash_(token) {
   return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,token));
 }
 
+// Preserve an existing owner workbook. A care-only installation can use a
+// restricted workbook without provisioning the sales ledger or access key.
+function palzOwnerCareWorkbook_(create) {
+  var props = PropertiesService.getScriptProperties(), key = 'PALZ_OWNER_CARE_SPREADSHEET_ID';
+  var id = props.getProperty(key);
+  if (!id && props.getProperty('PALZ_SALES_SPREADSHEET_ID')) return palzPrivateWorkbook_();
+  if (!id && !create) return null;
+  var book = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.create('Palz Stay · Private owner care');
+  if (book.getId() === getTargetSheet_().getParent().getId() ||
+      DriveApp.getFileById(book.getId()).getSharingAccess() !== DriveApp.Access.PRIVATE) {
+    throw new Error('Owner care requires a separate restricted workbook.');
+  }
+  if (!id) props.setProperty(key,book.getId());
+  return book;
+}
+
 function palzOwnerStaySheet_(write) {
-  var book = palzPrivateWorkbook_(), sheet = book.getSheetByName('Owner_Stay_Links');
+  var book = palzOwnerCareWorkbook_(false);
+  if (!book) throw new Error('Owner stay links have not been configured.');
+  var sheet = book.getSheetByName('Owner_Stay_Links');
   if (!sheet && write) sheet = book.insertSheet('Owner_Stay_Links');
   if (sheet && !sheet.getLastRow() && write) sheet.appendRow(PALZ_OWNER_STAY_HEADERS_);
   if (sheet && sheet.getLastRow() &&
@@ -49,7 +67,9 @@ function palzOwnerStayIssue_(payload, id) {
 }
 
 function palzOwnerHandoverSheet_(write) {
-  var book = palzPrivateWorkbook_();
+  var book = palzOwnerCareWorkbook_(false);
+  if (!book && !write) return null;
+  if (!book) throw new Error('Owner handovers have not been configured.');
   var sheet = book.getSheetByName('Owner_Handover_Requests');
   var headers = ['Stay ID','Dog ID','Request JSON'];
   if (!sheet && write) {

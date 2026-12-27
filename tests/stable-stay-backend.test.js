@@ -687,7 +687,7 @@ function postgresBookingHarness(options = {}) {
     code.slice(code.indexOf('var LEGACY_INTAKE_HEADERS_'),code.indexOf('var GEMINI_LEGACY_INTAKE_MODEL_DEFAULT_'))+
     code.slice(code.indexOf('var BELONGINGS_ITEM_CONFIG_'),code.indexOf('var INTAKE_ATTRIBUTE_CONFIG_'))+
     code.slice(code.indexOf('function getBelongingsHeaders_'),code.indexOf('function getBelongingsSheet_')),ctx);
-  ctx.palzPrivateWorkbook_ = ()=>ss;
+  ctx.palzOwnerCareWorkbook_ = ()=>ss;
   const add = (name,header)=> {
     const sheet=ss.insertSheet(name);
     sheet.getSheetId=()=>name;
