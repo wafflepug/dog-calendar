@@ -93,14 +93,14 @@ function sitterHandoverTimesMatch_(first, second) {
 function writeSitterHandover_(identity, previous, times, actor) {
   var sheet = sitterHandoverSheet_(true);
   var revision = Utilities.getUuid();
-  sheet.getRange(previous.row || sheet.getLastRow() + 1, 1, 1, 4)
-    .setValues([[identity.stayId, identity.dogId, JSON.stringify(times), revision]]);
+  carePgWrite_('times',sheet,previous.row || sheet.getLastRow()+1,
+    [identity.stayId, identity.dogId, JSON.stringify(times), revision]);
   recordStayReviewChange_(identity.stayId, identity.dogId, identity.booking?.dogName, "Handover times", previous.times, times, {dropoffTime:"Drop-off time",pickupTime:"Pick-up time"}, actor ? "Owner intake" : "Handover", actor);
   return {stayId:identity.stayId, dogId:identity.dogId, times:times, revision:revision};
 }
 
 // Called while the intake receipt holds the script lock for the verified stay.
-function saveIntakeHandoverTimes_(identity, answers) {
+function saveIntakeHandoverTimes_(identity, answers, expectedRevision) {
   var dropoff = sitterTime_(answers.dropOffTime);
   var pickup = sitterTime_(answers.pickUpTime);
   if (!dropoff && !pickup) return;
@@ -111,6 +111,16 @@ function saveIntakeHandoverTimes_(identity, answers) {
     pickupTime: pickup || previous.times.pickupTime
   };
   if (!sitterHandoverTimesMatch_(previous.times, times)) {
+    if (expectedRevision !== undefined && previous.revision !== expectedRevision) {
+      // Preserve a sitter edit made while the PDF was being generated.
+      var request = palzOwnerHandoverRequest_(identity);
+      if (!request || request.status !== 'pending') {
+        palzOwnerHandoverRequest_(identity,{id:Utilities.getUuid(),status:'pending',
+          baseRevision:previous.revision,startDate:identity.booking.startDate,
+          endDate:identity.booking.endDate,times:times});
+      }
+      return;
+    }
     writeSitterHandover_(identity, previous, times, "Owner");
   }
 }

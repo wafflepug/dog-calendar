@@ -40,7 +40,7 @@ function fixture({ bookingRows = [], careKeys = [key], identityHeaders = false, 
     getTargetSheet_: () => ({ getDataRange: () => ({ getValues: () => bookingRows }) }),
     findBelongingsRow_: (sh, k) => { const matches = values.map((r, i) => r[1] === k ? i + 1 : -1).filter(i => i > 1); return matches[0] || -1; }
   };
-  vm.runInNewContext(fs.readFileSync('apps-script/CareRecordIdentity.js', 'utf8') + '\nthis.state=readCareRecordIdentityState_;this.resolve=resolveCareRecordIdentityForWrite_;this.assertWrite=assertCareRecordWriteIdentity_;', sandbox);
+  vm.runInNewContext(fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8')+'\n'+fs.readFileSync('apps-script/CareRecordIdentity.js', 'utf8') + '\nthis.state=readCareRecordIdentityState_;this.resolve=resolveCareRecordIdentityForWrite_;this.assertWrite=assertCareRecordWriteIdentity_;', sandbox);
   return { ...sandbox, sheet, values, writes };
 }
 
@@ -142,7 +142,7 @@ test('date-key carry-forward uses pre-mutation Stay proof for legacy and enrolle
   };
   const bookingRows = [bookingHeaders, ['', 'Milo', '', '2026-10-05', '2026-10-07', '', '', '', '', '', '', '', dogId, stayId]];
   const sandbox = {
-    PropertiesService: { getScriptProperties: () => ({ getProperty: () => 'Pet_Belongings' }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: key => key === 'BELONGINGS_SHEET_NAME' ? 'Pet_Belongings' : null }) },
     getBelongingsHeaders_: () => headers,
     getTargetSheet_: () => ({ getDataRange: () => ({ getValues: () => bookingRows }) }),
     makeGuestStayKey_: (name, start, end) => `${String(name).toLowerCase()}|${start}|${end}`,
@@ -150,7 +150,7 @@ test('date-key carry-forward uses pre-mutation Stay proof for legacy and enrolle
     findBelongingsRow_: () => 2,
     Date
   };
-  vm.runInNewContext(`${fs.readFileSync('apps-script/CareRecordIdentity.js', 'utf8')}\n${backend.slice(backend.indexOf('function migrateBelongingsIdentityForGuest_('), backend.indexOf('\nfunction findBookingRow_(', backend.indexOf('function migrateBelongingsIdentityForGuest_(')))}\nthis.migrate=migrateBelongingsIdentityForGuest_;`, sandbox);
+  vm.runInNewContext(`${fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8')+'\n'+fs.readFileSync('apps-script/CareRecordIdentity.js', 'utf8')}\n${backend.slice(backend.indexOf('function migrateBelongingsIdentityForGuest_('), backend.indexOf('\nfunction findBookingRow_(', backend.indexOf('function migrateBelongingsIdentityForGuest_(')))}\nthis.migrate=migrateBelongingsIdentityForGuest_;`, sandbox);
   const spreadsheet = { getSheetByName: () => careSheet };
   assert.equal(sandbox.migrate(spreadsheet, oldKey, newKey, 'Milo', stayId), true);
   assert.equal(careRow[1], newKey);

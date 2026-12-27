@@ -94,7 +94,8 @@ test('confirmed UUID photo seed preserves stay photos, inherits the exact master
     touchWaffleDataVersion_: () => {}, normalizeV108DogPhotoGallery_: (gallery, primary) => gallery.concat(primary ? [primary] : []),
     Session: { getScriptTimeZone: () => 'Australia/Sydney' }
   };
-  vm.runInNewContext(photoSource, sandbox);
+  sandbox.PropertiesService = {getScriptProperties:()=>({getProperty:()=>null})};
+  vm.runInNewContext(fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8')+photoSource, sandbox);
   const preserved = sandbox.seedDogStayPhotoForConfirmedBookingV11208_({ dogId, stayKey, dogName: 'Luna', breed: 'Pug' });
   assert.equal(preserved.reason, 'stay-photo-present');
   assert.equal(currentPhoto.id, 'stay-upload');

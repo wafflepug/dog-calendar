@@ -4524,9 +4524,11 @@ function copyV108PreviousProfile_(dogName, dogId, newStayKey, startDate, endDate
   if (!records.length) return {copied:false};
   var previous = records[0];
   var row = upsertBelongingsRecord_(getBelongingsSheet_(),{stayKey:newStayKey,dogName:dogName,startDate:startDate,endDate:endDate,riskFlags:previous.riskFlags||{},intakeAttributes:previous.intakeAttributes||{},intakeAttributesSource:"Copied from previous stay"});
-  if (previous.dogPhoto) sheet.getRange(row,30).setValue(JSON.stringify(previous.dogPhoto));
+  var media = {};
+  if (previous.dogPhoto) media[30] = JSON.stringify(previous.dogPhoto);
   var gallery = normalizeV108DogPhotoGallery_(previous.dogPhotoGallery || [], previous.dogPhoto || null);
-  if (gallery.length) sheet.getRange(row,33).setValue(JSON.stringify(gallery));
+  if (gallery.length) media[33] = JSON.stringify(gallery);
+  if (Object.keys(media).length) carePgWrite_('care',sheet,row,media);
   return {copied:true,sourceStayKey:previous.stayKey};
 }
 
@@ -4792,7 +4794,7 @@ function setV108PrimaryDogPhoto_(data) {
   var gallery=normalizeV108DogPhotoGallery_(parseV108DogPhotoGalleryJson_(sheet.getRange(row,33).getValue()),current);
   var selected=gallery.filter(function(p){return String(p.id||"")===photoId;})[0];
   if (!selected) throw new Error("Selected dog photo was not found.");
-  sheet.getRange(row,30).setValue(JSON.stringify(selected)); sheet.getRange(row,1).setValue(new Date());
+  carePgWrite_('care',sheet,row,{1:new Date(),30:JSON.stringify(selected)});
   return {result:"success",action:"set_primary_dog_photo",photo:selected,gallery:gallery};
 }
 
@@ -4807,7 +4809,7 @@ function deleteV108DogPhoto_(data) {
   if (!removed) throw new Error("Selected dog photo was not found.");
   gallery=gallery.filter(function(p){return String(p.id||"")!==photoId;});
   var next=(current && String(current.id||"")===photoId)?(gallery.length?gallery[gallery.length-1]:null):current;
-  sheet.getRange(row,30).setValue(next?JSON.stringify(next):""); sheet.getRange(row,33).setValue(JSON.stringify(gallery)); sheet.getRange(row,1).setValue(new Date());
+  carePgWrite_('care',sheet,row,{1:new Date(),30:next ? JSON.stringify(next) : '',33:JSON.stringify(gallery)});
   try { DriveApp.getFileById(photoId).setTrashed(true); } catch (_) {}
   return {result:"success",action:"delete_dog_photo",photo:next,gallery:gallery};
 }
@@ -4821,7 +4823,7 @@ function reorderV108DogPhotos_(data) {
   var gallery=normalizeV108DogPhotoGallery_(parseV108DogPhotoGalleryJson_(sheet.getRange(row,33).getValue()),current), byId={};
   gallery.forEach(function(p){byId[String(p.id||"")]=p;});
   var reordered=[]; ids.forEach(function(id){if(byId[id]){reordered.push(byId[id]);delete byId[id];}}); Object.keys(byId).forEach(function(id){reordered.push(byId[id]);});
-  sheet.getRange(row,33).setValue(JSON.stringify(reordered)); sheet.getRange(row,1).setValue(new Date());
+  carePgWrite_('care',sheet,row,{1:new Date(),33:JSON.stringify(reordered)});
   return {result:"success",action:"reorder_dog_photos",gallery:reordered};
 }
 
@@ -5274,7 +5276,7 @@ function deleteStayPhoto_(data){
   var sh=getBelongingsSheet_(), row=findBelongingsRow_(sh,stayKey); if(row===-1)throw new Error("The stay media record was not found.");
   row=assertCareRecordWriteIdentity_(sh,data).row;
   var photos=parseStayPhotosJson_(sh.getRange(row,34).getValue()), removed=photos.filter(function(p){return String(p.id||"")===photoId;})[0]; photos=photos.filter(function(p){return String(p.id||"")!==photoId;});
-  sh.getRange(row,34).setValue(JSON.stringify(photos));sh.getRange(row,1).setValue(new Date()); if(removed){try{DriveApp.getFileById(photoId).setTrashed(true);}catch(_){}}
+  carePgWrite_('care',sh,row,{1:new Date(),34:JSON.stringify(photos)}); if(removed){try{DriveApp.getFileById(photoId).setTrashed(true);}catch(_){}}
   touchWaffleDataVersion_("directory"); logAuditEvent_({category:"Photos",action:"Stay Photo Deleted",dogName:String(sh.getRange(row,3).getDisplayValue()||""),bookingType:"Boarding",reference:stayKey,summary:"A stay photo was deleted.",changedFields:["Stay Photos"],before:removed||null,after:{remaining:photos.length},source:"Web App"});
   return {stayKey:stayKey,photos:photos};
 }
@@ -6067,8 +6069,7 @@ function processSheetAction_(data) {
       var photo = saveBelongingsPhoto_(data);
       var currentPhotos = parsePhotosJson_(photoSheet.getRange(photoRow, 24).getValue());
       currentPhotos.push(photo);
-      photoSheet.getRange(photoRow, 24).setValue(JSON.stringify(currentPhotos));
-      photoSheet.getRange(photoRow, 1).setValue(new Date());
+      carePgWrite_('care',photoSheet,photoRow,{1:new Date(),24:JSON.stringify(currentPhotos)});
 
       result.row = photoRow;
       result.photo = photo;
@@ -6124,14 +6125,13 @@ function processSheetAction_(data) {
         throw new Error("Photo could not be found in this belongings record.");
       }
 
+      carePgWrite_('care',deletePhotoSheet,deletePhotoRow,{1:new Date(),24:JSON.stringify(photosAfterDelete)});
       try {
         DriveApp.getFileById(deletePhotoId).setTrashed(true);
       } catch (driveDeleteError) {
         // Keep the database consistent even if the Drive file was already removed.
       }
 
-      deletePhotoSheet.getRange(deletePhotoRow, 24).setValue(JSON.stringify(photosAfterDelete));
-      deletePhotoSheet.getRange(deletePhotoRow, 1).setValue(new Date());
       result.row = deletePhotoRow;
       result.photoId = deletePhotoId;
 
@@ -10465,23 +10465,7 @@ function processStoredLegacyIntakeWithGemini_(
     );
   }
 
-  legacySheet
-    .getRange(
-      record.row,
-      22
-    )
-    .setValue(
-      "Processing"
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      2
-    )
-    .setValue(
-      new Date()
-    );
+  carePgWrite_('legacy',legacySheet,record.row,{2:new Date(),22:'Processing'});
 
   var pdfFile =
     DriveApp.getFileById(
@@ -10565,93 +10549,11 @@ function processStoredLegacyIntakeWithGemini_(
     );
   }
 
-  legacySheet
-    .getRange(
-      record.row,
-      2
-    )
-    .setValue(
-      new Date()
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      4
-    )
-    .setValue(
-      finalStayKey
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      5
-    )
-    .setValue(
-      finalDogName
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      17
-    )
-    .setValue(
-      "Gemini API · " +
-      extractionResult.model
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      18
-    )
-    .setValue(
-      ""
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      19
-    )
-    .setValue(
-      JSON.stringify(
-        extraction
-      )
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      20
-    )
-    .setValue(
-      JSON.stringify(
-        mergedApplied
-      )
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      21
-    )
-    .setValue(
-      JSON.stringify(
-        plan.conflicts
-      )
-    );
-
-  legacySheet
-    .getRange(
-      record.row,
-      22
-    )
-    .setValue(
-      finalStatus
-    );
+  carePgWrite_('legacy',legacySheet,record.row,{
+    2:new Date(),4:finalStayKey,5:finalDogName,17:"Gemini API · "+extractionResult.model,
+    18:"",19:JSON.stringify(extraction),20:JSON.stringify(mergedApplied),
+    21:JSON.stringify(plan.conflicts),22:finalStatus
+  });
 
   logAuditEvent_({
     category:
@@ -10921,47 +10823,10 @@ function applyLegacyIntakeConflictResolutionsFromHtml(
       applyResult
     );
 
-  sheet
-    .getRange(
-      record.row,
-      2
-    )
-    .setValue(
-      new Date()
-    );
-
-  sheet
-    .getRange(
-      record.row,
-      20
-    )
-    .setValue(
-      JSON.stringify(
-        mergedApplied
-      )
-    );
-
-  sheet
-    .getRange(
-      record.row,
-      21
-    )
-    .setValue(
-      JSON.stringify(
-        remaining
-      )
-    );
-
-  sheet
-    .getRange(
-      record.row,
-      22
-    )
-    .setValue(
-      remaining.length
-        ? "Review Required"
-        : "Complete"
-    );
+  carePgWrite_('legacy',sheet,record.row,{
+    2:new Date(),20:JSON.stringify(mergedApplied),21:JSON.stringify(remaining),
+    22:remaining.length ? "Review Required" : "Complete"
+  });
 
   return {
     result:
@@ -11216,7 +11081,7 @@ function saveLegacyIntakeFromHtml(payload) {
     getLegacyIntakeSheet_();
 
   phoneTextCell_(legacySheet, legacySheet.getLastRow()+1, 10);
-  legacySheet.appendRow([
+  carePgWrite_('legacy',legacySheet,0,[
     now,
     now,
     documentId,
@@ -11299,23 +11164,7 @@ function saveLegacyIntakeFromHtml(payload) {
       );
 
     if (stored) {
-      legacySheet
-        .getRange(
-          stored.row,
-          2
-        )
-        .setValue(
-          new Date()
-        );
-
-      legacySheet
-        .getRange(
-          stored.row,
-          22
-        )
-        .setValue(
-          "AI Failed"
-        );
+      carePgWrite_('legacy',legacySheet,stored.row,{2:new Date(),22:'AI Failed'});
     }
 
     logAuditEvent_({
@@ -11436,38 +11285,12 @@ function reassignLegacyIntakeFromHtml(payload) {
 
   var now = new Date();
 
-  legacySheet.getRange(existing.row, 2)
-    .setValue(now);
-
-  legacySheet.getRange(existing.row, 4)
-    .setValue(stayKey);
-
-  legacySheet.getRange(existing.row, 5)
-    .setValue(booking.dogName || "");
-
-  legacySheet.getRange(existing.row, 6)
-    .setValue(booking.breed || "");
-
-  legacySheet.getRange(existing.row, 7)
-    .setValue(booking.startDate || "");
-
-  legacySheet.getRange(existing.row, 8)
-    .setValue(booking.endDate || "");
-
-  legacySheet.getRange(existing.row, 9)
-    .setValue(booking.ownerName || "");
-
-  phoneTextCell_(legacySheet, existing.row, 10)
-    .setValue(String(booking.phone || ""));
-
-  legacySheet.getRange(existing.row, 14)
-    .setValue(0);
-
-  legacySheet.getRange(existing.row, 15)
-    .setValue("Manual reassignment");
-
-  legacySheet.getRange(existing.row, 16)
-    .setValue(bookingMatch.row);
+  phoneTextCell_(legacySheet, existing.row, 10);
+  carePgWrite_('legacy',legacySheet,existing.row,{
+    2:now,4:stayKey,5:booking.dogName || "",6:booking.breed || "",7:booking.startDate || "",
+    8:booking.endDate || "",9:booking.ownerName || "",10:String(booking.phone || ""),
+    14:0,15:"Manual reassignment",16:bookingMatch.row
+  });
 
   try {
     if (existing.pdfFileId) {
@@ -11597,26 +11420,18 @@ function migrateIntakeIdentitiesForGuest_(
 
         var rowNumber = index + 2;
 
-        digitalSheet.getRange(rowNumber, 2)
-          .setValue(new Date());
-
-        digitalSheet.getRange(rowNumber, 6)
-          .setValue(newStayKey);
-
-        digitalSheet.getRange(rowNumber, 8)
-          .setValue(newDogName);
-
-        digitalSheet.getRange(rowNumber, 7).setValue(migration.after.bookingType || "Boarding");
-        digitalSheet.getRange(rowNumber, 10).setValue(migration.after.startDate);
-        digitalSheet.getRange(rowNumber, 11).setValue(migration.after.endDate);
-        digitalSheet.getRange(rowNumber, 18).setValue(migration.row);
-        digitalSheet.getRange(rowNumber, 19).setValue(migration.after.stayId);
-        digitalSheet.getRange(rowNumber, 20).setValue(migration.dogId);
+        carePgWrite_('intake',digitalSheet,rowNumber,{
+          2:new Date(),6:newStayKey,7:migration.after.bookingType || "Boarding",8:newDogName,
+          10:migration.after.startDate,11:migration.after.endDate,18:migration.row,
+          19:migration.after.stayId,20:migration.dogId
+        });
 
         digitalMigrated++;
       });
     }
-  } catch (_) {}
+  } catch (error) {
+    if (carePgSettings_('records').mode !== 'sheets') throw error;
+  }
 
   try {
     var legacySheet =
@@ -11642,19 +11457,14 @@ function migrateIntakeIdentitiesForGuest_(
 
         var rowNumber = index + 2;
 
-        legacySheet.getRange(rowNumber, 2)
-          .setValue(new Date());
-
-        legacySheet.getRange(rowNumber, 4)
-          .setValue(newStayKey);
-
-        legacySheet.getRange(rowNumber, 5)
-          .setValue(newDogName);
+        carePgWrite_('legacy',legacySheet,rowNumber,{2:new Date(),4:newStayKey,5:newDogName});
 
         legacyMigrated++;
       });
     }
-  } catch (_) {}
+  } catch (error) {
+    if (carePgSettings_('records').mode !== 'sheets') throw error;
+  }
 
   return {
     digital: digitalMigrated,
@@ -11800,11 +11610,8 @@ function writeIntakeSubmissionReceipt_(sheet, receipt) {
     receipt.submittedAt,
     receipt.profilePhotoStatus || ""
   ];
-  if (receipt.row) sheet.getRange(receipt.row, 1, 1, INTAKE_SUBMISSION_RECEIPT_HEADERS_.length).setValues([values]);
-  else {
-    sheet.appendRow(values);
-    receipt.row = sheet.getLastRow();
-  }
+  carePgWrite_('receipts',sheet,receipt.row,values);
+  if (!receipt.row) receipt.row = sheet.getLastRow();
   return receipt;
 }
 
@@ -12365,18 +12172,12 @@ function syncIntakeRecordForBooking_(mainSheet, bookingRow, dogId) {
   }
   if (matches.length !== 1) return { updated: false, reason: matches.length ? "ambiguous-existing-forms" : "no-proven-existing-form" };
   var record = matches[0], row = record.row, stayKey = makeGuestStayKey_(booking.dogName, booking.startDate, booking.endDate);
-  intakeSheet.getRange(row, 2).setValue(new Date());
-  intakeSheet.getRange(row, 6).setValue(stayKey);
-  intakeSheet.getRange(row, 7).setValue(booking.bookingType || "Boarding");
-  intakeSheet.getRange(row, 8).setValue(booking.dogName || "");
-  intakeSheet.getRange(row, 9).setValue(booking.breed || "");
-  intakeSheet.getRange(row, 10).setValue(booking.startDate || "");
-  intakeSheet.getRange(row, 11).setValue(booking.endDate || "");
-  intakeSheet.getRange(row, 12).setValue(booking.ownerName || "");
-  phoneTextCell_(intakeSheet, row, 13).setValue(String(booking.phone || ""));
-  intakeSheet.getRange(row, 18).setValue(bookingRow);
-  intakeSheet.getRange(row, 19).setValue(booking.stayId);
-  intakeSheet.getRange(row, 20).setValue(dogId);
+  phoneTextCell_(intakeSheet, row, 13);
+  carePgWrite_('intake',intakeSheet,row,{
+    2:new Date(),6:stayKey,7:booking.bookingType || "Boarding",8:booking.dogName || "",
+    9:booking.breed || "",10:booking.startDate || "",11:booking.endDate || "",
+    12:booking.ownerName || "",13:String(booking.phone || ""),18:bookingRow,19:booking.stayId,20:dogId
+  });
   return { updated: true, row: row };
 }
 
@@ -12444,21 +12245,15 @@ function createIntakeLinkForBooking_(mainSheet, rows, data) {
   var now = new Date();
 
   if (existing) {
-    intakeSheet.getRange(existing.row, 2).setValue(now);
-    intakeSheet.getRange(existing.row, 6).setValue(stayKey);
-    intakeSheet.getRange(existing.row, 7).setValue(booking.bookingType || "Boarding");
-    intakeSheet.getRange(existing.row, 8).setValue(booking.dogName || "");
-    intakeSheet.getRange(existing.row, 9).setValue(booking.breed || "");
-    intakeSheet.getRange(existing.row, 10).setValue(booking.startDate || "");
-    intakeSheet.getRange(existing.row, 11).setValue(booking.endDate || "");
-    intakeSheet.getRange(existing.row, 12).setValue(booking.ownerName || "");
-    phoneTextCell_(intakeSheet, existing.row, 13).setValue(String(booking.phone || ""));
-    intakeSheet.getRange(existing.row, 18).setValue(bookingRow);
-    intakeSheet.getRange(existing.row, 19).setValue(booking.stayId);
-    intakeSheet.getRange(existing.row, 20).setValue(bookingDogId);
+    phoneTextCell_(intakeSheet, existing.row, 13);
+    carePgWrite_('intake',intakeSheet,existing.row,{
+      2:now,6:stayKey,7:booking.bookingType || "Boarding",8:booking.dogName || "",
+      9:booking.breed || "",10:booking.startDate || "",11:booking.endDate || "",
+      12:booking.ownerName || "",13:String(booking.phone || ""),18:bookingRow,19:booking.stayId,20:bookingDogId
+    });
   } else {
     phoneTextCell_(intakeSheet, intakeSheet.getLastRow()+1, 13);
-    intakeSheet.appendRow([
+    carePgWrite_('intake',intakeSheet,0,[
       now,
       now,
       "",
@@ -12956,16 +12751,9 @@ function ensureIntakeBelongingsFlags_(
     });
   } else {
     row = assertCareRecordWriteIdentity_(sheet, { stayKey: stayKey }).row;
-    sheet.getRange(row, 1).setValue(new Date());
-    sheet.getRange(row, 3).setValue(dogName);
-    sheet.getRange(row, 4).setValue(startDate);
-    sheet.getRange(row, 5).setValue(endDate);
-
-    BELONGINGS_RISK_CONFIG_.forEach(function(flag, index) {
-      sheet
-        .getRange(row, 25 + index)
-        .setValue(!!riskFlags[flag.key]);
-    });
+    var fields = {1:new Date(),3:dogName,4:startDate,5:endDate};
+    BELONGINGS_RISK_CONFIG_.forEach(function(flag,index) {fields[25+index] = !!riskFlags[flag.key];});
+    carePgWrite_('care',sheet,row,fields);
   }
 
   return row;
@@ -13507,7 +13295,7 @@ function saveIntakeProfilePhoto_(identity, booking, stayKey, photoData, uploadId
   });
   values[0] = JSON.stringify(photo);
   values[3] = JSON.stringify(normalizeV108DogPhotoGallery_(gallery, photo));
-  sheet.getRange(row, 30, 1, 4).setValues([values]);
+  carePgWrite_('care',sheet,row,{30:values[0],33:values[3]});
 }
 
 
@@ -13527,8 +13315,9 @@ function intakeSubmissionBookingSnapshotMatches_(left, right) {
 function intakeSubmissionWithScriptLock_(callback, failureMessage) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) throw new Error(failureMessage || "Another update is being saved. Check the submission status before retrying.");
+  carePgLockHeld_ = true;
   try { return callback(); }
-  finally { lock.releaseLock(); }
+  finally { carePgLockHeld_ = false; lock.releaseLock(); }
 }
 
 
@@ -13586,7 +13375,8 @@ function processIntakeSubmissionLocked_(prepared) {
       pdfFileId: "", pdfUrl: "", signatureFileId: "", submittedAt: ""
     });
     SpreadsheetApp.flush();
-    return { receipt: pending };
+    return { receipt: pending, handoverRevision: answers.dropOffTime || answers.pickUpTime ?
+      sitterHandoverRead_(identity).revision : undefined };
   }, "Another update is being saved. Check the submission status before retrying.");
 
   if (reservation.replay === "pending") return { result: "pending", action: "submit_intake", status: "Pending" };
@@ -13726,7 +13516,7 @@ function processIntakeSubmissionLocked_(prepared) {
         receipt.profilePhotoStatus = "failed";
       }
     }
-    if (answers.dropOffTime || answers.pickUpTime) saveIntakeHandoverTimes_(current, answers);
+    if (answers.dropOffTime || answers.pickUpTime) saveIntakeHandoverTimes_(current, answers,reservation.handoverRevision);
     var row = currentIntake.row;
     var completedValues = getIntakeSheet_().getRange(row, 1, 1, INTAKE_HEADERS_.length).getValues()[0];
     completedValues[1] = new Date();
@@ -13749,7 +13539,7 @@ function processIntakeSubmissionLocked_(prepared) {
     completedValues[19] = identity.dogId;
     var completedSheet = getIntakeSheet_();
     phoneTextCell_(completedSheet, row, 13);
-    completedSheet.getRange(row, 1, 1, INTAKE_HEADERS_.length).setValues([completedValues]);
+    carePgWrite_('intake',completedSheet,row,completedValues);
 
     receipt.updatedAt = new Date();
     receipt.state = "Complete";
@@ -14476,67 +14266,10 @@ function saveIntakeAttributesForStay_(
       );
   } else {
     row = assertCareRecordWriteIdentity_(sheet, { stayKey: stayKey }).row;
-    sheet
-      .getRange(
-        row,
-        1
-      )
-      .setValue(
-        new Date()
-      );
-
-    sheet
-      .getRange(
-        row,
-        3
-      )
-      .setValue(
-        dogName || ""
-      );
-
-    sheet
-      .getRange(
-        row,
-        4
-      )
-      .setValue(
-        normalizeDateValue_(
-          startDate
-        )
-      );
-
-    sheet
-      .getRange(
-        row,
-        5
-      )
-      .setValue(
-        normalizeDateValue_(
-          endDate
-        )
-      );
-
-    sheet
-      .getRange(
-        row,
-        31
-      )
-      .setValue(
-        JSON.stringify(
-          normalized
-        )
-      );
-
-    sheet
-      .getRange(
-        row,
-        32
-      )
-      .setValue(
-        String(
-          source || ""
-        )
-      );
+    carePgWrite_('care',sheet,row,{
+      1:new Date(),3:dogName || "",4:normalizeDateValue_(startDate),5:normalizeDateValue_(endDate),
+      31:JSON.stringify(normalized),32:String(source || "")
+    });
   }
 
   touchWaffleDataVersion_(
@@ -14575,15 +14308,7 @@ function syncCoreBookingFieldsToIntakeAttributes_(
    * the remaining intake attributes only, so there is no duplicate source
    * of truth to update here.
    */
-  sheet
-    .getRange(
-      row,
-      1
-    )
-    .setValue(
-      new Date()
-    );
-
+  carePgWrite_('care',sheet,row,{1:new Date()});
   return true;
 }
 
@@ -15251,14 +14976,8 @@ function upsertBelongingsRecord_(sheet, data, writeProof) {
       : (provenCareIdentity.row ? provenCareIdentity.row.dogId : ""));
   }
 
-  if (row === -1) {
-    sheet.appendRow(
-      rowData
-    );
-
-    row =
-      sheet.getLastRow();
-  } else {
+  carePgWrite_('care',sheet,row === -1 ? 0 : row,rowData);
+  if (row === -1) row = sheet.getLastRow(); else {
     sheet
       .getRange(
         row,
@@ -16298,6 +16017,7 @@ function uploadBelongingsPhotoFromHtml(data) {
 
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
+  carePgLockHeld_ = true;
 
   try {
     var bookingProof = resolveCareBookingIdentity_(stayKey, String(data.stayId || ""), String(data.dogId || ""), getTargetSheet_().getDataRange().getValues());
@@ -16384,6 +16104,7 @@ function uploadBelongingsPhotoFromHtml(data) {
       };
     }
 
+    var media = {1:new Date()};
     if (isDogProfile) {
       var dogPhotoGallery =
         normalizeV108DogPhotoGallery_(
@@ -16405,20 +16126,20 @@ function uploadBelongingsPhotoFromHtml(data) {
         if (!replacedCurrent) dogPhotoGallery.push(photo);
       } else if (!dogPhotoAlreadyAttached) dogPhotoGallery.push(photo);
 
-      sheet.getRange(row, 30).setValue(JSON.stringify(photo));
-      sheet.getRange(row, 33).setValue(JSON.stringify(dogPhotoGallery));
+      media[30] = JSON.stringify(photo);
+      media[33] = JSON.stringify(dogPhotoGallery);
       // V10.6 deliberately retains previous dog profile images.
     } else if (isStayPhoto) {
       var stayPhotos=parseStayPhotosJson_(sheet.getRange(row,34).getValue());
       if (!stayPhotos.some(function(item) { return String(item.id) === String(photo.id); })) stayPhotos.push(photo);
-      sheet.getRange(row,34).setValue(JSON.stringify(stayPhotos));
+      media[34] = JSON.stringify(stayPhotos);
     } else {
       var photos = parsePhotosJson_(sheet.getRange(row, 24).getValue());
       if (!photos.some(function(item) { return String(item.id) === String(photo.id); })) photos.push(photo);
-      sheet.getRange(row, 24).setValue(JSON.stringify(photos));
+      media[24] = JSON.stringify(photos);
     }
 
-    sheet.getRange(row, 1).setValue(new Date());
+    carePgWrite_('care',sheet,row,media);
     SpreadsheetApp.flush();
 
     logAuditEvent_({
@@ -16469,6 +16190,7 @@ function uploadBelongingsPhotoFromHtml(data) {
       photo: photo
     };
   } finally {
+    carePgLockHeld_ = false;
     try {
       lock.releaseLock();
     } catch (_) {}
@@ -16749,9 +16471,7 @@ function migrateBelongingsIdentityForGuest_(
       (oldMatches[0].dogId && oldMatches[0].dogId !== bookingProof.identity.dogId) ||
       (identityState.byKey[newStayKey] || []).length) return false;
 
-  belongingsSheet.getRange(row, 1).setValue(new Date());
-  belongingsSheet.getRange(row, 2).setValue(newStayKey);
-  belongingsSheet.getRange(row, 3).setValue(String(newDogName || "").trim());
+  carePgWrite_('care',belongingsSheet,row,{1:new Date(),2:newStayKey,3:String(newDogName || '').trim()});
 
   return true;
 }

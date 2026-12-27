@@ -48,8 +48,7 @@ function belongingsReturns_(data, write) {
       var sheet = state.sheet || state.book.insertSheet("Stay_Belongings_Returns");
       if (!sheet.getLastRow()) sheet.appendRow(BELONGINGS_RETURN_HEADERS_);
       var row = [id.stayId, id.dogId, JSON.stringify(state.marks)];
-      if (state.row) sheet.getRange(state.row, 1, 1, 3).setValues([row]);
-      else sheet.appendRow(row);
+      carePgWrite_('returns',sheet,state.row,row);
       SpreadsheetApp.flush();
     }
   }

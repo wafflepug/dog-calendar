@@ -131,9 +131,7 @@ function writeMasterPhotoToUpcomingStayV11214_(stay, master, belongingsSheet) {
   );
 
   /* Pet_Belongings columns 30/33 = primary dog photo / gallery JSON. */
-  belongingsSheet.getRange(row, 30).setValue(JSON.stringify(primary));
-  belongingsSheet.getRange(row, 33).setValue(JSON.stringify(gallery));
-  belongingsSheet.getRange(row, 1).setValue(new Date());
+  carePgWrite_('care',belongingsSheet,row,{1:new Date(),30:JSON.stringify(primary),33:JSON.stringify(gallery)});
 
   return {
     updated: true,

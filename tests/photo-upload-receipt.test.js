@@ -75,7 +75,7 @@ function uploadHarness(failFirstSheetWrite = false) {
         getValues: () => careRows.slice(row - 1, row - 1 + count).map(values => values.slice(col - 1, col - 1 + width)),
         getValue: () => careRows[row - 1][col - 1] || '',
         setValue: value => {
-          if (failFirstSheetWrite && col === 24 && writes === 0) { writes++; throw new Error('simulated sheet write failure'); }
+          if (failFirstSheetWrite && col === 24) { failFirstSheetWrite = false; writes++; throw new Error('simulated sheet write failure'); }
           careRows[row - 1][col - 1] = value; rows[col] = value; writes++;
         },
         setValues: values => { values[0].forEach((value, index) => { careRows[row - 1][col - 1 + index] = value; }); }
@@ -118,7 +118,7 @@ function uploadHarness(failFirstSheetWrite = false) {
   };
   vm.createContext(context);
   vm.runInContext([
-    identitySource,
+    fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8'), identitySource,
     extract('getPhotoUploadReceiptKey_'), extract('getPhotoUploadReceiptRecord_'), extract('setPhotoUploadReceipt_'),
     extract('parseDogPhotoJson_'), extract('parseV108DogPhotoGalleryJson_'), extract('normalizeV108DogPhotoGallery_'),
     extract('uploadBelongingsPhotoFromHtml')

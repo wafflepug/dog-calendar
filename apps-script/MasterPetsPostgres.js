@@ -202,8 +202,10 @@ function masterPgCare_(care) {
       startDate:care.startDate,endDate:care.endDate,intakeAttributes:care.attributes,
       intakeAttributesSource:'Copied from previous stay',riskFlags:care.risks
     });
-    if (care.primary) sheet.getRange(row,30).setValue(JSON.stringify(care.primary));
-    if (care.gallery.length) sheet.getRange(row,33).setValue(JSON.stringify(care.gallery));
+    var media = {};
+    if (care.primary) media[30] = JSON.stringify(care.primary);
+    if (care.gallery.length) media[33] = JSON.stringify(care.gallery);
+    if (Object.keys(media).length) carePgWrite_('care',sheet,row,media);
     SpreadsheetApp.flush();
     existing = read();
   }

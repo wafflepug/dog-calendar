@@ -154,8 +154,8 @@ function setLegacyIntakeAiStatusV11202_(documentId, status) {
     var record = findLegacyIntakeDocumentById_(legacySheet, documentId);
     if (!record) return;
 
-    legacySheet.getRange(record.row, 2).setValue(new Date());
-    legacySheet.getRange(record.row, 22).setValue(status);
+    carePgWrite_('legacy',legacySheet,record.row,{2:new Date(),
+    22:status});
   } catch (_) {}
 }
 
@@ -326,7 +326,7 @@ function saveLegacyIntakeMediaFromHtml(payload) {
       if (record) {
         // Preserve the actual source filename in the database even though the
         // stored OCR record is a generated PDF representation of the photo.
-        legacySheet.getRange(record.row, 13).setValue(fileName);
+        carePgWrite_('legacy',legacySheet,record.row,{13:fileName});
       }
     } catch (_) {}
 

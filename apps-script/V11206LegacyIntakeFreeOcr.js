@@ -357,7 +357,7 @@ function saveLegacyIntakeRecordForFreeOcrV11206_(payload, pdfBlob, originalFileN
   var legacySheet = getLegacyIntakeSheet_();
   var pendingStatus = 'Saved · Ready for Free OCR';
 
-  legacySheet.appendRow([
+  carePgWrite_('legacy',legacySheet,0,[
     now,
     now,
     documentId,
@@ -499,8 +499,8 @@ function applyLegacyIntakeFreeExtractionV11206_(documentId, extraction, meta) {
   var bookingMatch = findBookingByStayKey_(rows, record.stayKey);
   if (!bookingMatch) throw new Error('The assigned booking could not be found. Reassign the PDF first.');
 
-  legacySheet.getRange(record.row, 22).setValue('Processing · Free OCR');
-  legacySheet.getRange(record.row, 2).setValue(new Date());
+  carePgWrite_('legacy',legacySheet,record.row,{22:'Processing · Free OCR',
+    2:new Date()});
 
   var plan = buildGeminiLegacyAutoApplyPlan_(record.stayKey, extraction);
   var appliedResult = {
@@ -539,17 +539,15 @@ function applyLegacyIntakeFreeExtractionV11206_(documentId, extraction, meta) {
 
   var methodLabel = 'Free Browser OCR · Tesseract.js';
 
-  legacySheet.getRange(record.row, 2).setValue(new Date());
-  legacySheet.getRange(record.row, 4).setValue(finalStayKey);
-  legacySheet.getRange(record.row, 5).setValue(finalDogName);
-  legacySheet.getRange(record.row, 17).setValue(methodLabel);
-  legacySheet.getRange(record.row, 18).setValue(
-    String(meta.rawText || '').substring(0, LEGACY_INTAKE_FREE_OCR_STORED_TEXT_MAX_V11206_)
-  );
-  legacySheet.getRange(record.row, 19).setValue(JSON.stringify(extraction));
-  legacySheet.getRange(record.row, 20).setValue(JSON.stringify(mergedApplied));
-  legacySheet.getRange(record.row, 21).setValue(JSON.stringify(plan.conflicts));
-  legacySheet.getRange(record.row, 22).setValue(finalStatus);
+  carePgWrite_('legacy',legacySheet,record.row,{2:new Date(),
+    4:finalStayKey,
+    5:finalDogName,
+    17:methodLabel,
+    18:String(meta.rawText || '').substring(0, LEGACY_INTAKE_FREE_OCR_STORED_TEXT_MAX_V11206_),
+    19:JSON.stringify(extraction),
+    20:JSON.stringify(mergedApplied),
+    21:JSON.stringify(plan.conflicts),
+    22:finalStatus});
 
   logAuditEvent_({
     category: 'Intake',
