@@ -25,10 +25,12 @@ function bookingRecordTables_() {
 
 function bookingRecordGrid_(sheet) {
   var range = sheet.getRange(1,1,sheet.getLastRow(),sheet.getLastColumn());
-  if (range.getFormulas().some(function(row){return row.some(Boolean);})) {
-    throw new Error('Review formulas in '+sheet.getName()+' before migrating.');
-  }
-  return range.getValues().map(carePgCells_);
+  var formulas = range.getFormulas();
+  return range.getValues().map(function(row,index) {
+    return carePgCells_(row).map(function(value,col) {
+      return formulas[index][col] ? {formula:formulas[index][col],calculated:value} : value;
+    });
+  });
 }
 
 function bookingRecordValidate_(kind,grid) {
@@ -59,7 +61,13 @@ function bookingRecordProof_(grids) {
   Object.keys(grids).forEach(function(kind){
     var grid = grids[kind];
     bookingRecordValidate_(kind,grid);
-    result[kind] = {rows:grid.length-1,fingerprint:canonicalStayMutationPayloadV11225_(grid)};
+    var formulas = {};
+    grid.forEach(function(row) {
+      row.forEach(function(cell,index) {
+        if (cell && cell.formula) formulas[index+1] = (formulas[index+1] || 0)+1;
+      });
+    });
+    result[kind] = {rows:grid.length-1,formulas:formulas,fingerprint:canonicalStayMutationPayloadV11225_(grid)};
   });
   return result;
 }
@@ -110,7 +118,10 @@ function bookingRecordCheckTarget_(store,kind,sheet) {
 }
 
 function bookingRecordRestoreCells_(cells) {
-  return cells.map(function(cell){return cell && typeof cell === 'object' ? new Date(cell.date) : cell;});
+  return cells.map(function(cell){
+    if (cell && cell.formula) cell = cell.calculated;
+    return cell && typeof cell === 'object' ? new Date(cell.date) : cell;
+  });
 }
 
 function bookingRecordProject_(sheet,plan) {
@@ -124,6 +135,9 @@ function bookingRecordProject_(sheet,plan) {
   else if (op.type === 'append') sheet.appendRow(bookingRecordRestoreCells_(plan.grid[op.row-1]));
   else {
     var cells = bookingRecordRestoreCells_(plan.grid[op.row-1]);
+    plan.grid[op.row-1].forEach(function(cell,index) {
+      if (cell && cell.formula) cells[index] = cell.formula;
+    });
     sheet.getRange(op.row,1,1,cells.length).setValues([cells]);
   }
   SpreadsheetApp.flush();
@@ -177,7 +191,18 @@ function bookingRecordWrite_(kind,sheet,row,changes,fromForm) {
     var values = type === 'append' ? Array(grid[0].length).fill('') : grid[row-1].slice();
     if (Array.isArray(changes)) changes.forEach(function(value,index){values[index]=value;});
     else Object.keys(changes).forEach(function(col){values[Number(col)-1]=changes[col];});
-    grid[row-1] = carePgCells_(values);
+    grid[row-1] = values.map(function(value,index) {
+      var previous = type === 'edit' && grid[row-1][index];
+      if (previous && previous.formula) {
+        if (value !== previous && value !== previous.formula &&
+            JSON.stringify(carePgCells_([value])[0]) !== JSON.stringify(previous.calculated)) {
+          throw new Error('A booking update would overwrite a formula.');
+        }
+        return previous;
+      }
+      if (value && value.date !== undefined) return value;
+      return carePgCells_([value])[0];
+    });
   }
   bookingRecordValidate_(kind,grid);
   if (JSON.stringify(grid) === JSON.stringify(current)) return;

@@ -760,11 +760,22 @@ function postgresBookingHarness(options = {}) {
   });
   const sheet=ctx.getTargetSheet_();
   sheet.appendRow(['','Milo','','','','','','','','','','Boarding',dogId,'',stayA,'']);
+  sheet._formula(2,8,'=1+1');
+  sheet.rows[1][7]=2;
+  const sheetRange=sheet.getRange;
+  sheet.getRange=(...args)=>{
+    const range=sheetRange(...args);
+    const set=range.setValues;
+    range.setValues=rows=>set(rows.map(row=>row.map(value=>value==='=1+1'?2:value)));
+    return range;
+  };
   ctx.cutoverLiveBookingRecordsPostgres();
+  assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{8:'Wrong'}),/overwrite a formula/);
   ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Sample note'});
   ctx.bookingRecordWrite_('pets',pets,0,['','sample-key','Milo']);
   ctx.bookingRecordWrite_('operations',operations,0,['sample','Checked In']);
   const view=ctx.bookingRecordViewFor_(ctx.bookingRecordsStore_(),true);
+  assert.equal(view.getSheetById(5).getRange(2,8).getValue(),2);
   assert.equal(view.getSheetById(5).getRange(2,10).getValue(),'Sample note');
   assert.equal(view.getSheetByName('Dog_Master_Profiles').getRange(2,3).getValue(),'Milo');
   const sampleQuery=ctx.waffleNeonQuery_;
