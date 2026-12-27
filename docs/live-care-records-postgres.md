@@ -5,6 +5,8 @@ append-only Neon role. Handover has an independent switch. Intake and belongings
 share a switch because a single Care row stores answers, safety flags, items
 and photo references. Owner stay links and handover requests remain restricted
 to the private owner workbook and their encrypted revisions.
+If there is no configured owner workbook, the first cutover provisions a
+restricted care-only workbook. It leaves the Sales settings and access key alone.
 
 The owner editor can run these functions under the booking lock.
 

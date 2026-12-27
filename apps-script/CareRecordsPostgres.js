@@ -17,8 +17,8 @@ function carePgSettings_(scope) {
 function carePgTables_(scope) {
   var book = getTargetSheet_().getParent(), props = PropertiesService.getScriptProperties();
   function table(name,headers,privateBook) {
-    var parent = privateBook ? palzPrivateWorkbook_() : book;
-    return {book:parent,name:name,headers:headers,sheet:parent.getSheetByName(name)};
+    var parent = privateBook ? palzOwnerCareWorkbook_(false) : book;
+    return {book:parent,name:name,headers:headers,sheet:parent && parent.getSheetByName(name)};
   }
   if (scope === 'handover') return {
     times:table('Stay_Handover_Times',['Stay ID','Dog ID','Times JSON','Revision']),
@@ -266,6 +266,7 @@ function carePgCutover_(scope) {
     var store = carePgSettings_(scope);
     if (store.mode !== 'sheets' || properties.getProperty(store.key+'_PENDING')) throw new Error('Care storage is already active or pending.');
     bookingPgPreflight_();
+    palzOwnerCareWorkbook_(true);
     var tables = carePgTables_(scope), rows = carePgSnapshot_(tables);
     var proof = carePgProof_(rows);
     store.epoch = Utilities.getUuid();

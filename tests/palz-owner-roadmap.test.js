@@ -105,6 +105,25 @@ test('Sales ledger requires access, prevents stale writes and retains one immuta
   assert.equal(tabs.get('Palz_Private_Sales').getLastRow(),3);
 });
 
+test('care-only setup provisions a restricted workbook without enabling Sales', () => {
+  const {ctx} = fixture();
+  const properties = new Map();
+  ctx.PropertiesService.getScriptProperties = () => ({
+    getProperty:key=>properties.get(key),setProperty:(key,value)=>properties.set(key,value)
+  });
+  let created = 0;
+  const book = {getId:()=> 'care-only'};
+  ctx.SpreadsheetApp.create = () => { created++; return book; };
+  ctx.SpreadsheetApp.openById = id => {assert.equal(id,book.getId()); return book;};
+  assert.equal(ctx.palzOwnerCareWorkbook_(false),null);
+  assert.equal(ctx.palzOwnerCareWorkbook_(true),book);
+  assert.equal(ctx.palzOwnerCareWorkbook_(true),book);
+  assert.equal(created,1);
+  assert.deepEqual([...properties.keys()],['PALZ_OWNER_CARE_SPREADSHEET_ID']);
+  ctx.DriveApp.getFileById = () => ({getSharingAccess:()=> 'anyone'});
+  assert.throws(()=>ctx.palzOwnerCareWorkbook_(false),/restricted/);
+});
+
 test('editor setup provisions one restricted workbook and keeps the original access key on retry', () => {
   const {ctx} = fixture();
   const properties = new Map();
