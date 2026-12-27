@@ -10,6 +10,11 @@ var v11198ConfirmedStayDeleteBaseProcessSheetAction_ = processSheetAction_;
 
 function deleteConfirmedStayV11198Unlocked_(data) {
   data = data && typeof data === "object" ? data : {};
+  var store = bookingPgStore_("delete_confirmed_stay");
+  if (store.mode !== "sheets" && (store.mode !== "postgres" || !WAFFLE_V11225_RECEIPT_LOCK_HELD_ ||
+      !data.clientMutationId || !validStayIdV11225_(data.stayId))) {
+    throw new Error("Refresh the profile before removing this stay. A current save receipt is required.");
+  }
 
   var dogName = String(data.dogName || data.originalDogName || "").trim();
   var startDate = String(data.startDate || data.originalStartDate || "").trim();
@@ -44,11 +49,21 @@ function deleteConfirmedStayV11198Unlocked_(data) {
   before.stayId = stayId;
   var reference = sheet.getName() + "!A" + row;
 
-  if (typeof bindLegacyStayOperationToIdV11226_ === "function") {
-    bindLegacyStayOperationToIdV11226_(sheet, makeGuestStayKey_(before.dogName, before.startDate, before.endDate), row, stayId);
+  var verifiedRemoval;
+  if (store.mode !== "sheets") {
+    var snapshot = confirmedRemovalSnapshot_(sheet,row);
+    var receipt = bookingPgReadReceipt_(stayMutationReceiptSheetV11225_(),data.clientMutationId);
+    if (!receipt || JSON.parse(receipt.responseJson).recoveryPlan.target !== snapshot.target) {
+      throw new Error("The confirmed stay changed before removal.");
+    }
+    snapshot.before = before;
+    var plan = bookingPgRecord_(store,sheet,"delete_confirmed_stay",stayId,data.clientMutationId,
+      [before.startDate,before.endDate],snapshot);
+    verifiedRemoval = bookingPgProject_(sheet,plan);
+  } else {
+    bindConfirmedRemovalOperation_(sheet,row,before,stayId);
+    sheet.deleteRow(row);
   }
-
-  sheet.deleteRow(row);
 
   if (typeof touchWaffleDataVersion_ === "function") {
     ["calendar", "directory", "audit", "operations"].forEach(function(scope) {
@@ -84,8 +99,15 @@ function deleteConfirmedStayV11198Unlocked_(data) {
     stayKey: String(data.stayKey || ""),
     stayId: stayId,
     deletedBooking: before,
+    verifiedRemoval: verifiedRemoval,
     masterProfileRetained: true
   };
+}
+
+function bindConfirmedRemovalOperation_(sheet,row,before,stayId) {
+  if (typeof bindLegacyStayOperationToIdV11226_ === "function") {
+    bindLegacyStayOperationToIdV11226_(sheet, makeGuestStayKey_(before.dogName, before.startDate, before.endDate), row, stayId);
+  }
 }
 
 function deleteConfirmedStayV11198_(data) {

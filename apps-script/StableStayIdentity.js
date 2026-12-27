@@ -230,6 +230,9 @@ function reserveStayMutationV11225_(receiptSheet, receipt, row, data, bookingPgE
     var recovery = JSON.parse(responseJson || '{}');
     recovery.recoveryPlan = recovery.recoveryPlan || {before:recovery.deletedBooking};
     recovery.recoveryPlan.bookingPgEpoch = bookingPgEpoch;
+    if (receipt.action === 'delete_confirmed_stay') {
+      recovery.recoveryPlan.target = confirmedRemovalSnapshot_(bookingSheet,row).target;
+    }
     responseJson = JSON.stringify(recovery);
   }
   receipt.state = 'pending';
@@ -524,6 +527,10 @@ function recoverStayMutationV11225_(receiptSheet, receipt, bookingSheet) {
   if (row < 0) {
     if ((action === 'delete_confirmed_stay' || action === 'delete_potential') && receipt.responseJson) {
       var deleted = JSON.parse(receipt.responseJson);
+      if (action === 'delete_confirmed_stay' && projected) {
+        deleted.verifiedRemoval = projected;
+        deleted.masterProfileRetained = true;
+      }
       delete deleted.recoveryPlan;
       deleted.duplicate = true;
       writeStayMutationReceiptV11225_(receiptSheet, receipt.row, {

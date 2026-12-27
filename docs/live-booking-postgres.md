@@ -1,5 +1,16 @@
 # Live confirmed booking writes
 
+Confirmed stay removals have their own switch. Run `verifyLiveConfirmedRemovalsPostgres`
+before and after `cutoverLiveConfirmedRemovalsPostgres` from the owner editor.
+Compare the row count, absent Stay ID count and fingerprint. The encrypted journal
+records the target and survivor fingerprints before deleting one row from Sheets.
+The app verifies the absence and all surviving cells before acknowledging the removal.
+
+Run `rollbackLiveConfirmedRemovalsToSheets` to pause removal requests and reconcile
+pending revisions. Completed removals stay absent. A changed target or survivor
+grid stops pending replay for review. The switch returns to Sheets only after
+receipt and absence checks succeed. Other booking switches keep their current settings.
+
 The confirmed boarding create and stay-date edit actions commit an encrypted
 revision to PostgreSQL before projecting their changes to Sheets. The
 projection stays synchronous because capacity checks, check-in/out,

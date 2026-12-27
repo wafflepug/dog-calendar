@@ -578,6 +578,54 @@ console.log('Stable stay backend identity and receipt tests passed.');
   assert.equal(h.sandbox.backfillStableStayIdsV11225_({includeLegacyBoarding: true}).assigned, 0);
 }
 
+for (const timing of ['normal','before projection','after projection']) {
+  const first = ['', 'Nori', 'Poodle', '2026-12-01', '2026-12-03', 'Bea', '0400000001', '', '', '', '', 'Confirmed Boarding', '', '', stayA, ''];
+  const second = first.slice();
+  second[14] = stayB;
+  second[5] = 'Cal';
+  const {sandbox:ctx,bookings,journal} = postgresBookingHarness({actualCore:true,
+    rows:[header.concat(['Stay ID','Last Stay Mutation ID']),first,second]});
+  const remove = {action:'delete_confirmed_stay',clientMutationId:'remove-a',
+    stayId:stayA,dogName:'Nori',startDate:first[3],endDate:first[4]};
+  const baseline = ctx.verifyLiveConfirmedRemovalsPostgres().removals;
+  assert.equal(ctx.cutoverLiveConfirmedRemovalsPostgres().removals.fingerprint,baseline.fingerprint);
+  assert.equal(ctx.verifyLiveBookingWritesPostgres().mode,'sheets');
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_({...remove,stayId:''}),/stable Stay ID/);
+  assert.throws(()=>ctx.processSheetAction_(remove),/save receipt/);
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_({...remove,dogId:stayB}),/Dog ID/);
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_({...remove,clientMutationId:'stale',endDate:'2026-12-04'}),/dates changed/);
+  assert.equal(journal.length,0);
+  assert.equal(bookings.getLastRow(),3);
+  const project = ctx.bookingPgProject_;
+  if (timing !== 'normal') {
+    ctx.bookingPgProject_ = (...args)=>{
+      if (timing === 'after projection') project(...args);
+      throw Error('interrupted');
+    };
+    assert.throws(()=>ctx.processSheetActionWithV108Receipt_(remove),/pending/);
+    ctx.bookingPgProject_ = project;
+    assert.equal(ctx.verifyLiveConfirmedRemovalsPostgres().pending,1);
+    if (timing === 'before projection') {
+      bookings.rows[2][9] = 'Competing note';
+      assert.throws(()=>ctx.rollbackLiveConfirmedRemovalsToSheets(),/Competing edits/);
+      assert.equal(bookings.rows[2][9],'Competing note');
+      assert.throws(()=>ctx.processSheetActionWithV108Receipt_(remove),/paused/);
+      bookings.rows[2][9] = '';
+    }
+  } else {
+    assert.equal(ctx.processSheetActionWithV108Receipt_(remove).result,'success');
+    assert.equal(ctx.verifyLiveConfirmedRemovalsPostgres().pending,0);
+  }
+  assert.equal(journal.length,1);
+  const proof = ctx.rollbackLiveConfirmedRemovalsToSheets().receipt.removals;
+  assert.equal(proof.absent,1);
+  assert.equal(proof.rows,1);
+  assert.deepEqual(bookings.rows.slice(1),[second]);
+  assert.equal(ctx.processSheetActionWithV108Receipt_(remove).duplicate,true);
+  bookings.appendRow(first);
+  assert.throws(()=>ctx.verifyLiveConfirmedRemovalsPostgres(),/absent/);
+}
+
 function postgresBookingHarness(options = {}) {
   const h = makeHarness(options), ctx = h.sandbox, journal = [], epochs = new Map();
   const properties = ctx.PropertiesService.getScriptProperties();
