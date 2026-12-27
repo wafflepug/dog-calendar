@@ -24,3 +24,17 @@ The automated suite uses a Sheets test double. In the separate Google Sheets
 drill, the browser copied the PostgreSQL rollback output into a private sample
 workbook and read back all 12 cells exactly, including the header. Automated
 remote cell writes and hosted PostgreSQL were outside the verified path.
+
+# Audit Log and stay-change history
+
+Run `node --test _platform/pilots/audit-history.test.mjs` after the same dependency install.
+The pilot uses a temporary PGlite database and sample events only. It preserves
+the 13 audit columns and event order. The production readers run against a
+local snapshot to check stay history and older intake matching. Rollback
+pauses writes, rejects competing changes, resumes from a verified row prefix
+and checks the entire restored sheet before closing PostgreSQL writes.
+
+The automated test uses a Sheets test double. A separate browser drill copied
+the two original events and appended two new events to a private Google Sheet.
+All 65 cells matched, including the header. The browser drill did not use a
+production workbook or a hosted database.
