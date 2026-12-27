@@ -4864,6 +4864,9 @@ function processSheetActionWithV108Receipt_(data) {
   try {
     var bookingPg = bookingPgAction_(data.action) ? bookingPgStore_(data.action) : {mode:"sheets"};
     if (bookingPg.mode === "rollback") throw new Error("Booking edits are paused while Sheets is restored.");
+    if (data.action === "delete_confirmed_stay" && bookingPg.mode === "postgres" && !validStayIdV11225_(data.stayId)) {
+      throw new Error("Refresh the profile before removing a confirmed stay. A stable Stay ID is required.");
+    }
     if (data.action === "update_guest_detail" && bookingPg.mode === "postgres" && !validStayIdV11225_(data.stayId)) {
       throw new Error("Refresh the profile before editing. A stable Stay ID is required.");
     }
@@ -4960,6 +4963,14 @@ function processSheetActionWithV108Receipt_(data) {
       }
     }
     data.stayId = stayId;
+    if (data.action === "delete_confirmed_stay" && bookingPg.mode === "postgres") {
+      var removal = auditBookingSnapshotFromSheetRow_(bookingSheet,row);
+      var start = normalizeDateValue_(data.startDate || data.originalStartDate);
+      var end = normalizeDateValue_(data.endDate || data.originalEndDate || start);
+      if (!start || start !== removal.startDate || end !== (removal.endDate || removal.startDate)) {
+        throw new Error("The stay dates changed. Refresh and try again.");
+      }
+    }
     var guestPlan = data.action === "update_guest_detail" ? guestPgPlan_(bookingSheet,row,data) : null;
     var pending = resume ? receipt : { id: id, action: String(data.action || ""), digest: digest, state: "pending", stayId: stayId };
     if (!resume) reserveStayMutationV11225_(receiptSheet, pending, row, data, bookingPg.epoch);

@@ -18,11 +18,13 @@ function masterPgAction_(action) {
 }
 
 function bookingPgAction_(action) {
+  if (action === 'delete_confirmed_stay') return true;
   if (action === 'save_dog_host_again') return true;
   return masterPgAction_(action) || action === 'update_guest_detail' || action === 'mark_meet_greet_done' || meetPgAction_(action) || potentialLifecycleAction_(action) || action === 'create_boarding' || action === 'update_boarding_dates' || action === 'confirm_potential';
 }
 
 function bookingPgProperty_(action) {
+  if (action === 'delete_confirmed_stay') return 'PALZ_CONFIRMED_REMOVAL_STORAGE';
   if (action === 'save_dog_host_again') return 'PALZ_HOST_PREF_STORAGE';
   if (masterPgAction_(action)) return 'PALZ_MASTER_PETS_STORAGE';
   if (action === 'update_guest_detail') return 'PALZ_GUEST_DETAIL_STORAGE';
@@ -105,6 +107,9 @@ function bookingPgRetryBeforeCommit_(store,receipt,bookingSheet) {
   var row = findStayRowByIdV11225_(bookingSheet,receipt.stayId);
   if (receipt.action === 'create_boarding' || receipt.action === 'create_potential') return row < 2;
   if (row < 2) return false;
+  if (receipt.action === 'delete_confirmed_stay') {
+    return confirmedRemovalSnapshot_(bookingSheet,row).target === JSON.parse(receipt.responseJson).recoveryPlan.target;
+  }
   var before = JSON.parse(receipt.responseJson).recoveryPlan.before;
   var now = auditBookingSnapshotFromSheetRow_(bookingSheet,row);
   var fields = ['startDate','endDate','dogName','dogId','bookingType'];
@@ -125,6 +130,7 @@ function bookingPgProject_(sheet,plan,beforeDateEdit) {
   bookingPgAssertTarget_(sheet,plan);
   var row = findStayRowByIdV11225_(sheet,plan.stayId);
   var cols = stableStayHeadersV11225_(sheet,false);
+  if (plan.action === 'delete_confirmed_stay') return projectConfirmedRemoval_(sheet,plan,row);
   if (meetPgAction_(plan.action) || potentialLifecycleAction_(plan.action)) return projectBookingLifecycle_(sheet,plan,row,cols);
   if (plan.action === 'confirm_potential') return bookingPgProjectConfirmation_(sheet,plan,row,cols);
   var value = row >= 2 ? sheet.getRange(row,1,1,cols.width).getValues()[0] : null;
@@ -251,6 +257,7 @@ function bookingPgRestorePending_(receipt,sheet) {
   if (!plan || plan.digest !== receipt.digest || plan.action !== receipt.action || plan.stayId !== receipt.stayId) {
     throw new Error('No matching PostgreSQL booking revision could be verified.');
   }
+  if (plan.action === 'delete_confirmed_stay') return bookingPgProject_(sheet,plan);
   bookingPgProject_(sheet,plan,function(row) {
     if (plan.action === 'update_boarding_dates' && typeof prepareStayOperationBookingEditV11226_ === 'function') {
       prepareStayOperationBookingEditV11226_(sheet,makeGuestStayKey_(plan.snapshot.dogName,plan.snapshot.start,plan.snapshot.end),row,plan.stayId);
@@ -291,6 +298,15 @@ function bookingPgVerifyReceipt_(receipt,plan) {
   }
   if (receipt.state === 'pending') return false;
   var result = JSON.parse(receipt.responseJson || '{}'), booking = result.booking || {};
+  if (plan.action === 'delete_confirmed_stay') {
+    if (receipt.state !== 'succeeded' || result.result !== 'success' || result.action !== plan.action ||
+        result.stayId !== plan.stayId || result.clientMutationId !== plan.id ||
+        result.verifiedRemoval !== plan.snapshot.survivors ||
+        JSON.stringify(result.deletedBooking) !== JSON.stringify(plan.snapshot.before)) {
+      throw new Error('The confirmed stay removal receipt did not verify.');
+    }
+    return true;
+  }
   if (plan.action === 'update_guest_detail') {
     if (receipt.state !== 'succeeded' || result.result !== 'success' || result.stayId !== plan.stayId ||
         result.clientMutationId !== plan.id || result.fieldKey !== plan.snapshot.field ||
@@ -332,6 +348,7 @@ function verifyBookingPgScope_(action) {
     var store = bookingPgStore_(action), sheet = getTargetSheet_(), cols = stableStayHeadersV11225_(sheet,false);
     if (!cols.stayId || !cols.mutationId) throw new Error('Stable booking identity is unavailable.');
     var result = {mode:store.mode,postgresReady:true,rollbackDestinationReady:true};
+    if (action === 'delete_confirmed_stay') result.removals = confirmedRemovalProof_(sheet,stayMutationReceiptSheetV11225_());
     if (action === 'update_guest_detail') result.intake = guestPgCheckLinks_(sheet);
     if (store.epoch) {
       bookingPgVerifyEpoch_(store,sheet);
@@ -363,18 +380,23 @@ function cutoverBookingPgScope_(action) {
     if (!cols.stayId || !cols.mutationId) throw new Error('Stable booking identity is unavailable.');
     var receipts = stayMutationReceiptSheetV11225_();
     if (action === 'update_guest_detail') guestPgCheckLinks_(sheet);
-    if ((action === 'update_guest_detail' || meetPgAction_(action) || potentialLifecycleAction_(action)) && receipts.getLastRow() > 1) {
+    if ((action === 'delete_confirmed_stay' || action === 'update_guest_detail' || meetPgAction_(action) || potentialLifecycleAction_(action)) && receipts.getLastRow() > 1) {
       var pending = receipts.getRange(2,2,receipts.getLastRow()-1,3).getValues().some(function(values) {
         return bookingPgProperty_(values[0]) === bookingPgProperty_(action) && values[2] === 'pending';
       });
       if (pending) throw new Error('Resolve pending saves before switching.');
     }
+    var baseline = action === 'delete_confirmed_stay' ? confirmedRemovalProof_(sheet,receipts) : null;
     var store = {mode:'postgres',epoch:Utilities.getUuid()};
     bookingPgQuery_("INSERT INTO palz_booking_writes.epochs VALUES ($1,public.pgp_sym_encrypt($2,$3,'cipher-algo=aes256')) RETURNING epoch",
       [store.epoch,JSON.stringify(bookingPgSheetIdentity_(sheet))]);
     bookingPgVerifyEpoch_(store,sheet);
+    if (baseline && JSON.stringify(baseline) !== JSON.stringify(confirmedRemovalProof_(sheet,receipts))) {
+      throw new Error('The booking rows changed during cutover. Removals remain on Sheets.');
+    }
     properties.setProperty(bookingPgProperty_(action),JSON.stringify(store));
     var result = {mode:'postgres',rollbackDestinationReady:true};
+    if (baseline) result.removals = baseline;
     console.log(JSON.stringify(result));
     return result;
   });
@@ -440,6 +462,10 @@ function rollbackBookingPgScope_(action) {
         if (bookingPgEpochForReceipt_(receipt) !== store.epoch || captured.has(receipt.id)) return;
         var row = findStayRowByIdV11225_(sheet,receipt.stayId);
         var cols = stableStayHeadersV11225_(sheet,false);
+        if (receipt.action === 'delete_confirmed_stay' && (row < 2 ||
+            confirmedRemovalSnapshot_(sheet,row).target !== JSON.parse(receipt.responseJson).recoveryPlan.target)) {
+          throw new Error('A removal without a matching revision cannot be verified. Edits remain paused.');
+        }
         if (receipt.action === 'delete_potential' && row < 2) throw new Error('A removal has no matching revision. Edits remain paused.');
         if (row >= 2 && (receipt.action === 'create' || receipt.action === 'create_boarding' || receipt.action === 'create_potential' ||
             String(sheet.getRange(row,cols.mutationId).getValue() || '') === receipt.id)) {
@@ -452,6 +478,7 @@ function rollbackBookingPgScope_(action) {
     }
     invalidateWaffleForAction_(action || 'update_boarding_dates');
     var proof = {verifiedRevisions:journal.length,recovered:recovered,cancelledBeforeCommit:cancelled,verifiedAt:new Date().toISOString()};
+    if (action === 'delete_confirmed_stay') proof.removals = confirmedRemovalProof_(sheet,receiptSheet);
     properties.setProperty(receiptKey,JSON.stringify(proof));
     properties.deleteProperty(property);
     var result = {mode:'sheets',receipt:proof};
@@ -470,6 +497,81 @@ function cutoverLivePotentialStaysPostgres() {
 
 function rollbackLivePotentialStaysToSheets() {
   return rollbackBookingPgScope_('create_potential');
+}
+
+function verifyLiveConfirmedRemovalsPostgres() {
+  return verifyBookingPgScope_('delete_confirmed_stay');
+}
+
+function cutoverLiveConfirmedRemovalsPostgres() {
+  return cutoverBookingPgScope_('delete_confirmed_stay');
+}
+
+function rollbackLiveConfirmedRemovalsToSheets() {
+  return rollbackBookingPgScope_('delete_confirmed_stay');
+}
+
+// Compare every column, including custom fields. Use formula text rather than
+// volatile results and ignore trailing blank cells after a row is removed.
+function confirmedRemovalRows_(sheet) {
+  var range = sheet.getRange(1,1,sheet.getLastRow(),sheet.getLastColumn());
+  var formulas = range.getFormulas();
+  return range.getValues().map(function(row,index) {
+    var cells = row.map(function(value,col) {
+      return formulas[index][col] ? {formula:formulas[index][col]} : value;
+    });
+    while (cells.length && cells[cells.length-1] === '') cells.pop();
+    return cells;
+  });
+}
+
+function confirmedRemovalSnapshot_(sheet,row) {
+  var rows = confirmedRemovalRows_(sheet);
+  var target = row >= 2 ? rows.splice(row-1,1)[0] : null;
+  return {target:target ? canonicalStayMutationPayloadV11225_(target) : '',
+    survivors:canonicalStayMutationPayloadV11225_(rows)};
+}
+
+function confirmedRemovalProof_(sheet,receipts) {
+  var rows = confirmedRemovalRows_(sheet);
+  var key = stableStayHeadersV11225_(sheet,false).stayId-1;
+  var ids = new Set(), removed = new Set();
+  rows.slice(1).forEach(function(row) {
+    var id = String(row[key] || '').trim().toLowerCase();
+    if (!id) return;
+    if (!validStayIdV11225_(id) || ids.has(id)) throw new Error('Check the booking Stay IDs before switching.');
+    ids.add(id);
+  });
+  if (receipts.getLastRow() > 1) {
+    receipts.getRange(2,2,receipts.getLastRow()-1,4).getValues().forEach(function(values) {
+      if (values[0] !== 'delete_confirmed_stay' || values[2] !== 'succeeded') return;
+      var id = String(values[3] || '').trim().toLowerCase();
+      if (!validStayIdV11225_(id) || ids.has(id)) throw new Error('A removed stay could not be verified as absent.');
+      removed.add(id);
+    });
+  }
+  return {rows:rows.length-1,absent:removed.size,fingerprint:canonicalStayMutationPayloadV11225_(rows)};
+}
+
+function projectConfirmedRemoval_(sheet,plan,row) {
+  var snapshot = plan.snapshot, before = snapshot.before;
+  if (!snapshot.target || !snapshot.survivors || String(before.stayId).toLowerCase() !== plan.stayId ||
+      !isConfirmedStayBookingTypeV11225_(before.bookingType)) throw new Error('Invalid confirmed removal revision.');
+  if (row >= 2) {
+    assertStayRowActionCompatibleV11225_(sheet,row,plan.action,before);
+    var current = confirmedRemovalSnapshot_(sheet,row);
+    if (current.target !== snapshot.target || current.survivors !== snapshot.survivors) {
+      throw new Error('The booking rows changed. Competing edits were kept.');
+    }
+    bindConfirmedRemovalOperation_(sheet,row,before,plan.stayId);
+    sheet.deleteRow(row);
+    SpreadsheetApp.flush();
+  }
+  if (findStayRowByIdV11225_(sheet,plan.stayId) >= 2 ||
+      confirmedRemovalSnapshot_(sheet,-1).survivors !== snapshot.survivors) {
+    throw new Error('The removal or the remaining rows could not be verified. The receipt stays pending.');
+  }
+  return snapshot.survivors;
 }
 
 // Preserve formulas and compare the entire row, including any custom columns.
