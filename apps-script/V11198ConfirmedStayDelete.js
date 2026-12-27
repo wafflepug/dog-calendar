@@ -62,7 +62,8 @@ function deleteConfirmedStayV11198Unlocked_(data) {
     verifiedRemoval = bookingPgProject_(sheet,plan);
   } else {
     bindConfirmedRemovalOperation_(sheet,row,before,stayId);
-    sheet.deleteRow(row);
+    if (bookingRecordsStore_()) bookingRecordWrite_('bookings',sheet,row,null);
+    else sheet.deleteRow(row);
   }
 
   if (typeof touchWaffleDataVersion_ === "function") {

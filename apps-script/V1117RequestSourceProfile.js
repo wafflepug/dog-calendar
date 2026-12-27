@@ -16,6 +16,7 @@ function v1117RequestSourceMap_() {
     .getRange(2, 1, sheet.getLastRow() - 1, lastColumn)
     .getValues();
 
+  var ambiguous = new Set();
   values.forEach(function(row) {
     var dogName = String(row[1] || "").trim();
     var startDate = row[3];
@@ -26,9 +27,11 @@ function v1117RequestSourceMap_() {
     var stayKey = makeGuestStayKey_(dogName, startDate, endDate);
     var source = String(row[sourceColumn - 1] || "").trim();
 
-    if (stayKey && source) {
-      map[stayKey] = source;
-    }
+    if (!stayKey || ambiguous.has(stayKey)) return;
+    if (Object.prototype.hasOwnProperty.call(map,stayKey)) {
+      ambiguous.add(stayKey);
+      delete map[stayKey];
+    } else map[stayKey] = source;
   });
 
   return map;
@@ -94,14 +97,14 @@ function updateRequestSourceV1117_(data) {
 
   var lastColumn = Math.max(Number(sheet.getLastColumn() || 0), 12);
   var values = sheet
-    .getRange(2, 1, sheet.getLastRow() - 1, lastColumn)
+    .getRange(1, 1, sheet.getLastRow(), lastColumn)
     .getValues();
 
   var targetRow = 0;
   var matchedDogName = "";
   var matchedBookingType = "";
 
-  for (var i = 0; i < values.length; i++) {
+  for (var i = 1; i < values.length; i++) {
     var row = values[i];
     var dogName = String(row[1] || "").trim();
     var startDate = row[3];
@@ -110,10 +113,11 @@ function updateRequestSourceV1117_(data) {
     if (!dogName || !startDate) continue;
 
     if (makeGuestStayKey_(dogName, startDate, endDate) === stayKey) {
-      targetRow = i + 2;
+      if (data.stayId && stableStayIdAtV11225_(values,i) !== String(data.stayId).toLowerCase()) continue;
+      if (targetRow) throw new Error("More than one stay matches. Refresh the profile and select the exact stay.");
+      targetRow = i + 1;
       matchedDogName = dogName;
       matchedBookingType = String(row[11] || "Boarding").trim() || "Boarding";
-      break;
     }
   }
 
@@ -138,7 +142,9 @@ function updateRequestSourceV1117_(data) {
     };
   }
 
-  sheet.getRange(targetRow, sourceColumn).setValue(requestSource);
+  var fields = {};
+  fields[sourceColumn] = requestSource;
+  bookingRecordWrite_('bookings',sheet,targetRow,fields);
 
   touchWaffleDataVersion_("directory");
 

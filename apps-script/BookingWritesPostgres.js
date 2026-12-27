@@ -269,7 +269,12 @@ function bookingPgRestorePending_(receipt,sheet) {
 function bookingPgOwnerLock_(operation) {
   var effective = String(Session.getEffectiveUser().getEmail() || '');
   if (!effective || Session.getActiveUser().getEmail() !== effective) throw new Error('Owner authentication is required.');
-  return reminderWithOwnerLock_(operation);
+  return reminderWithOwnerLock_(function(props) {
+    var held = typeof carePgLockHeld_ !== "undefined" && carePgLockHeld_;
+    carePgLockHeld_ = true;
+    try { return operation(props); }
+    finally { carePgLockHeld_ = held; }
+  });
 }
 
 function bookingPgPreflight_() {
@@ -564,7 +569,7 @@ function projectConfirmedRemoval_(sheet,plan,row) {
       throw new Error('The booking rows changed. Competing edits were kept.');
     }
     bindConfirmedRemovalOperation_(sheet,row,before,plan.stayId);
-    sheet.deleteRow(row);
+    bookingRecordWrite_('bookings',sheet,row,null);
     SpreadsheetApp.flush();
   }
   if (findStayRowByIdV11225_(sheet,plan.stayId) >= 2 ||
@@ -589,7 +594,7 @@ function potentialLifecycleWrite_(sheet,data,row,changes) {
   var create = action === 'create_potential', remove = action === 'delete_potential';
   if (store.mode === 'sheets') {
     if (create) return appendStableStayRowV11225_(sheet,changes,stayId,id);
-    if (remove) return sheet.deleteRow(row);
+    if (remove) return bookingRecordWrite_('bookings',sheet,row,null);
     return updateStableStayRowV11225_(sheet,row,changes,id);
   }
   if (store.mode !== 'postgres') throw new Error('Potential Stay changes are paused during rollback.');
@@ -664,10 +669,10 @@ function projectBookingLifecycle_(sheet,plan,row,cols) {
       cells[0] = new Date(cells[0]);
       appendStableStayRowV11225_(sheet,cells,plan.stayId,plan.id);
     } else if (!snapshot.after) {
-      sheet.deleteRow(row);
+      bookingRecordWrite_('bookings',sheet,row,null);
     } else {
       phoneTextCell_(sheet,row,7);
-      sheet.getRange(row,1,1,width).setValues([snapshot.after]);
+      bookingRecordWrite_('bookings',sheet,row,snapshot.after);
     }
     SpreadsheetApp.flush();
   }

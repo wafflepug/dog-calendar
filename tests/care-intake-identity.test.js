@@ -111,6 +111,7 @@ function fixture({ end = '2026-11-11', bookingType = 'Confirmed Boarding', recor
     }
   };
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync('apps-script/BookingRecordsPostgres.js', 'utf8'), context);
   vm.runInContext(fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8'), context);
   vm.runInContext(source, context, { filename: 'Code.js' });
   const sourceAuditBookingSnapshotFromValues = context.auditBookingSnapshotFromValues_;

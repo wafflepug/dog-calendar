@@ -177,6 +177,7 @@ function makeHarness(options = {}) {
       throw new Error(`Unexpected fixture action ${data.action}`);
     };
   vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync('apps-script/BookingRecordsPostgres.js','utf8'),sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'SitterPlanning.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'BookingWritesPostgres.js'), 'utf8'), sandbox);
@@ -664,8 +665,18 @@ function postgresBookingHarness(options = {}) {
         });
       }
       assert.ok(!journal.some(item=>item.epoch===args[0] && item.mutation_id===args[1]));
-      journal.push({epoch:args[0],mutation_id:args[1],stay_id:args[2],plan:args[3]});
+      journal.push({epoch:args[0],mutation_id:args[1],stay_id:args[2],plan:sql.includes('VALUES ($1,$2,$1,') ? args[2] : args[3]});
       return [{mutation_id:args[1]}];
+    }
+    if (sql.includes('DISTINCT ON')) {
+      const latest = new Map();
+      for (const row of journal.filter(row=>row.epoch===args[0])) {
+        const [,kind,index] = row.mutation_id.split('_');
+        if (sql.includes('$2::text')) {
+          if (!args[1] || args[1]===kind) latest.set(kind,row);
+        } else if (['care','intake','legacy'].includes(kind)) latest.set(kind+index,row);
+      }
+      return [...latest.values()];
     }
     if (sql.includes('left(mutation_id')) {
       const rows = journal.filter(row=>row.epoch===args[0] && (!args[1] || row.mutation_id.startsWith(args[1])));
@@ -736,6 +747,59 @@ function postgresBookingHarness(options = {}) {
   assert.equal(ctx.verifyLiveCareRecordsPostgres().matches,true);
   assert.equal(intake.rows[1][4],cells[4]);
   assert.equal(care.rows[1][30],'{"feedingTimes":"8am"}');
+  const pets=add('Dog_Master_Profiles',['Updated At','Master Key','Dog Name']);
+  const operations=add('Stay_Operations',['Stay Key','Status']);
+  ctx.getDogMasterHeaders_=()=>pets.rows[0];
+  ss.getSpreadsheetTimeZone=()=>'Australia/Brisbane';
+  ctx.todayPostgresVersions_=()=>'sample';
+  ctx.bookingRecordVerifyReaders_=store=>ctx.bookingRecordRead_(store,true,()=>{
+    const view=ctx.bookingRecordView_;
+    assert.equal(view.getSheetByName('Dog_Intake_Records').getRange(2,5).getValue(),cells[4]);
+    assert.equal(view.getSheetByName('Pet_Belongings').getRange(2,30).getValue(),'"primary"');
+    return {};
+  });
+  const sheet=ctx.getTargetSheet_();
+  sheet.appendRow(['','Milo','','','','','','','','','','Boarding',dogId,'',stayA,'']);
+  ctx.cutoverLiveBookingRecordsPostgres();
+  ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Sample note'});
+  ctx.bookingRecordWrite_('pets',pets,0,['','sample-key','Milo']);
+  ctx.bookingRecordWrite_('operations',operations,0,['sample','Checked In']);
+  const view=ctx.bookingRecordViewFor_(ctx.bookingRecordsStore_(),true);
+  assert.equal(view.getSheetById(5).getRange(2,10).getValue(),'Sample note');
+  assert.equal(view.getSheetByName('Dog_Master_Profiles').getRange(2,3).getValue(),'Milo');
+  const sampleQuery=ctx.waffleNeonQuery_;
+  for (const name of ['Today','Guests','Calendar']) {
+    vm.runInContext(read(name+'Postgres'),ctx);
+    const prefix='PALZ_'+name.toUpperCase()+'_POSTGRES_';
+    props.set(prefix+'ENABLED','true');
+    props.set(prefix+'PASSWORD','a'.repeat(64));
+    props.set(prefix+'KEY','b'.repeat(64));
+  }
+  ctx.todayPostgresVersions_=()=>'sample';
+  ctx.waffleNeonQuery_=sampleQuery;
+  ctx.todayPostgresToday_=()=>'2027-01-01';
+  ctx.getTargetSheet_=()=>ctx.bookingRecordView_.getSheetById(5);
+  ctx.readStayOperations_=()=>[];
+  ctx.getGuestDirectoryPayload_=()=>({bookings:ctx.getTargetSheet_().getDataRange().getValues().slice(1)});
+  ctx.readPotentialStayRecords_=()=>[];
+  const readers=[()=>ctx.getTodayPostgres_(),()=>ctx.getGuestsPostgres_({roster:'active'}),()=>ctx.getCalendarPostgres_()];
+  for (const reader of readers) assert.equal(reader().source,'postgres');
+  const query=ctx.bookingPgQuery_;
+  ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+  for (const reader of readers) assert.equal(reader().source,'sheets');
+  ctx.bookingPgQuery_=query;
+  ctx.getTargetSheet_=()=>sheet;
+  const projectBooking=ctx.bookingRecordProject_;
+  ctx.bookingRecordProject_=()=>{throw Error('Interrupted projection');};
+  assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Recovered'}),/Interrupted/);
+  ctx.bookingRecordProject_=projectBooking;
+  assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Competing'}),/paused/);
+  sheet.rows[1][9]='Competing';
+  assert.throws(()=>ctx.rollbackLiveBookingRecordsToSheets(),/competing/);
+  sheet.rows[1][9]='Sample note';
+  assert.equal(ctx.rollbackLiveBookingRecordsToSheets().mode,'sheets');
+  assert.equal(sheet.rows[1][9],'Recovered');
+  assert.equal(ctx.bookingRecordsStore_(),null);
   const project=ctx.carePgProjection_;
   ctx.carePgProjection_=()=>{throw Error('Interrupted after commit');};
   assert.throws(()=>ctx.carePgWrite_('care',care,2,{30:'"other"',33:'["other","primary"]'}),/Interrupted/);

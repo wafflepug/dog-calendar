@@ -21,6 +21,8 @@ function getCalendarPostgres_() {
   if (!enabled() || !/^[a-f0-9]{64}$/.test(password) || !/^[a-f0-9]{64}$/.test(key)) return fallback;
 
   try {
+    var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,true,bookingRecordCalendar_) : fallback;
     var version = todayPostgresVersions_(properties);
     var current = function() { return enabled() && todayPostgresVersions_(properties) === version; };
     var query = function(sql, params) { return waffleNeonQuery_("palz_calendar_cache", password, sql, params)[0]; };

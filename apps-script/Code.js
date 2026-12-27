@@ -2231,8 +2231,8 @@ function getGuestDirectoryPayload_(includeLaterArrivals) {
       bookingType:
         bookingType
     };
+    booking.requestSource = String(row[sourceIndex] || "").trim();
     if (isLater) {
-      booking.requestSource = String(row[sourceIndex] || "").trim();
       booking.bookingId = String(row[bookingIdIndex] || "").trim();
       laterArrivals.push(booking);
     } else {
@@ -2509,6 +2509,7 @@ function getPastGuestDirectoryPayload_(data) {
           row[10] ||
           ""
         ).trim(),
+      requestSource: String(row[(rows[0] || []).indexOf("Request Source")] || "").trim(),
       bookingType:
         bookingType ||
         "Boarding"
@@ -4038,8 +4039,10 @@ function linkV108StayToDog_(data) {
     changes[columns.number + 1] = number;
     masterPgLink_(sheet,sourceRow,data,changes,null);
   } else {
-    sheet.getRange(sourceRow, columns.id + 1).setValue(targetDogId);
-    sheet.getRange(sourceRow, columns.number + 1).setValue(number);
+    var fields = {};
+    fields[columns.id+1] = targetDogId;
+    fields[columns.number+1] = number;
+    bookingRecordWrite_('bookings',sheet,sourceRow,fields);
   }
 
   logAuditEvent_({
@@ -4075,7 +4078,10 @@ function assignV108DogIdentity_(sheet,row,dogId,forceNewNumber) {
     for(var i=1;i<rows.length;i++){var r=rows[i]||[];if(String(r[idCol]||"").trim()===dogId){var n=String(r[numCol]||"").trim();if(n)existing=n;}var value=String(r[numCol]||"").replace(/^#/ ,"");if(/^\d+$/.test(value))nums.push(Number(value));}
     var number=(!forceNewNumber&&existing)||formatV108DogNumber_(Math.max(v108DogNumberWatermark_(),Math.max.apply(null,[0].concat(nums)))+1);
     rememberV108DogNumberWatermark_(number);
-    sheet.getRange(row,idCol+1).setValue(dogId); sheet.getRange(row,numCol+1).setValue(number);
+    var fields = {};
+    fields[idCol+1] = dogId;
+    fields[numCol+1] = number;
+    bookingRecordWrite_('bookings',sheet,row,fields);
     return {dogId:dogId,dogNumber:number};
 }
 
@@ -4114,8 +4120,10 @@ function backfillV108DogIds_() {
       numbersByDogId[dogId]=dogNumber; numberOwners[dogNumber]=dogId;
     }
     if(!identity.dogId) assigned++;
-    if(identity.dogId!==dogId) sheet.getRange(i+1,cols.id+1).setValue(dogId);
-    if(identity.dogNumber!==dogNumber) sheet.getRange(i+1,cols.number+1).setValue(dogNumber);
+    var fields = {};
+    if(identity.dogId!==dogId) fields[cols.id+1] = dogId;
+    if(identity.dogNumber!==dogNumber) fields[cols.number+1] = dogNumber;
+    if (Object.keys(fields).length) bookingRecordWrite_('bookings',sheet,i+1,fields);
   }
   rememberV108DogNumberWatermark_(maxNumber);
   touchWaffleDataVersion_("directory");
@@ -4778,8 +4786,9 @@ function updateV108MeetGreetSchedule_(data) {
   if (row === -1) throw new Error("Meet & Greet could not be found.");
   var before=auditBookingSnapshotFromSheetRow_(sheet,row), date=normalizeDateValue_(data.startDate), time=String(data.time||"").trim();
   if (!date) throw new Error("Meet & Greet date is required.");
-  sheet.getRange(row,4).setValue(date); sheet.getRange(row,5).setValue(date);
-  if (time) sheet.getRange(row,10).setValue("Meet & Greet scheduled at "+time);
+  var fields = {4:date,5:date};
+  if (time) fields[10] = "Meet & Greet scheduled at "+time;
+  bookingRecordWrite_('bookings',sheet,row,fields);
   var after=auditBookingSnapshotFromSheetRow_(sheet,row);
   logAuditEvent_({category:"Meet & Greet",action:"Meet & Greet Moved",dogName:after.dogName,bookingType:"Meet & Greet",reference:sheet.getName()+"!A"+row,summary:after.dogName+" Meet & Greet moved to "+date+(time?" at "+time:"")+".",changedFields:["Start Date"],before:before,after:after,source:"Calendar Drag"});
   return {result:"success",action:"update_meet_greet_schedule",row:row,booking:after};
@@ -5165,7 +5174,8 @@ function setStayOperationalStatus_(data,status){
   var checkedInAt=existing&&existing.checkedInAt?existing.checkedInAt:"", checkedOutAt=existing&&existing.checkedOutAt?existing.checkedOutAt:"";
   if(status==="checked_in"){checkedInAt=now;checkedOutAt="";} else checkedOutAt=now;
   var rowData=[now,stayKey,dogName,startDate,endDate,status,checkedInAt,checkedOutAt,String(data.note||"").trim()];
-  if(row===-1){sh.appendRow(rowData);row=sh.getLastRow();}else sh.getRange(row,1,1,rowData.length).setValues([rowData]);
+  bookingRecordWrite_('operations',sh,row === -1 ? 0 : row,rowData);
+  if (row === -1) row = sh.getLastRow();
   touchWaffleDataVersion_("directory");
   logAuditEvent_({category:"Boarding",action:status==="checked_in"?"Dog Checked In":"Dog Checked Out",dogName:dogName,bookingType:"Boarding",reference:stayKey,summary:dogName+(status==="checked_in"?" checked in.":" checked out."),changedFields:["Operational Status"],before:existing,after:{status:status,checkedInAt:checkedInAt,checkedOutAt:checkedOutAt},source:String(data.source||"Web App")});
   if(status==="checked_in"){
@@ -5262,7 +5272,7 @@ function saveDogMasterProfile_(data, options){
   } else {
     var sh=getDogMasterSheet_(), row=findDogMasterRow_(sh,key);
     phoneTextCell_(sh,row===-1?sh.getLastRow()+1:row,6);
-    if(row===-1){sh.appendRow(dataRow);row=sh.getLastRow();}else sh.getRange(row,1,1,dataRow.length).setValues([dataRow]);
+    bookingRecordWrite_('pets',sh,row === -1 ? 0 : row,dataRow);
   }
   touchWaffleDataVersion_("directory"); logAuditEvent_({category:"Care",action:"Master Dog Profile Saved",dogName:dogName,bookingType:"Dog Master",reference:key,summary:"Persistent master profile saved for "+dogName+".",changedFields:["Dog Master Profile"],after:{masterKey:key,dogName:dogName,breed:breed,lastStayKey:stayKey},source:"Web App"});
   if(options && options.skipResponse === true) return {persisted:true,masterKey:key};
@@ -5293,9 +5303,7 @@ function processSheetAction_(data) {
       data.action
     )
   ) {
-    return processReadOnlySheetAction_(
-      data
-    );
+    return bookingRecordRoute_(data,function(){return processReadOnlySheetAction_(data);});
   }
 
   /*
@@ -5708,7 +5716,7 @@ function processSheetAction_(data) {
 
       var meetPhone = String(data.phone || "").trim().replace(/^=/, "'=");
       if (meetPhone) phoneTextCell_(sheet, sheet.getLastRow() + 1, 7);
-      sheet.appendRow([
+      bookingRecordWrite_('bookings',sheet,0,[
         new Date(),
         data.dogName || "",
         data.breed || "",
@@ -5788,7 +5796,10 @@ function processSheetAction_(data) {
           ? previousNotes.replace(oldTime, time).replace(/^=/, "'=")
           : "Meet & Greet scheduled at " + time + (previousNotes ? "\n" + previousNotes : "");
       } else if (Object.prototype.hasOwnProperty.call(data, "notes")) values[8] = String(data.notes || "").replace(/^=/, "'=");
-      meetFields.setValues([values]);
+      var fields = {};
+      values.forEach(function(value,index){fields[index+2] = value;});
+      if (bookingRecordsStore_()) bookingRecordWrite_('bookings',sheet,updateMeetRow,fields);
+      else meetFields.setValues([values]);
       if (requestSource) storeWaffleRequestSource_(sheet, updateMeetRow, requestSource);
       result.row = updateMeetRow;
       var meetAfter = auditBookingSnapshotFromSheetRow_(sheet, updateMeetRow);
@@ -5850,7 +5861,7 @@ function processSheetAction_(data) {
         deleteMeetRow
       );
 
-      sheet.deleteRow(deleteMeetRow);
+      bookingRecordWrite_('bookings',sheet,deleteMeetRow,null);
       result.row = deleteMeetRow;
 
       logAuditEvent_({
@@ -5954,8 +5965,10 @@ function processSheetAction_(data) {
         oldStayKey !== makeGuestStayKey_(newValue, guestBefore.startDate, guestBefore.endDate) &&
         prepareStayOperationBookingEditV11226_(sheet, oldStayKey, guestRow, mutationStayId);
 
-      var editCell = fieldKey === "phone" ? phoneTextCell_(sheet, guestRow, fieldConfig.column) : sheet.getRange(guestRow, fieldConfig.column);
-      editCell.setValue(fieldKey === "phone" ? String(newValue) : newValue);
+      if (fieldKey === "phone") phoneTextCell_(sheet, guestRow, fieldConfig.column);
+      var fields = {};
+      fields[fieldConfig.column] = fieldKey === "phone" ? String(newValue) : newValue;
+      bookingRecordWrite_('bookings',sheet,guestRow,fields);
 
       SpreadsheetApp.flush();
 
@@ -6273,6 +6286,7 @@ var WAFFLE_SPREADSHEET_CACHE_ = null;
 
 
 function getWaffleSpreadsheet_() {
+  if (typeof bookingRecordView_ !== 'undefined' && bookingRecordView_) return bookingRecordView_;
   if (WAFFLE_SPREADSHEET_CACHE_) {
     return WAFFLE_SPREADSHEET_CACHE_;
   }
@@ -6955,6 +6969,8 @@ function verifyWaffleHouseAuditLog() {
 function enrollFormBookingStayIdV11225_(sheet, rowNumber) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) throw new Error("Stay ID enrollment could not acquire the booking lock.");
+  var held = typeof carePgLockHeld_ !== "undefined" && carePgLockHeld_;
+  carePgLockHeld_ = true;
   try {
     var headers = stableStayHeadersV11225_(sheet, true);
     var values = sheet.getRange(rowNumber, 1, 1, Math.max(12, headers.width)).getValues()[0] || [];
@@ -6977,11 +6993,12 @@ function enrollFormBookingStayIdV11225_(sheet, rowNumber) {
       if (validStayIdV11225_(candidate) && findStayRowByIdV11225_(sheet, candidate) < 0) { id = candidate; break; }
     }
     if (!id) throw new Error("A unique Stay ID could not be generated for the form booking.");
-    sheet.getRange(rowNumber, headers.stayId).setValue(id);
+    var fields = {}; fields[headers.stayId] = id;
+    bookingRecordWrite_('bookings',sheet,rowNumber,fields,true);
     touchWaffleDataVersion_("directory");
     touchWaffleDataVersion_("calendar");
     return id;
-  } finally { lock.releaseLock(); }
+  } finally { carePgLockHeld_ = held; lock.releaseLock(); }
 }
 
 function waffleAuditOnFormSubmit(e) {
@@ -8696,8 +8713,10 @@ function applyLegacyIntakeProfileUpdates_(
       );
     }
 
-    var directoryCell = key === "phone" ? phoneTextCell_(mainSheet, bookingRow, config[key].column) : mainSheet.getRange(bookingRow, config[key].column);
-    directoryCell.setValue(value);
+    if (key === "phone") phoneTextCell_(mainSheet, bookingRow, config[key].column);
+    var fields = {};
+    fields[config[key].column] = value;
+    bookingRecordWrite_('bookings',mainSheet,bookingRow,fields);
 
     appliedDirectory[key] =
       value;
@@ -13453,10 +13472,7 @@ function processIntakeSubmissionLocked_(prepared) {
     var intakeOperationBefore = ["boarding", "confirmed boarding"].indexOf(intakeBookingType) >= 0 &&
       oldStayKey !== makeGuestStayKey_(newDogName, bookingBefore.startDate, bookingBefore.endDate) &&
       prepareStayOperationBookingEditV11226_(mainSheet, oldStayKey, bookingRow, mutationStayId);
-    mainSheet.getRange(bookingRow, 2).setValue(newDogName);
-    mainSheet.getRange(bookingRow, 3).setValue(newBreed);
-    mainSheet.getRange(bookingRow, 6).setValue(newOwner);
-    mainSheet.getRange(bookingRow, 7).setValue(newMobile);
+    bookingRecordWrite_('bookings',mainSheet,bookingRow,{2:newDogName,3:newBreed,6:newOwner,7:newMobile});
     SpreadsheetApp.flush();
     bookingAfter = auditBookingSnapshotFromSheetRow_(mainSheet, bookingRow);
     newStayKey = makeGuestStayKey_(bookingAfter.dogName, bookingAfter.startDate, bookingAfter.endDate);

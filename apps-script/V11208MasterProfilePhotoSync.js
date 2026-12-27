@@ -442,9 +442,7 @@ function saveRecoveredMasterPhotoV11208_(data, sheet, row, primary, gallery) {
     masterPgSave_(sheet,Object.assign({},data,{clientMutationId:Utilities.getUuid()}),cells,cells[1].slice(4),cells[11]);
     return;
   }
-  sheet.getRange(row, 10).setValue(JSON.stringify(primary));
-  sheet.getRange(row, 11).setValue(JSON.stringify(gallery));
-  sheet.getRange(row, 1).setValue(new Date());
+  bookingRecordWrite_('pets',sheet,row,{1:new Date(),10:JSON.stringify(primary),11:JSON.stringify(gallery)});
 }
 
 /*
@@ -489,9 +487,7 @@ function syncDogMasterPhotoFromStayV11208_(data, savedMaster) {
   if (row === -1) return savedMaster;
 
   /* Columns 10/11 are Primary Photo JSON / Photo Gallery JSON. */
-  sheet.getRange(row, 10).setValue(JSON.stringify(primary));
-  sheet.getRange(row, 11).setValue(JSON.stringify(gallery));
-  sheet.getRange(row, 1).setValue(new Date());
+  bookingRecordWrite_('pets',sheet,row,{1:new Date(),10:JSON.stringify(primary),11:JSON.stringify(gallery)});
 
   touchWaffleDataVersion_('directory');
 

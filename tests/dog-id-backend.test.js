@@ -92,6 +92,7 @@ function makeHarness(initialRows, priorProfiles = []) {
     console
   };
   vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync('apps-script/BookingRecordsPostgres.js','utf8'),sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'BookingWritesPostgres.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'SitterPlanning.js'), 'utf8'), sandbox);
   const prefillStart = backend.indexOf('function getV108ReturningGuestPrefill_');

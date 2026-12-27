@@ -87,6 +87,8 @@ function getTodayPostgres_() {
   var fallback = {result:'success', source:'sheets'};
   if (properties.getProperty('PALZ_TODAY_POSTGRES_ENABLED') !== 'true' || !/^[a-f0-9]{64}$/.test(password)) return fallback;
   try {
+    var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,false,bookingRecordToday_) : fallback;
     var versions = todayPostgresVersions_(properties);
     var day = todayPostgresToday_();
     var snapshot = todayPostgresQuery_(password,
