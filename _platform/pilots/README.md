@@ -38,3 +38,20 @@ The automated test uses a Sheets test double. A separate browser drill copied
 the two original events and appended two new events to a private Google Sheet.
 All 65 cells matched, including the header. The browser drill did not use a
 production workbook or a hosted database.
+
+## Hosted sample audit rollback
+
+The [protected automated tab](https://docs.google.com/spreadsheets/d/1SALiKqp7UCbtaSpB9Dz5gJhx9U3HOkBRXKFJAorLpPc/edit?gid=1620138906#gid=1620138906)
+uses the bound script in `audit-rollback`. The SQL is a one-time setup for a fresh
+sample database. The reader password belongs only in the script property
+`SAMPLE_AUDIT_NEON_PASSWORD`. The installed reader can select the paused sample
+view. The script is restricted to the named sample workbook.
+
+The completed drill used `prepareAuditRollback` to seal the first two events.
+`raceAuditRollback` held the lock during a concurrent `tryAuditEdit` request,
+which returned blocked. The replay restored two more events, checked all 65
+cells and verified the date-change evidence and both pets' history. Run
+`replayAuditRollback` to recheck the result without adding rows. The owner
+can bypass sheet protection directly, so replay also checks the saved prefix
+and refuses unexpected cells. The production intake resolver was tested
+separately against the saved sample grid.
