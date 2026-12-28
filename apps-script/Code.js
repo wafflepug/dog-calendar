@@ -6540,9 +6540,7 @@ function logAuditEvent_(entry) {
   entry = entry && typeof entry === "object" ? entry : {};
 
   try {
-    var sheet = getAuditLogSheet_();
-
-    sheet.appendRow([
+    var cells = [
       new Date(),
       String(entry.eventId || auditEventId_()),
       String(entry.category || "System"),
@@ -6558,7 +6556,9 @@ function logAuditEvent_(entry) {
       auditSafeJson_(entry.after),
       String(entry.source || "Web App"),
       String(entry.actor || auditActor_(entry.eventUser))
-    ]);
+    ];
+    if (typeof auditPgAppend_ === "function") auditPgAppend_(cells);
+    else getAuditLogSheet_().appendRow(cells);
 
     touchWaffleDataVersion_(
       "audit"
@@ -6849,19 +6849,26 @@ function auditBelongingsChangedFields_(before, after) {
 }
 
 
+function auditPgRows_(main,limit,reference) {
+  var store = typeof auditPgStore_ === "function" ? auditPgStore_() : null;
+  if (store && store.mode === 'postgres') {
+    var pending = PropertiesService.getScriptProperties().getProperty(AUDIT_PG_KEY_+'_PENDING');
+    try {
+      return auditPgPlans_(store,limit,reference).map(function(plan){return bookingRecordRestoreCells_(plan.cells);});
+    } catch (error) {
+      if (pending) throw error;
+    }
+  }
+  var sheet = store ? auditPgSheet_(main,store) : main.getParent().getSheetByName("Audit_Log");
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var count = Math.min(sheet.getLastRow()-1,reference ? Infinity : limit || Infinity);
+  var rows = sheet.getRange(sheet.getLastRow()-count+1,1,count,AUDIT_LOG_HEADERS_.length).getValues();
+  return reference ? rows.filter(function(row){return row[2] === 'Stay changes' && row[6] === reference;}).slice(-30) : rows;
+}
+
 function readAuditLogRecords_(limit) {
-  var sheet = getAuditLogSheet_();
-  var lastRow = sheet.getLastRow();
   var requestedLimit = Math.min(Math.max(Number(limit || 300), 1), 1000);
-
-  if (lastRow < 2) return [];
-
-  var count = Math.min(requestedLimit, lastRow - 1);
-  var startRow = lastRow - count + 1;
-  var rows = sheet
-    .getRange(startRow, 1, count, AUDIT_LOG_HEADERS_.length)
-    .getValues();
-
+  var rows = auditPgRows_(getTargetSheet_(),requestedLimit);
   rows.reverse();
 
   return rows.map(function(row) {
@@ -11860,11 +11867,7 @@ function findIntakeRecordForBooking_(sheet, mainSheet, stayId, dogId) {
   if (sheet.getLastRow() < 2) return null;
   var rows = mainSheet.getDataRange().getValues();
   var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, INTAKE_HEADERS_.length).getValues();
-  var auditRows = [];
-  var auditSheet = mainSheet.getParent().getSheetByName("Audit_Log");
-  if (auditSheet && auditSheet.getLastRow() >= 2) {
-    auditRows = auditSheet.getRange(2, 1, auditSheet.getLastRow() - 1, AUDIT_LOG_HEADERS_.length).getValues();
-  }
+  var auditRows = auditPgRows_(mainSheet);
   var resolvedMatches = [];
   for (var i = values.length - 1; i >= 0; i--) {
     var record = intakeRowToObject_(values[i], i + 2);
@@ -12053,9 +12056,7 @@ function intakeBookingHasDateMigrationProof_(mainSheet, record, booking, booking
   if (!record.bookingRow || !record.dogName || !record.startDate || !record.endDate || !booking.stayId) return false;
   var values = auditRows;
   if (!Array.isArray(values)) {
-    var auditSheet = mainSheet.getParent().getSheetByName("Audit_Log");
-    if (!auditSheet || auditSheet.getLastRow() < 2) return false;
-    values = auditSheet.getRange(2, 1, auditSheet.getLastRow() - 1, AUDIT_LOG_HEADERS_.length).getValues();
+    values = auditPgRows_(mainSheet);
   }
   var expectedDog = String(record.dogName || "").trim().toLowerCase();
   var proofCount = 0;
@@ -12099,17 +12100,11 @@ function resolveIntakeBookingForRecord_(mainSheet, rows, record, auditRows, diag
         (record.startDate === booking.startDate && record.endDate === booking.endDate)) return false;
     var verificationStartedAt = Date.now();
     if (!resolutionContext.auditRowsLoaded) {
-      var auditSheet = mainSheet.getParent().getSheetByName("Audit_Log");
-      var auditLastRow = auditSheet ? auditSheet.getLastRow() : 0;
-      if (auditLastRow >= 2) {
-        var auditStartedAt = Date.now();
-        resolutionContext.auditRows = auditSheet.getRange(2, 1, auditLastRow - 1, AUDIT_LOG_HEADERS_.length).getValues();
-        if (resolutionContext.diagnostics) {
-          resolutionContext.diagnostics.auditReadCount++;
-          resolutionContext.diagnostics.auditReadExclusiveMs += Math.max(0, Date.now() - auditStartedAt);
-        }
-      } else {
-        resolutionContext.auditRows = [];
+      var auditStartedAt = Date.now();
+      resolutionContext.auditRows = auditPgRows_(mainSheet);
+      if (resolutionContext.diagnostics && resolutionContext.auditRows.length) {
+        resolutionContext.diagnostics.auditReadCount++;
+        resolutionContext.diagnostics.auditReadExclusiveMs += Math.max(0, Date.now() - auditStartedAt);
       }
       resolutionContext.auditRowsLoaded = true;
     }
@@ -12395,9 +12390,7 @@ function getIntakeStatusRecords_(stayKeys, profileSummaries, bookingRows, stayId
         // follows its own stay. A reused row by itself is never evidence.
         if (!mainSheet) {
           mainSheet = getTargetSheet_();
-          var auditSheet = mainSheet.getParent().getSheetByName("Audit_Log");
-          auditRows = auditSheet && auditSheet.getLastRow() >= 2 ?
-            auditSheet.getRange(2, 1, auditSheet.getLastRow() - 1, AUDIT_LOG_HEADERS_.length).getValues() : [];
+          auditRows = auditPgRows_(mainSheet);
         }
         try {
           var resolved = resolveIntakeBookingForRecord_(mainSheet, rows, record, auditRows);
