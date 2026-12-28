@@ -3,12 +3,18 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const source = fs.readFileSync(path.join(__dirname, '..', 'waffle-app.js'), 'utf8');
 const tabsStart = source.indexOf('const DIRECTORY_PROFILE_SECONDARY_TABS');
-const tabsEnd = source.indexOf('];', tabsStart) + 2;
+const tabsEnd = source.indexOf('const DIRECTORY_PROFILE_OPTIONAL_FIELDS', tabsStart);
 const helperStart = source.indexOf('    const directoryCareSectionChoices = new Map();');
 const openStart = source.indexOf('    async function openDirectoryGuestProfile(', helperStart);
 const closeStart = source.indexOf('    function closeDirectoryGuestProfile(', openStart);
 const closeEnd = source.indexOf('    function restoreSelectedDirectoryProfile(', closeStart);
-const runtime = `${source.slice(tabsStart, tabsEnd)}
+const runtime = `${source.slice(source.indexOf("function v10HomeThumbnailUrl("),source.indexOf("function renderV10PotentialPipeline("))}
+const INTAKE_ATTRIBUTE_UI_GROUPS = [];
+${source.slice(source.indexOf("function closeDirectoryProfileEditDialog("),source.indexOf("function cancelDirectoryProfileEdit("))}
+let directoryProfileDetailCache = {};
+function hydrateDirectoryIntakeStatuses(){ return Promise.resolve(); }
+${source.slice(source.indexOf("    function getDirectoryProfileReadIdentity("),source.indexOf("    function directoryProfileRecordMatchesIdentity("))}
+${source.slice(tabsStart, tabsEnd)}
 ${source.slice(helperStart, openStart)}
 let directorySelectedProfileStayKey = '';
 let directoryProfileNavigationOrigin = null;

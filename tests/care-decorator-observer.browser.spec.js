@@ -34,7 +34,7 @@ test('Care count observer updates for late current and Past grids without duplic
 });
 
 test('repeated care-card decoration leaves unchanged DOM untouched and updates changed signals', async ({ page }) => {
-  const decorateStart = carePolish.indexOf('  function renderCareSignals(card) {');
+  const decorateStart = carePolish.indexOf('  function updateCareStatusIcon(line, key, selector) {');
   const decorateEnd = carePolish.indexOf('\n  function decorateAllCareCards()', decorateStart);
   if (decorateStart < 0 || decorateEnd < 0) throw new Error('Could not locate the care-signal and care-card decorators.');
   const decorator = carePolish.slice(decorateStart, decorateEnd);

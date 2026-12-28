@@ -15,22 +15,24 @@ async function openFixture(page, baseURL) {
     if (/^https?:/.test(url) && !url.startsWith(baseURL)) return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
     return route.continue();
   });
-  await page.addInitScript(() => localStorage.setItem('wafflePushSubscriptionId', 'fixture-device'));
   await page.goto(`${baseURL}/directory.html`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true' && typeof hydrateWaffleNotificationSettings === 'function');
+  await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true' && typeof hydrateWaffleNotificationSettings === 'function' && document.getElementById('wh75SettingsPanel'));
+  await page.evaluate(() => {
+    window.queryAppsScript = async () => ({ result: 'success', device: { registered: false } });
+    openWaffleNotificationSettings();
+  });
+  await page.waitForFunction(() => document.querySelector('[data-push-message]')?.textContent.trim() && !document.querySelector('[data-push-message]').textContent.includes('Checking this device'));
+  await page.evaluate(() => setWafflePushSubscriptionId('fixture-device'));
 }
 
 test('device status failure remains unknown, preserves edits and offers a read retry', async ({ page, baseURL }) => {
   await openFixture(page, baseURL);
   await page.evaluate(() => {
-    const modal = ensureWaffleNotificationModal();
-    modal.hidden = false;
-    switchWaffleNotificationCentreTab('settings');
-    const label = modal.querySelector('[data-push-device-label]');
+    const label = getWafflePushSettingsPanel().querySelector('[data-push-device-label]');
     label.value = 'Local device name';
     label.dispatchEvent(new Event('input', { bubbles: true }));
-    modal.querySelector('[data-push-pref="arrivals"]').checked = false;
-    modal.querySelector('[data-push-pref="arrivals"]').dispatchEvent(new Event('change', { bubbles: true }));
+    getWafflePushSettingsPanel().querySelector('[data-push-pref="arrivals"]').checked = false;
+    getWafflePushSettingsPanel().querySelector('[data-push-pref="arrivals"]').dispatchEvent(new Event('change', { bubbles: true }));
     window.queryAppsScript = async () => { throw new Error('Synthetic read failure'); };
   });
   await page.evaluate(() => hydrateWaffleNotificationSettings());
@@ -59,9 +61,6 @@ test('readiness reports browser permission distinctly from server enrollment', a
   await openFixture(page, baseURL);
   for (const [permission, expected] of [['default', 'Not enabled'], ['denied', 'Permission blocked'], ['granted', 'Ready']]) {
     await page.evaluate(async permission => {
-      const modal = ensureWaffleNotificationModal();
-      modal.hidden = false;
-      switchWaffleNotificationCentreTab('settings');
       window.WAFFLE_FIREBASE_CONFIG = { apiKey: 'fixture', projectId: 'fixture', messagingSenderId: 'fixture', appId: 'fixture', vapidKey: 'fixture' };
       function FixtureNotification() {}
       FixtureNotification.permission = permission;
@@ -118,9 +117,6 @@ test('missing Firebase setup and iPhone standalone requirements remain explicit'
 test('a known disabled device can be re-enabled without a setup code and keeps its device label', async ({ page, baseURL }) => {
   await openFixture(page, baseURL);
   await page.evaluate(async () => {
-    const modal = ensureWaffleNotificationModal();
-    modal.hidden = false;
-    switchWaffleNotificationCentreTab('settings');
     window.WAFFLE_FIREBASE_CONFIG = { apiKey: 'fixture', projectId: 'fixture', messagingSenderId: 'fixture', appId: 'fixture', vapidKey: 'fixture' };
     function FixtureNotification() {}
     FixtureNotification.permission = 'default';
@@ -136,14 +132,11 @@ test('a known disabled device can be re-enabled without a setup code and keeps i
 test('preference save sends one captured changed payload and reports server acceptance', async ({ page, baseURL }) => {
   await openFixture(page, baseURL);
   await page.evaluate(async () => {
-    const modal = ensureWaffleNotificationModal();
-    modal.hidden = false;
-    switchWaffleNotificationCentreTab('settings');
     setWafflePushSubscriptionId('fixture-device');
     wafflePushConfirmedSettings = { deviceLabel: 'My browser', preferences: { ...defaultWafflePushPreferences() } };
-    modal.querySelector('[data-push-device-label]').value = 'My browser';
-    modal.querySelector('[data-push-save]').hidden = false;
-    modal.querySelector('[data-push-pref="arrivals"]').checked = false;
+    getWafflePushSettingsPanel().querySelector('[data-push-device-label]').value = 'My browser';
+    getWafflePushSettingsPanel().querySelector('[data-push-save]').hidden = false;
+    getWafflePushSettingsPanel().querySelector('[data-push-pref="arrivals"]').checked = false;
     window.saveCalls = [];
     window.queryAppsScript = async payload => {
       if (payload.action === 'update_push_preferences') saveCalls.push(JSON.parse(JSON.stringify(payload)));
@@ -161,12 +154,9 @@ test('preference save sends one captured changed payload and reports server acce
 test('preference rejection preserves the editable value and permits retry', async ({ page, baseURL }) => {
   await openFixture(page, baseURL);
   await page.evaluate(async () => {
-    const modal = ensureWaffleNotificationModal();
-    modal.hidden = false;
-    switchWaffleNotificationCentreTab('settings');
     wafflePushConfirmedSettings = { deviceLabel: 'My browser', preferences: { ...defaultWafflePushPreferences() } };
-    modal.querySelector('[data-push-save]').hidden = false;
-    modal.querySelector('[data-push-device-label]').value = 'New label';
+    getWafflePushSettingsPanel().querySelector('[data-push-save]').hidden = false;
+    getWafflePushSettingsPanel().querySelector('[data-push-device-label]').value = 'New label';
     window.queryAppsScript = async () => ({ result: 'error', error: 'Synthetic rejection' });
     await saveWafflePushPreferences();
   });
@@ -178,13 +168,10 @@ test('preference rejection preserves the editable value and permits retry', asyn
 test('edits made during save remain dirty after the captured request succeeds', async ({ page, baseURL }) => {
   await openFixture(page, baseURL);
   await page.evaluate(async () => {
-    const modal = ensureWaffleNotificationModal();
-    modal.hidden = false;
-    switchWaffleNotificationCentreTab('settings');
     setWafflePushSubscriptionId('fixture-device');
     wafflePushConfirmedSettings = { deviceLabel: 'My browser', preferences: { ...defaultWafflePushPreferences() } };
-    modal.querySelector('[data-push-save]').hidden = false;
-    modal.querySelector('[data-push-device-label]').value = 'First edit';
+    getWafflePushSettingsPanel().querySelector('[data-push-save]').hidden = false;
+    getWafflePushSettingsPanel().querySelector('[data-push-device-label]').value = 'First edit';
     let finish;
     window.saveCompletion = new Promise(resolve => { finish = resolve; });
     window.queryAppsScript = async payload => {
@@ -211,13 +198,10 @@ test('edits made during save remain dirty after the captured request succeeds', 
 test('a stale preference acknowledgement after disable does not rewrite current settings feedback', async ({ page, baseURL }) => {
   await openFixture(page, baseURL);
   await page.evaluate(async () => {
-    const modal = ensureWaffleNotificationModal();
-    modal.hidden = false;
-    switchWaffleNotificationCentreTab('settings');
     setWafflePushSubscriptionId('fixture-device');
     wafflePushConfirmedSettings = { deviceLabel: 'My browser', preferences: { ...defaultWafflePushPreferences() } };
-    modal.querySelector('[data-push-save]').hidden = false;
-    modal.querySelector('[data-push-device-label]').value = 'Pending label';
+    getWafflePushSettingsPanel().querySelector('[data-push-save]').hidden = false;
+    getWafflePushSettingsPanel().querySelector('[data-push-device-label]').value = 'Pending label';
     let finish;
     window.pendingSave = new Promise(resolve => { finish = resolve; });
     window.finishOldSave = finish;
@@ -241,9 +225,6 @@ test('a stale preference acknowledgement after disable does not rewrite current 
 test('settings actions and preference controls fill narrow layouts with touch sized actions', async ({ page, baseURL }) => {
   await openFixture(page, baseURL);
   await page.evaluate(() => {
-    const modal = ensureWaffleNotificationModal();
-    modal.hidden = false;
-    switchWaffleNotificationCentreTab('settings');
     window.WAFFLE_FIREBASE_CONFIG = { apiKey: 'fixture', projectId: 'fixture', messagingSenderId: 'fixture', appId: 'fixture', vapidKey: 'fixture' };
     function FixtureNotification() {}
     FixtureNotification.permission = 'default';
@@ -262,10 +243,10 @@ test('settings actions and preference controls fill narrow layouts with touch si
       }, state);
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
-        await page.evaluate(() => { document.querySelector('#waffleNotificationModal [role="dialog"]').style.fontSize = '200%'; });
+        await page.evaluate(() => { document.querySelector('#wh75SettingsPanel').style.fontSize = '200%'; });
         const measurements = await page.evaluate(() => {
           const panel = document.querySelector('#waffleNotificationSettingsPanel');
-          const dialog = document.querySelector('#waffleNotificationModal [role="dialog"]');
+          const dialog = document.querySelector('#wh75SettingsPanel');
           const actions = [...panel.querySelectorAll('.waffle-notification-actions button')].filter(button => !button.hidden);
           return {
             overflow: dialog.scrollWidth > dialog.clientWidth,
@@ -286,11 +267,8 @@ test('settings actions and preference controls fill narrow layouts with touch si
 test('a device check started before saving cannot replace the newer confirmed save', async ({ page, baseURL }) => {
   await openFixture(page, baseURL);
   await page.evaluate(() => {
-    const modal = ensureWaffleNotificationModal();
-    modal.hidden = false;
-    switchWaffleNotificationCentreTab('settings');
     wafflePushConfirmedSettings = { deviceLabel: 'Original label', preferences: { ...defaultWafflePushPreferences() } };
-    const input = modal.querySelector('[data-push-device-label]');
+    const input = getWafflePushSettingsPanel().querySelector('[data-push-device-label]');
     input.value = 'Saved label';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     let resolveRead;

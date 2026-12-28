@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const fs = require('node:fs');
 
 const source = fs.readFileSync('waffle-app.js', 'utf8');
@@ -174,7 +175,7 @@ test('Care brief repeated rendering keeps DOM hosts and produces no DOM mutation
       </section>
     </article>
   `);
-  const briefCode = source.slice(helperStart, helperEnd) + source.slice(source.indexOf('    function renderDirectoryCareBrief('), source.indexOf('    function openCareReadinessTarget('));
+  const briefCode = source.slice(0, source.indexOf('const WAFFLE_PAGE =')) + source.slice(helperStart, helperEnd) + source.slice(source.indexOf('    function renderDirectoryCareBrief('), source.indexOf('    function openCareReadinessTarget('));
   const safetyFlagsStart = source.indexOf('    const CARE_SAFETY_FLAGS =');
   const safetyFlags = source.slice(safetyFlagsStart, source.indexOf('    ];', safetyFlagsStart) + 6);
   await page.addScriptTag({ content: `
@@ -347,7 +348,7 @@ for (const width of [390, 1440]) {
     await expect(page.locator('#directory-grid .directory-card')).toHaveCount(2);
     const cards = page.locator('#directory-grid .directory-card');
     const openers = page.locator('#directory-grid [data-open-directory-profile]');
-    await openers.first().click();
+    await openGuestProfile(openers.first());
     await expect(page.locator('.directory-card.is-profile-active [data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
     const key = booking => `${booking.dogName.toLowerCase()}|${booking.startDate}|${booking.endDate}`;
     const baseResponse = {
@@ -357,6 +358,7 @@ for (const width of [390, 1440]) {
       legacyIntakes: []
     };
     await page.evaluate(response => window.__applyCareSummaryResponse(response), baseResponse);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.evaluate(() => {
       const card = document.querySelector('.directory-card.is-profile-active');
       const profile = card.querySelector('[data-directory-detail="profile"]');

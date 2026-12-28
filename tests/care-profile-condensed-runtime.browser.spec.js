@@ -87,11 +87,7 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     await expect(card.locator('[data-care-brief-medication]')).toBeVisible();
     await expect(page.locator('#wh75SettingsPanel')).not.toHaveClass(/is-open/);
     const early = card.locator('[data-v110-operation-bar] [data-v11217-early-checkout]');
-    await expect(early).toBeHidden();
-    await card.locator('.v11217-profile-more-actions > summary').click();
-    await expect(page.locator('#wh75SettingsPanel')).not.toHaveClass(/is-open/);
     await expect(early).toBeVisible();
-    await card.locator('.v11217-profile-more-actions > summary').click();
     await expect(page.locator('#wh75SettingsPanel')).not.toHaveClass(/is-open/);
     const afterOpen = reads.filter(x => x === 'get_guest_profile').length;
     expect(afterOpen - before).toBeLessThanOrEqual(1);
@@ -147,8 +143,8 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     for (const group of await card.locator('.care-category-panel > .intake-profile-group').all()) await expect(group).toBeHidden();
     await card.locator('[data-profile-subpanel="foodWalks"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`care-details-${width}-${theme}.png`) });
-    await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-    await card.locator('[data-care-brief-action="edit"]').click();
+    await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+    await card.locator('[data-toggle-profile-edit]').click();
     await expect(card).toHaveClass(/is-profile-editing/);
     const amount = card.locator('[data-intake-attribute="foodAmount"]');
     await expect(amount).toBeVisible();
@@ -273,8 +269,8 @@ test('simple Care editor preserves optional drafts and category focus without ad
   const health=card.locator('[data-profile-subtab="healthHome"]');
   if(await health.getAttribute('aria-expanded')!=='true') await health.click();
   for(const disclosure of await card.locator('.intake-profile-optional').all()) await expect(disclosure).toBeHidden();
-  await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-  await card.locator('[data-care-brief-action="edit"]').click();
+  await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+  await card.locator('[data-toggle-profile-edit]').click();
   const controlCount=await card.locator('[data-intake-attribute]').count();
   const age=card.locator('[data-intake-attribute="age"]');
   const optional=age.locator('xpath=ancestor::details[1]');
@@ -357,8 +353,8 @@ async function openChangeReviewEditor(page,baseURL){
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText(record.intakeAttributes.medicationInstructions);
   await expect(card.locator('[data-care-change-review]')).toBeHidden();
-  await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-  await card.locator('[data-care-brief-action="edit"]').click();
+  await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+  await card.locator('[data-toggle-profile-edit]').click();
   return card;
 }
 

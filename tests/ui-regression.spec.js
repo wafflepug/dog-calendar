@@ -373,12 +373,13 @@ test('responsive brand uses shared Palz Stay artwork with desktop workspace cont
       if (expectedPage === 'directory') {
         await expect(page.locator('.calendar-header-branding #waffleNotificationButton')).toBeHidden();
         await expect(page.locator('.calendar-header-branding [data-v1118-search-open]')).toBeHidden();
-        await expect(page.locator('.guest-directory-search')).toBeVisible();
+        await page.locator('#wh75MenuButton').click();
+        await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
       }
     }
   } else {
     await expect(palzStay).toBeHidden();
-    await expect(desktopBrand.locator('small')).toHaveText('Waffle House workspace');
+    await expect(desktopBrand.locator('small')).toHaveText('Waffle House');
     const desktopLogo = desktopBrand.getByRole('img', { name:'Palz Stay' });
     await expect(desktopLogo).toBeVisible();
     const brandBox = await box(desktopLogo);

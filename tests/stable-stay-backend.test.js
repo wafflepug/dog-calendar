@@ -773,7 +773,7 @@ function postgresBookingHarness(options = {}) {
     return {};
   });
   const sheet=ctx.getTargetSheet_();
-  sheet.appendRow(['','Milo','','','','','','','','','','Boarding',dogId,'',stayA,'']);
+  sheet.appendRow(['','Milo','2027-01-01','2027-01-02','','','','','','','','Boarding',dogId,'',stayA,'']);
   sheet._formula(2,8,'=1+1');
   sheet.rows[1][7]=2;
   const sheetRange=sheet.getRange;
@@ -808,6 +808,47 @@ function postgresBookingHarness(options = {}) {
   ctx.getGuestDirectoryPayload_=()=>({bookings:ctx.getTargetSheet_().getDataRange().getValues().slice(1)});
   ctx.readPotentialStayRecords_=()=>[];
   const readers=[()=>ctx.getTodayPostgres_(),()=>ctx.getGuestsPostgres_({roster:'active'}),()=>ctx.getCalendarPostgres_()];
+  // First save after the deployment, with no post-save PostgreSQL read.
+  props.delete('PALZ_BOOKING_RECORDS_STORAGE_TABLE_PROOFS');
+  props.delete('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS');
+  const online = ctx.bookingPgQuery_;
+  function offlineAfterSave() {
+    ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+    const responses = readers.map(read=>read());
+    for (const response of responses) {
+      assert.equal(response.source,'sheets');
+      assert.equal(response.verified,true);
+    }
+    assert.equal(responses[0].payload.bookings[0].name,'Milo');
+    assert.equal(responses[1].bookings[0][9],'Sample note');
+    assert.match(responses[2].csv,/Sample note/);
+    ctx.bookingPgQuery_=online;
+  }
+  ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Sample note edited'});
+  ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+  const saved = readers.map(read=>read());
+  assert.equal(saved[0].source,'sheets');
+  assert.equal(saved[1].bookings[0][9],'Sample note edited');
+  assert.match(saved[2].csv,/Sample note edited/);
+  ctx.bookingPgQuery_=online;
+  ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Sample note'});
+  offlineAfterSave();
+  ctx.carePgWrite_('care',care,2,{7:'green'});
+  offlineAfterSave();
+  ctx.carePgWrite_('links',links,2,{5:'"sample link change"'});
+  offlineAfterSave();
+  ctx.Utilities.parseDate = day => new Date(day+'T00:00:00Z');
+  ctx.bookingRecordWrite_('bookings',sheet,2,{5:'2027-01-03'});
+  ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+  const extended = readers.map(read=>read());
+  assert.equal(extended[0].source,'sheets');
+  assert.equal(extended[1].bookings[0][4].toISOString().slice(0,10),'2027-01-03');
+  assert.match(extended[2].csv,/2027-01-03/);
+  ctx.bookingPgQuery_=online;
+  ctx.bookingRecordWrite_('operations',operations,2,{2:'Checked Out'});
+  offlineAfterSave();
+  ctx.bookingRecordWrite_('operations',operations,2,{2:'Checked In'});
+  offlineAfterSave();
   const scopes=[];
   const readQuery=ctx.bookingPgQuery_;
   ctx.bookingPgQuery_=(sql,args)=>{
@@ -850,6 +891,9 @@ function postgresBookingHarness(options = {}) {
   ctx.bookingRecordProject_=()=>{throw Error('Interrupted projection');};
   assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Recovered'}),/Interrupted/);
   ctx.bookingRecordProject_=projectBooking;
+  ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+  for (const reader of readers) assert.equal(reader().source,'unavailable');
+  ctx.bookingPgQuery_=query;
   sheet.rows[1][9]='Competing';
   assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Another change'}),/competing/);
   assert.equal(sheet.rows[1][9],'Competing');
@@ -866,7 +910,7 @@ function postgresBookingHarness(options = {}) {
   care.rows[1][6]='competing';
   assert.throws(()=>ctx.rollbackLiveCareRecordsToSheets(),/competing/);
   assert.equal(care.rows[1][6],'competing');
-  care.rows[1][6]='blue';
+  care.rows[1][6]='green';
   assert.equal(ctx.rollbackLiveCareRecordsToSheets().mode,'sheets');
   assert.equal(care.rows[1][29],'"other"');
   assert.equal(care.rows[1][24],true);

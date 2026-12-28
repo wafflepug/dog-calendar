@@ -11,8 +11,10 @@ const freshnessStart = source.indexOf('    function getDirectoryCareBriefFreshne
 const readStatusStart = source.indexOf('    function setDirectoryProfileReadStatus(');
 const readStatusEnd = source.indexOf('    function getDirectoryProfileReadIdentity(', readStatusStart);
 const readStatusCode = source.slice(readStatusStart, readStatusEnd);
-const briefCode = source.slice(freshnessStart, source.indexOf('    function mergeDirectoryCareRecordWithServerTimestamp(', helperStart))
-  + source.slice(rendererStart, rendererEnd);
+const briefCode = source.slice(freshnessStart, source.indexOf('    function mergeDirectoryCareRecordWithServerTimestamp(', freshnessStart))
+  + source.slice(helperStart, source.indexOf('    function setDirectorySummaryText(', helperStart))
+  + source.slice(source.indexOf('    function setDirectorySummaryHtml(', helperStart), rendererStart)
+  + source.slice(0, source.indexOf('const WAFFLE_PAGE =')) + source.slice(rendererStart, rendererEnd);
 
 async function install(page) {
   await page.setContent(`<body data-waffle-page="directory"><article class="directory-card" data-stay-key="milo|a|b" data-directory-stay-key="milo|a|b"><div data-directory-detail="profile"><div data-directory-intake-attributes></div></div><section data-directory-care-brief><div data-care-readiness-list><div data-care-readiness-item="intake"><span data-care-readiness-status></span><span data-care-readiness-detail></span></div><div data-care-readiness-item="handover"><span data-care-readiness-status></span><span data-care-readiness-detail></span></div></div><details><summary><span data-care-readiness-summary></span></summary></details><section class="directory-care-brief-safety"><div data-care-brief-safety></div></section><div data-care-brief-owner-name></div><div data-care-brief-feeding></div><div data-care-brief-medication></div><div class="directory-care-brief-freshness" data-care-brief-freshness></div><div data-care-brief-call-owner></div></section></article></body>`);

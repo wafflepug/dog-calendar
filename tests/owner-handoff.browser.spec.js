@@ -322,7 +322,7 @@ test('the full directory API-first Milo action keeps exact IDs without cached bo
   });
   const identityReadsBefore = fixture.reads.filter(action => action === 'list_dog_identities').length;
   await openGuestProfile(milo.locator('[data-open-directory-profile]'));
-  const ownerAction = milo.locator('.directory-care-brief-actions > [data-care-owner-link-group] > [data-p4-dir="owner"]');
+  const ownerAction = milo.locator('[data-care-header-intake-link]');
   await expect(ownerAction).toBeVisible();
   await ownerAction.click();
   await page.locator('#p4OwnerDetails > summary').click();
@@ -396,7 +396,7 @@ test('owner phone and stay date labels stay clear of their fields on phone viewp
       }, textScale);
       for (const dark of [false, true]) {
         await page.locator('body').evaluate((node, value) => node.classList.toggle('dark-theme', value), dark);
-        const layout = await page.locator('#p4Modal [data-p4-panel="owner"] .p4-field').evaluateAll(fields => fields.map(field => {
+        const layout = await page.locator('#p4Modal [data-p4-panel="owner"] .p4-field:has(input):visible').evaluateAll(fields => fields.map(field => {
           const label = field.querySelector('span').getBoundingClientRect();
           const input = field.querySelector('input').getBoundingClientRect();
           return { labelBottom: label.bottom, inputTop: input.top, inputBottom: input.bottom, right: input.right, left: input.left,

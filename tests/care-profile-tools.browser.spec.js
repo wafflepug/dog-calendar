@@ -71,7 +71,7 @@ test('coalesced late Care preparation still adopts controls added after startup'
   await expect(opener).toHaveCount(1);
   await openGuestProfile(opener);
   const card = page.locator('.directory-card.is-profile-active');
-  await expect(card.locator('[data-v11160-tab="profile"]')).toBeVisible();
+  await expect(card.locator('[data-care-profile-segment-button="overview"]')).toBeVisible();
   // Wait for the actual bounded startup/wrapper timer queue to drain before
   // creating a new late-control burst; this is a lifecycle condition, not a
   // fixed sleep or guessed hydration delay.

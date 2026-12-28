@@ -44,8 +44,8 @@ test('leaving a profile with a draft names its unfinished section and keeps the 
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
   await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
-  await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-  await card.locator('[data-care-brief-action="edit"]').click();
+  await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+  await card.locator('[data-toggle-profile-edit]').click();
   await card.locator('[data-profile-subtab="healthHome"]').click();
   const medication=card.locator('[data-intake-attribute="medicationInstructions"]');
   await medication.fill('Draft medication instruction');
@@ -72,8 +72,8 @@ test('changed fields identify only their categories and survive collapse, refres
   await expect(urgentMedication).toContainText('Give with dinner.');
   await expect(card.locator('[data-care-brief-safety]')).toHaveAttribute('data-state', 'attention');
   expect(await urgentMedication.evaluate(element=>getComputedStyle(element).borderInlineStartWidth)).toBe('3px');
-  await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-  await card.locator('[data-care-brief-action="edit"]').click();
+  await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+  await card.locator('[data-toggle-profile-edit]').click();
   const profileReadsBefore=reads.filter(action=>action==='get_guest_profile').length;
   const badge=category=>card.locator(`[data-care-change-category-count="${category}"]`);
   const toggle=category=>card.locator(`[data-profile-subtab="${category}"]`);
