@@ -1,6 +1,6 @@
 const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -28,7 +28,7 @@ async function installReadOnlyFixture(page, options = {}) {
     }
     if (url.includes('cdn.jsdelivr.net') && url.includes('fullcalendar')) return route.fulfill({ status: 200, contentType: 'application/javascript', body: fullCalendar });
     if (url.includes('script.google')) {
-      const resolved = resolveLocalBackendAction({ method: request.method(), url });
+      const resolved = resolveFixtureAction({ method: request.method(), url });
       if (!resolved.policy.allowed) return route.fulfill({ status: 403, body: 'Read-only fixture blocked backend action' });
       const params = new URL(url).searchParams;
       const callback = params.get('callback');
@@ -53,7 +53,7 @@ async function installReadOnlyFixture(page, options = {}) {
           ? { result: 'error', error: 'History temporarily unavailable.' }
           : { result: 'success', history: { dogId: payload.dogId, dogNumber: '17', stayCount: 1, owners: [{ ownerName: 'Alexandria Peterson-Smith', phone: '0400123456' }], previousStays: [{ startDate: '2026-08-01', endDate: '2026-08-05', breed: 'Border Collie', bookingType: 'Boarding', ownerName: 'Alexandria Peterson-Smith', phone: '0400123456', notes: 'Older care notes for this exact dog.' }] } };
       }
-      if (callback) return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(response)});` });
+      if (callback) return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` });
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) });
     }
     if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#ddd"/></svg>' });

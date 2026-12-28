@@ -2,7 +2,7 @@ const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const root = path.resolve(__dirname, '..');
 const fullCalendar = fs.readFileSync(path.join(__dirname, 'fixtures', 'fullcalendar.global.min.js'), 'utf8');
 const longFoodNote = 'Sensitive stomach; avoid chicken treats. '.repeat(12);
@@ -41,7 +41,7 @@ async function installFixture(page) {
     if (url.includes('docs.google.com/spreadsheets') && url.includes('output=csv')) return route.fulfill({status:200,contentType:'text/csv',body:csv()});
     if (url.includes('cdn.jsdelivr.net') && url.includes('fullcalendar')) return route.fulfill({status:200,contentType:'application/javascript',body:fullCalendar});
     if (url.includes('script.google.com')) {
-      const resolved=resolveLocalBackendAction({method:req.method(),url});
+      const resolved=resolveFixtureAction({method:req.method(),url});
       if (!resolved.policy.allowed) return route.fulfill({status:403,body:`Read-only fixture blocked backend action: ${resolved.policy.reason}`});
       const query=new URL(url).searchParams, callback=query.get('callback'), payload=JSON.parse(query.get('payload')||'{}'), action=String(resolved.action||payload.action||query.get('action')||'');
       calls.set(action,(calls.get(action)||0)+1);
@@ -51,7 +51,7 @@ async function installFixture(page) {
       if (action==='get_intake_statuses'||action==='get_legacy_intake_statuses'||action==='get_belongings') data={result:'success',records:[]};
       if (action==='list_dog_stays_for_linking') data={result:'success',stays:[]};
       if (action==='list_dog_identities') data={result:'success',identities:[{dogId:booking.dogId,dogNumber:'00007',dogName:'Milo',breed:'Border Collie'}]};
-      return route.fulfill({status:200,contentType:'application/javascript',body:`${callback}(${JSON.stringify(data)});`});
+      return route.fulfill({status:200,contentType:'application/javascript',body:`${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, data))});`});
     }
     if (/^https?:/.test(url)) return route.fulfill({status:200,contentType:url.match(/\.css(?:\?|$)/)?'text/css':'image/svg+xml',body:url.match(/\.css(?:\?|$)/)?'':'<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="#ddd"/></svg>'});
     return route.continue();

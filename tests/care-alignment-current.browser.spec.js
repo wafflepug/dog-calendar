@@ -1,3 +1,4 @@
+const { fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
@@ -17,16 +18,16 @@ test('selected Care identity, safety and note actions stay aligned at narrow and
     let params;try{params=new URL(request.url()).searchParams;}catch{return route.fallback();}
     let payload={};try{payload=JSON.parse(params.get('payload')||'{}');}catch{}
     const action=params.get('action')||payload.action;
-    if(action==='get_guest_directory'){
+    if(action==='get_guest_roster_postgres' && payload.roster==='active'){
       const response={result:'success',bookings:fixture.bookings,summaries:fixture.bookings.map(booking=>({stayKey:booking.stayKey,requestSource:booking.requestSource||'',riskFlags:booking.dogName===longDogName?{foodAllergy:true,medicated:true,escapeRisk:true}:{}})),digitalIntakes:[],legacyIntakes:[]};
       const callback=params.get('callback');
-      return route.fulfill({status:200,contentType:callback?'application/javascript':'application/json',body:callback?`${callback}(${JSON.stringify(response)});`:JSON.stringify(response)});
+      return route.fulfill({status:200,contentType:callback?'application/javascript':'application/json',body:callback?`${callback}(${JSON.stringify(await fixtureRosterResponse(page, route.request().url(), response))});`:JSON.stringify(await fixtureRosterResponse(page, route.request().url(), response))});
     }
     if(action!=='get_guest_profile')return route.fallback();
     const booking=fixture.bookings.find(row=>row.stayId===(params.get('stayId')||payload.stayId));
     const record={stayKey:booking.stayKey,identity:{stayKey:booking.stayKey,stayId:booking.stayId,dogId:booking.dogId},resolution:{status:'resolved',method:'fixture'},updatedAt:'2026-10-18T00:00:00Z',riskFlags:{foodAllergy:true,medicated:true},intakeAttributesSource:'Saved profile',intakeAttributes:{medicationInstructions:longMedication}};
     const response={result:'success',record},callback=params.get('callback');
-    return route.fulfill({status:200,contentType:callback?'application/javascript':'application/json',body:callback?`${callback}(${JSON.stringify(response)});`:JSON.stringify(response)});
+    return route.fulfill({status:200,contentType:callback?'application/javascript':'application/json',body:callback?`${callback}(${JSON.stringify(await fixtureRosterResponse(page, route.request().url(), response))});`:JSON.stringify(await fixtureRosterResponse(page, route.request().url(), response))});
   });
   await page.setViewportSize({width:390,height:844});
   await page.goto(`${baseURL}/directory.html?dailyCareFixture=1`,{waitUntil:'domcontentloaded'});

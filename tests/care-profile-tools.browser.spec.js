@@ -2,7 +2,7 @@ const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const calendar = fs.readFileSync(path.join(__dirname, 'fixtures/fullcalendar.global.min.js'), 'utf8');
 const app = fs.readFileSync(path.join(__dirname, '..', 'waffle-app.js'), 'utf8');
 const care = fs.readFileSync(path.join(__dirname, '..', 'care.js'), 'utf8');
@@ -36,7 +36,7 @@ async function installFixture(page, { seedOperationsRows = false } = {}) {
       return route.fulfill({ status: 200, contentType: 'text/csv', body: fixtureCsv });
     }
     if (url.includes('script.google')) {
-      const resolved = resolveLocalBackendAction({ method: request.method(), url });
+      const resolved = resolveFixtureAction({ method: request.method(), url });
       if (!resolved.policy.allowed) return route.fulfill({ status: 403, body: 'Unapproved backend request' });
       const params = new URL(url).searchParams, callback = params.get('callback');
       reads.push(resolved.action);
@@ -47,7 +47,7 @@ async function installFixture(page, { seedOperationsRows = false } = {}) {
       if (resolved.action === 'get_guest_belongings') response = { result: 'success', record: { stayKey: booking.stayKey, items: {}, photos: [] } };
       if (resolved.action === 'maintenance_status') response = { result: 'success', enabled: false };
       try {
-        return await route.fulfill({ status: 200, contentType: callback ? 'application/javascript' : 'application/json', body: callback ? `${callback}(${JSON.stringify(response)});` : JSON.stringify(response) });
+        return await route.fulfill({ status: 200, contentType: callback ? 'application/javascript' : 'application/json', body: callback ? `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` : JSON.stringify(await fixtureRosterResponse(page, url, response)) });
       } finally {
         pendingReads.delete(request);
       }

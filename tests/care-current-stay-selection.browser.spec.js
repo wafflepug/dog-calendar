@@ -1,3 +1,4 @@
+const { fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const {test,expect}=require('@playwright/test');
 const {install,bookings}=require('./fixtures/care-daily-workflows');
@@ -15,12 +16,12 @@ async function addDelayedPastStay(page){
     if(!['GET','HEAD'].includes(request.method()))return route.fallback();
     let params;try{params=new URL(request.url()).searchParams;}catch{return route.fallback();}
     let payload={};try{payload=JSON.parse(params.get('payload')||'{}');}catch{}
-    if((params.get('action')||payload.action)!=='get_past_guest_directory')return route.fallback();
+    if(payload.action!=='get_guest_roster_postgres' || payload.roster!=='past')return route.fallback();
     announceRequest();
     await responseGate;
     const callback=params.get('callback');
     const result={result:'success',bookings:[pastStay],summaries:[],digitalIntakes:[],legacyIntakes:[],totalPastStays:1};
-    return route.fulfill({status:200,contentType:callback?'application/javascript':'application/json',body:callback?`${callback}(${JSON.stringify(result)});`:JSON.stringify(result)});
+    return route.fulfill({status:200,contentType:callback?'application/javascript':'application/json',body:callback?`${callback}(${JSON.stringify(await fixtureRosterResponse(page, route.request().url(), result))});`:JSON.stringify(await fixtureRosterResponse(page, route.request().url(), result))});
   });
   return {requestStarted,release:releaseRequest};
 }
@@ -76,7 +77,7 @@ test('a cold current-Jed link stays in Staying while the current roster is still
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
     let payload={};try{payload=JSON.parse(url.searchParams.get('payload')||'{}');}catch{}
-    const isCurrentDirectory=url.hostname==='script.google.com'&&(url.searchParams.get('action')||payload.action)==='get_guest_directory';
+    const isCurrentDirectory=url.hostname==='script.google.com'&&payload.action==='get_guest_roster_postgres'&&payload.roster==='active';
     const isCsv=url.hostname==='docs.google.com'&&url.searchParams.get('output')==='csv';
     if(isCurrentDirectory||isCsv)await currentGate;
     return route.fallback();

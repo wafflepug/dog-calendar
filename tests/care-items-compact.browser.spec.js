@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { settlePointerTargetAfterScroll } = require('./fixtures/care-pointer-readiness');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 
 test.setTimeout(120_000);
 
@@ -35,7 +35,7 @@ function installFixture(page) {
       const callback = params.get('callback');
       let payload = {};
       try { payload = JSON.parse(params.get('payload') || '{}'); } catch (_) {}
-      const resolved = resolveLocalBackendAction({ method: request.method(), url });
+      const resolved = resolveFixtureAction({ method: request.method(), url });
       const action = String(resolved.action || payload.action || params.get('action') || '');
       if (action === 'save_belongings') {
         if (String(payload.stayKey || '') !== stayKey(bookings[0])) return route.fulfill({ status: 409, body: 'Synthetic save identity mismatch' });
@@ -66,7 +66,7 @@ function installFixture(page) {
           items: JSON.parse(JSON.stringify(fixtureItems)), photos: [photo], riskFlags: {}, dogPhoto: null
         } };
       }
-      return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(response)});` });
+      return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` });
     }
     if (/^https?:/.test(url)) return route.fulfill({ status: 200, contentType: url.match(/\.css(?:\?|$)/) ? 'text/css' : 'image/svg+xml', body: url.match(/\.css(?:\?|$)/) ? '' : '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#ddd"/></svg>' });
     return route.continue();
