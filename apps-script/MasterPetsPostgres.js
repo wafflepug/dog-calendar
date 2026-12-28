@@ -154,7 +154,7 @@ function masterPgProject_(plan) {
       var values = snapshot.after.slice();
       values[0] = new Date(values[0]);
       phoneTextCell_(sheet,target,6);
-      bookingRecordWrite_('pets',sheet,target,values);
+      bookingRecordWrite_('pets',sheet,target,values,false,plan.id);
       SpreadsheetApp.flush();
     }
     if (JSON.stringify(read()) !== JSON.stringify(snapshot.after)) throw new Error('Master profile readback failed.');

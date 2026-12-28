@@ -804,8 +804,9 @@ function postgresBookingHarness(options = {}) {
   ctx.bookingRecordProject_=()=>{throw Error('Interrupted projection');};
   assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Recovered'}),/Interrupted/);
   ctx.bookingRecordProject_=projectBooking;
-  assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Competing'}),/paused/);
   sheet.rows[1][9]='Competing';
+  assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{10:'Another change'}),/competing/);
+  assert.equal(sheet.rows[1][9],'Competing');
   assert.throws(()=>ctx.rollbackLiveBookingRecordsToSheets(),/competing/);
   sheet.rows[1][9]='Sample note';
   assert.equal(ctx.rollbackLiveBookingRecordsToSheets().mode,'sheets');
@@ -1155,6 +1156,36 @@ for (const action of ['create_potential','update_potential','delete_potential'])
   assert.equal(apply(request).duplicate,true);
 }
 
+function activateSampleBookingGrid(h) {
+  const {sandbox:ctx,ss} = h;
+  const pets = ss.insertSheet('Dog_Master_Profiles');
+  pets.getSheetId = () => 6;
+  pets.appendRow(['Updated At','Master Key','Dog Name']);
+  ctx.getDogMasterHeaders_ = () => pets.rows[0];
+  const ops = ss.insertSheet('Stay_Operations');
+  ops.getSheetId = () => 7;
+  ops.appendRow(['Stay Key','Status']);
+  ctx.bookingRecordVerifyReaders_ = () => ({});
+  ctx.assignV108DogIdentity_ = (sheet,row,id) => {
+    ctx.bookingRecordWrite_('bookings',sheet,row,{13:id,14:'#00001'});
+    return {dogId:id,dogNumber:'#00001'};
+  };
+  ctx.Utilities.parseDate = (day,zone,format) => {
+    assert.equal(zone,'Australia/Sydney');
+    assert.equal(format,'yyyy-MM-dd');
+    // Sydney advances its clocks on 4 October 2026, after midnight.
+    return new Date(day+'T00:00:00'+(day <= '2026-10-04' ? '+10:00' : '+11:00'));
+  };
+  ctx.Utilities.formatDate = (date,zone) => {
+    assert.equal(zone,'Australia/Sydney');
+    const offset = date < new Date('2026-10-03T16:00:00Z') ? 10 : 11;
+    return new Date(date.getTime()+offset*3600000).toISOString().slice(0,10);
+  };
+  ctx.normalizeDateValue_ = value => value instanceof Date ? ctx.Utilities.formatDate(value,'Australia/Sydney') : String(value || '').slice(0,10);
+  ctx.cutoverLiveBookingRecordsPostgres();
+  return h;
+}
+
 function meetHarness() {
   const h = postgresBookingHarness({actualCore:true});
   const ctx = h.sandbox;
@@ -1172,6 +1203,119 @@ const meetEdit = {...meetCreate,action:'update',clientMutationId:'meet-edit',ori
 const meetMove = {action:'update_meet_greet_schedule',clientMutationId:'meet-drag',originalDogName:'Coco',
   originalStartDate:'2027-03-16',startDate:'2027-03-17',time:'16:45'};
 const meetDelete = {action:'delete',clientMutationId:'meet-delete',originalDogName:'Coco',originalStartDate:'2027-03-17'};
+
+{
+  const h = activateSampleBookingGrid(postgresBookingHarness({actualCore:true}));
+  const {sandbox:ctx,bookings,props,journal} = h;
+  ctx.cutoverLiveBookingWritesPostgres();
+  ctx.cutoverLivePotentialStaysPostgres();
+  ctx.cutoverLivePotentialConfirmationsPostgres();
+  const save = data => ctx.processSheetActionWithV108Receipt_({...data});
+  const created = save(request('date-create',stayA,{startDate:'2026-10-04',endDate:'2026-10-05'}));
+  assert.ok(bookings.rows[1][3] instanceof Date);
+  assert.equal(bookings.rows[1][4]-bookings.rows[1][3],23*3600000);
+  const originalStart = bookings.rows[1][3].getTime();
+  const extend = {action:'update_boarding_dates',clientMutationId:'date-extend',stayId:stayA,
+    dogId:created.dogId,startDate:'2026-10-04',endDate:'2026-11-09'};
+  const project = ctx.bookingRecordProject_;
+  ctx.bookingRecordProject_ = () => {throw Error('Interrupted after commit');};
+  assert.throws(()=>save(extend),/pending/);
+  ctx.bookingRecordProject_ = project;
+  const committedCount = journal.length;
+  assert.throws(()=>save({...extend,endDate:'2026-11-10'}),/retry ID/);
+  assert.equal(save(extend).duplicate,true);
+  assert.equal(bookings.rows[1][3].getTime(),originalStart);
+  assert.equal(ctx.normalizeDateValue_(bookings.rows[1][4]),'2026-11-09');
+  assert.equal(journal.length,committedCount);
+  assert.equal(props.has('PALZ_BOOKING_RECORDS_STORAGE_PENDING'),false);
+  const potential = potentialRequest('create_potential','date-potential',stayB);
+  save(potential);
+  save(potentialRequest('confirm_potential','date-confirm',stayB,
+    {originalDogName:potential.dogName,originalStartDate:potential.startDate,originalEndDate:potential.endDate,endDate:'2026-12-05'}));
+  assert.equal(bookings.rows[2][11],'Confirmed Boarding');
+  assert.ok(bookings.rows[2][4] instanceof Date);
+  assert.equal(ctx.normalizeDateValue_(bookings.rows[2][4]),'2026-12-05');
+  ctx.bookingRecordCompare_(ctx.bookingRecordsStore_(),ctx.bookingRecordTables_());
+}
+
+{
+  const {sandbox:ctx,bookings,apply,props,journal} = activateSampleBookingGrid(meetHarness());
+  const project = ctx.bookingRecordProject_;
+  ctx.bookingRecordProject_ = (sheet,plan) => {
+    project(sheet,plan);
+    throw Error('Lost acknowledgement');
+  };
+  assert.throws(()=>apply(meetCreate),/Lost acknowledgement/);
+  ctx.bookingRecordProject_ = project;
+  const total = journal.length;
+  assert.equal(apply(meetCreate).duplicate,true);
+  assert.equal(journal.length,total);
+  assert.equal(bookings.getLastRow(),2);
+  assert.equal(props.has('PALZ_BOOKING_RECORDS_STORAGE_PENDING'),false);
+  ctx.bookingRecordProject_ = () => {throw Error('Interrupted before projection');};
+  assert.throws(()=>apply(meetEdit),/Interrupted/);
+  ctx.bookingRecordProject_ = project;
+  bookings.rows[1][9]='Competing edit';
+  assert.throws(()=>apply(meetEdit),/competing/);
+  assert.equal(bookings.rows[1][9],'Competing edit');
+  assert.equal(props.has('PALZ_BOOKING_RECORDS_STORAGE_PENDING'),true);
+  bookings.rows[1][9]=meetCreate.notes;
+  assert.throws(()=>apply({...meetCreate,clientMutationId:'another-save'}),/Refresh before applying/);
+  assert.equal(bookings.getLastRow(),2);
+  assert.equal(apply(meetEdit).duplicate,true);
+  assert.equal(ctx.normalizeDateValue_(bookings.rows[1][3]),meetEdit.startDate);
+  assert.equal(bookings.rows[1][9],'Meet at 15:15; bring lead');
+  assert.equal(ctx.verifyLiveMeetGreetsPostgres().pending,0);
+  ctx.bookingRecordCompare_(ctx.bookingRecordsStore_(),ctx.bookingRecordTables_());
+  const remove = {...meetDelete,originalStartDate:meetEdit.startDate};
+  ctx.bookingRecordProject_ = () => {throw Error('Interrupted removal');};
+  assert.throws(()=>apply(remove),/Interrupted removal/);
+  ctx.bookingRecordProject_ = project;
+  const finish = ctx.finishMeetPgWrite_;
+  ctx.finishMeetPgWrite_ = () => {throw Error('Interrupted receipt');};
+  assert.throws(()=>ctx.recoverLiveBookingRecordsPostgres(),/Interrupted receipt/);
+  assert.equal(props.has('PALZ_BOOKING_RECORDS_STORAGE_RECEIPT_PENDING'),true);
+  assert.throws(()=>ctx.bookingRecordWrite_('bookings',bookings,0,['','Competing']),/paused/);
+  assert.equal(bookings.getLastRow(),1);
+  ctx.finishMeetPgWrite_ = finish;
+  assert.equal(ctx.recoverLiveBookingRecordsPostgres().recovered,true);
+  assert.equal(props.has('PALZ_BOOKING_RECORDS_STORAGE_RECEIPT_PENDING'),false);
+  assert.equal(bookings.getLastRow(),1);
+  assert.equal(apply(remove).duplicate,true);
+}
+
+{
+  const {sandbox:ctx,ss,props} = activateSampleBookingGrid(postgresBookingHarness());
+  const pets = ss.getSheetByName('Dog_Master_Profiles');
+  const ops = ss.getSheetByName('Stay_Operations');
+  const project = ctx.bookingRecordProject_;
+  ctx.bookingRecordProject_ = () => {throw Error('Interrupted');};
+  assert.throws(()=>ctx.bookingRecordWrite_('pets',pets,0,['','sample-key','Milo']),/Interrupted/);
+  ctx.bookingRecordProject_ = project;
+  ops.appendRow(['rival','Checked In']);
+  assert.throws(()=>ctx.recoverLiveBookingRecordsPostgres(),/competing/);
+  assert.equal(pets.getLastRow(),1);
+  ops.deleteRow(2);
+  assert.equal(ctx.recoverLiveBookingRecordsPostgres().recovered,true);
+  assert.equal(pets.rows[1][2],'Milo');
+  assert.equal(ctx.recoverLiveBookingRecordsPostgres().recovered,false);
+  const query = ctx.bookingPgQuery_;
+  ctx.bookingPgQuery_ = (sql,args) => {
+    if (sql.startsWith('INSERT INTO palz_booking_writes.revisions')) throw Error('Before commit');
+    return query(sql,args);
+  };
+  assert.throws(()=>ctx.bookingRecordWrite_('operations',ops,0,['sample','Checked In']),/Before commit/);
+  ctx.bookingPgQuery_ = query;
+  assert.equal(ctx.recoverLiveBookingRecordsPostgres().recovered,true);
+  assert.equal(ops.getLastRow(),1);
+  assert.equal(props.has('PALZ_BOOKING_RECORDS_STORAGE_PENDING'),false);
+  ctx.bookingRecordWrite_('operations',ops,0,['sample','Checked In']);
+  assert.equal(ops.getLastRow(),2);
+  const bookings = ctx.getTargetSheet_();
+  assert.throws(()=>ctx.bookingRecordWrite_('bookings',bookings,0,['','Milo','','2026-02-30']),/Invalid booking date/);
+  assert.equal(bookings.getLastRow(),1);
+  assert.equal(props.has('PALZ_BOOKING_RECORDS_STORAGE_PENDING'),false);
+}
 
 {
   const {sandbox:ctx,bookings,journal,apply} = meetHarness();

@@ -4893,6 +4893,7 @@ function processSheetActionWithV108Receipt_(data) {
     var digest = canonicalStayMutationPayloadV11225_(data);
     var receipt = receiptRow < 0 ? null : getStayMutationReceiptV11225_(receiptSheet, receiptRow);
     if (receipt && receipt.digest !== digest) throw new Error("This retry ID was already used with different booking details. Refresh the booking; no change was repeated.");
+    if (bookingRecordResumeBeforeMutation_(id)) receipt = bookingPgReadReceipt_(receiptSheet,id);
     if (receipt && receipt.state === "succeeded") {
       var saved = JSON.parse(receipt.responseJson || "{}");
       saved.duplicate = true;
@@ -4998,7 +4999,9 @@ function processSheetActionWithV108Receipt_(data) {
         stayId,id,[guestPlan.before.startDate,guestPlan.before.endDate],guestPlan)) : processSheetAction_(data);
     } catch (primaryError) {
       try {
+        bookingRecordResumeBeforeMutation_(id);
         var pendingReceipt = getStayMutationReceiptV11225_(receiptSheet, pending.row);
+        if (pendingReceipt.state === "succeeded") return JSON.parse(pendingReceipt.responseJson);
         if (createsStay) return recoverCreatedStayMutationV11225_(receiptSheet, pendingReceipt, bookingSheet);
         return recoverStayMutationV11225_(receiptSheet, pendingReceipt, bookingSheet);
       } catch (recoveryError) {
@@ -5338,6 +5341,7 @@ function processSheetAction_(data) {
     if (data.action === "backfill_stay_ids") {
       return backfillStableStayIdsV11225_(data);
     }
+    if (ownsLock) bookingRecordResumeBeforeMutation_(String(data.clientMutationId || ""));
     var sheet =
       getTargetSheet_();
 
