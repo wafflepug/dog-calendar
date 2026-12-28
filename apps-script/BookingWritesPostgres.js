@@ -675,6 +675,12 @@ function projectBookingLifecycle_(sheet,plan,row,cols) {
       var updated = snapshot.after.slice();
       // The journal serializes timestamps. Preserve the original typed cell on edit.
       updated[0] = current[0];
+      // Keep typed Sheets dates in the record checkpoint, including on replay.
+      [3,4].forEach(function(index) {
+        if (Object.prototype.toString.call(current[index]) !== '[object Date]') return;
+        updated[index] = normalizeDateValue_(current[index]) === updated[index] ? current[index] :
+          Utilities.parseDate(updated[index],sheet.getParent().getSpreadsheetTimeZone(),'yyyy-MM-dd');
+      });
       bookingRecordWrite_('bookings',sheet,row,updated);
     }
     SpreadsheetApp.flush();
