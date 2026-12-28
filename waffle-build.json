@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.26.01",
-  "releaseName": "Shared Meet & Greet Completion",
+  "assetRevision": "2026.12.28.01",
+  "releaseName": "Meet & Greet Rescheduling",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

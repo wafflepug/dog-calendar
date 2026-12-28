@@ -169,11 +169,17 @@ function v108ShowMutationFollowUp(response) {
     } catch (_) {}
 }
 
+const v108PendingMeetEdits = new Map();
+
 async function v108MutationCall(raw, payload, options, transport) {
     const action = String(payload?.action || '');
-    if (action === 'update' && payload.startDate) {
+    if ((action === 'update' && payload.startDate) || action === 'update_meet_greet_schedule') {
         if (navigator.onLine === false) throw new Error('Reconnect to the internet before rescheduling this Meet & Greet.');
-        return raw(payload, options);
+        const key = JSON.stringify(payload);
+        if (!v108PendingMeetEdits.has(key)) v108PendingMeetEdits.set(key, v108PrepareMutation(payload));
+        const result = await raw({...v108PendingMeetEdits.get(key)}, options);
+        if (result?.result === 'success') v108PendingMeetEdits.delete(key);
+        return result;
     }
     const queueable = V108_QUEUE_ACTIONS.has(action);
     if (!queueable && !V108_STABLE_STAY_ACTIONS.has(action)) return raw(payload, options);
@@ -343,7 +349,7 @@ async function v108SaveCalendarMove(info) {
     if(!window.confirm(`Move ${dog}?\n\n${oldDates.start} → ${oldDates.end}\nNew: ${newDates.start} → ${newDates.end}`)){info.revert();return;}
     let payload;
     if(p.isPotential){payload={action:'update_potential',stayId:p.stayId||'',originalDogName:op.dogName||dog,originalStartDate:oldDates.start,originalEndDate:oldDates.end,dogName:p.dogName||dog,breed:p.breed||'N/A',startDate:newDates.start,endDate:newDates.end,ownerName:p.owner||p.ownerName||'',phone:p.phone||'',notes:p.notes||''};}
-    else if(p.isMeetGreet){payload={action:'update_meet_greet_schedule',originalDogName:op.dogName||dog,originalStartDate:oldDates.start,dogName:p.dogName||dog,startDate:newDates.start,time:p.time||'10:00'};}
+    else if(p.isMeetGreet){payload={action:'update_meet_greet_schedule',stayId:op.stayId||p.stayId||'',originalNotes:op.notes||'',originalDogName:op.dogName||dog,originalStartDate:oldDates.start,dogName:p.dogName||dog,startDate:newDates.start,time:p.time||'10:00'};}
     else{payload={action:'update_boarding_dates',stayId:p.stayId||'',dogId:p.dogId||'',breed:p.breed||'',ownerName:p.ownerName||p.owner||'',phone:p.phone||'',originalDogName:op.dogName||dog,originalStartDate:oldDates.start,originalEndDate:oldDates.end,dogName:p.dogName||dog,startDate:newDates.start,endDate:newDates.end};}
     try {
         const response=await sendPayloadToAppsScript(payload);

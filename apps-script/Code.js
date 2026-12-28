@@ -4854,6 +4854,13 @@ function processSheetActionWithV108Receipt_(data) {
   if (data.action === "mark_meet_greet_done") return markMeetDone_(data);
   // These actions use the core script lock, including clients without queue IDs.
   if (masterPgAction_(data.action) || data.action === "save_dog_host_again") return processSheetAction_(data);
+  // Older Calendar tabs omitted the ID on online reschedules. Only an exact
+  // original appointment can use this compatibility path. Retries share a receipt.
+  if (!id && data.action === "update" && data.originalDogName && data.originalStartDate && data.startDate &&
+      typeof data.originalNotes === "string" && bookingPgStore_(data.action).mode === "postgres") {
+    id = "meet_" + canonicalStayMutationPayloadV11225_(data).replace(/=+$/,"");
+    data.clientMutationId = id;
+  }
   if (!id && bookingPgAction_(data.action) && bookingPgStore_(data.action).mode !== "sheets") {
     throw new Error("Refresh the booking screen before saving. A save ID is required.");
   }
