@@ -1180,7 +1180,13 @@ const meetDelete = {action:'delete',clientMutationId:'meet-delete',originalDogNa
   assert.equal(saved.booking.phone,'0000000004');
   assert.equal(apply(meetCreate).duplicate,true);
   assert.throws(()=>apply({...meetCreate,phone:'0000000005'}),/reused/);
-  assert.equal(apply(meetEdit).booking.notes,'Meet at 15:15; bring lead');
+  const edit = {...meetEdit,clientMutationId:undefined};
+  const updated = apply(edit);
+  assert.equal(updated.previousBooking.notes,meetCreate.notes);
+  assert.equal(updated.previousBooking.stayId,saved.stayId);
+  assert.equal(updated.booking.notes,'Meet at 15:15; bring lead');
+  assert.equal(apply(edit).duplicate,true);
+  assert.equal(updated.clientMutationId,apply(edit).clientMutationId);
   assert.equal(apply(meetMove).booking.notes,'Meet at 16:45; bring lead');
   assert.equal(bookings.rows[1][3],'2027-03-17');
   assert.equal(bookings.rows[1][4],'2027-03-17');

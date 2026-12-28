@@ -141,7 +141,7 @@ test('raw offline replay preserves original mutation IDs and legacy creates beco
 });
 const prepareStart = queue.indexOf('function v108MutationId()');
 const prepareEnd = queue.indexOf('async function v108QueuePut(', prepareStart);
-const callStart = queue.indexOf('async function v108MutationCall(', prepareEnd);
+const callStart = queue.indexOf('const v108PendingMeetEdits =', prepareEnd);
 const callEnd = queue.indexOf('queryAppsScript = function', callStart);
 assert(prepareStart >= 0 && prepareEnd > prepareStart && callStart >= 0 && callEnd > callStart);
 
@@ -161,6 +161,15 @@ test('online create prepares stable UUID and receipt before raw send; existing t
   vm.runInNewContext(`let v108StableStayCapabilityPromise = null;\n${queue.slice(prepareStart, prepareEnd)}\n${queue.slice(callStart, callEnd)}`, sandbox);
   await sandbox.v108MutationCall(async payload => { sent.push(payload); return { result: 'success' }; }, { action: 'create_boarding', dogName: 'Milo' }, undefined, 'send');
   await sandbox.v108MutationCall(async payload => { sent.push(payload); return { result: 'success' }; }, { action: 'confirm_potential', dogName: 'Milo' }, undefined, 'send');
+  const edit = {action:'update', originalDogName:'Scout', originalStartDate:'2026-12-28', startDate:'2026-12-29'};
+  const send = async payload => { sent.push(payload); throw Error('Lost response'); };
+  await assert.rejects(sandbox.v108MutationCall(send, edit), /Lost response/);
+  await sandbox.v108MutationCall(async payload => { sent.push(payload); return {result:'success'}; },edit);
+  assert.ok(sent[2].clientMutationId);
+  assert.equal(sent[2].clientMutationId, sent[3].clientMutationId);
+  assert.equal(Object.hasOwn(sent[2],'stayId'),false);
+  sandbox.navigator.onLine = false;
+  await assert.rejects(sandbox.v108MutationCall(send, edit), /Reconnect/);
   assert.equal(capabilityChecks, 1);
   assert.match(sent[0].stayId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.equal(sent[0].clientMutationId.length > 0, true);
@@ -342,7 +351,7 @@ test('custom calendar event key and deep-link parser carry stable stay ID', () =
 });
 
 test('confirmed deletion receives a retry receipt online and cannot claim offline success', async () => {
-  const start = queue.indexOf('async function v108MutationCall(');
+  const start = queue.indexOf('const v108PendingMeetEdits =');
   const end = queue.indexOf('queryAppsScript = function', start);
   let queued = false;
   let checked = false;

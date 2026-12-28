@@ -672,7 +672,10 @@ function projectBookingLifecycle_(sheet,plan,row,cols) {
       bookingRecordWrite_('bookings',sheet,row,null);
     } else {
       phoneTextCell_(sheet,row,7);
-      bookingRecordWrite_('bookings',sheet,row,snapshot.after);
+      var updated = snapshot.after.slice();
+      // The journal serializes timestamps. Preserve the original typed cell on edit.
+      updated[0] = current[0];
+      bookingRecordWrite_('bookings',sheet,row,updated);
     }
     SpreadsheetApp.flush();
   }
@@ -855,6 +858,13 @@ function finishMeetPgWrite_(sheet,receipts,receipt,plan) {
   if (projected.row >= 2) {
     result.booking = auditBookingSnapshotFromSheetRow_(sheet,projected.row);
     result.booking.requestSource = readWaffleRequestSource_(sheet,projected.row);
+    if (plan.snapshot.before) {
+      var previous = plan.snapshot.before;
+      result.previousBooking = auditBookingSnapshotFromValues_(previous);
+      var headers = plan.header.map(function(value){return String(value).trim().toLowerCase();});
+      result.previousBooking.stayId = String(previous[headers.indexOf('stay id')] || '');
+      result.previousBooking.requestSource = String(previous[headers.indexOf('request source')] || '');
+    }
   }
   receipt.state = 'succeeded';
   receipt.responseJson = JSON.stringify(result);
@@ -865,6 +875,8 @@ function finishMeetPgWrite_(sheet,receipts,receipt,plan) {
 function meetPgMutation_(data) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) throw new Error('Another booking is being saved. Try again shortly.');
+  var priorLock = WAFFLE_V11225_RECEIPT_LOCK_HELD_;
+  WAFFLE_V11225_RECEIPT_LOCK_HELD_ = true;
   try {
     var store = bookingPgStore_(data.action);
     if (store.mode === 'rollback') throw new Error('Meet & Greet edits are paused during rollback.');
@@ -936,7 +948,7 @@ function meetPgMutation_(data) {
       dogName:target[1],bookingType:'Meet & Greet',reference:sheet.getName()+'!A'+(remove ? row : result.row),
       summary:target[1]+' · '+dates[0],before:previous,after:result.booking,source:data.action === 'update_meet_greet_schedule' ? 'Calendar Drag' : 'Web App'});
     return result;
-  } finally {lock.releaseLock();}
+  } finally {WAFFLE_V11225_RECEIPT_LOCK_HELD_ = priorLock; lock.releaseLock();}
 }
 
 function meetPgValues_(data,before,width) {
