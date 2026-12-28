@@ -37,6 +37,7 @@ async function installCarePolishFixture(page) {
         const resolved=resolveLocalBackendAction({method:request.method(),url});
         if(!resolved.policy.allowed)return route.fulfill({status:403,body:'Unapproved fixture request'});
         state.reads.push(resolved.action);
+        if(resolved.action==='get_guest_roster_postgres')response={result:'success',source:'postgres',capturedAt:Date.UTC(2026,9,17,12),bookings:[booking],laterArrivals:[],summaries:[{stayKey:booking.stayKey,riskFlags:state.record.riskFlags}],digitalIntakes:[],legacyIntakes:[]};
         if(resolved.action==='get_guest_directory')response={result:'success',bookings:[booking],summaries:[{stayKey:booking.stayKey,riskFlags:state.record.riskFlags}],digitalIntakes:[],legacyIntakes:[]};
         if(resolved.action==='get_guest_profile')response=state.failRead?{result:'error',error:'Synthetic profile unavailable'}:{result:'success',record:state.record};
         if(resolved.action==='get_guest_belongings')response={result:'success',record:{stayKey:booking.stayKey,identity:state.record.identity,identityResolution:{status:'resolved',identity:state.record.identity},items:{},photos:[]}};

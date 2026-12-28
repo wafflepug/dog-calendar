@@ -1,7 +1,7 @@
 const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const calendar = fs.readFileSync('tests/fixtures/fullcalendar.global.min.js', 'utf8');
 const app = fs.readFileSync('waffle-app.js', 'utf8');
 const booking = { timestamp:'2026-10-16', dogName:'Milo', breed:'Collie', startDate:'2026-10-17', endDate:'2026-10-20', ownerName:'Casey', phone:'0400000000', bookingType:'Boarding', dogId:'11111111-1111-4111-8111-111111111111', stayId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', dogNumber:'#00017', stayKey:'milo|2026-10-17|2026-10-20' };
@@ -21,14 +21,14 @@ async function fixture(page) {
     if(url.includes('cdn.jsdelivr.net')&&url.includes('fullcalendar')) return route.fulfill({status:200,contentType:'application/javascript',body:calendar});
     if(url.includes('docs.google.com/spreadsheets')&&url.includes('output=csv')) return route.fulfill({status:200,contentType:'text/csv',body:'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type,Source,Dog ID,Stay ID,Dog Number\n'+[booking.timestamp,booking.dogName,booking.breed,'17/10/2026','20/10/2026',booking.ownerName,booking.phone,'','','','','Boarding','Other',booking.dogId,booking.stayId,booking.dogNumber].join(',')});
     if(url.includes('script.google')) {
-      const resolved=resolveLocalBackendAction({method:request.method(),url});
+      const resolved=resolveFixtureAction({method:request.method(),url});
       if(!resolved.policy.allowed) return route.fulfill({status:403,body:'Unapproved fixture request'});
       const params=new URL(url).searchParams, callback=params.get('callback'); reads.push(resolved.action);
       let response={result:'success',records:[],bookings:[],summaries:[]};
       if(resolved.action==='get_guest_directory') response={result:'success',bookings:[booking],summaries:[{stayKey:booking.stayKey,riskFlags:record.riskFlags}],digitalIntakes:[],legacyIntakes:[]};
       if(resolved.action==='get_guest_profile') response={result:'success',record};
       if(resolved.action==='maintenance_status') response={result:'success',enabled:false};
-      return route.fulfill({status:200,contentType:callback?'application/javascript':'application/json',body:callback?`${callback}(${JSON.stringify(response)});`:JSON.stringify(response)});
+      return route.fulfill({status:200,contentType:callback?'application/javascript':'application/json',body:callback?`${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});`:JSON.stringify(await fixtureRosterResponse(page, url, response))});
     }
     if(/^https?:/.test(url)&&new URL(url).hostname!=='127.0.0.1') {
       const type=request.resourceType(); return route.fulfill({status:200,contentType:type==='stylesheet'?'text/css':type==='script'?'application/javascript':'image/svg+xml',body:type==='stylesheet'||type==='script'?'':'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'});

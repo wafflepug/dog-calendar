@@ -54,11 +54,11 @@ async function installReadOnlyFixtures(page, options = {}) {
       let response = { result: 'success', records: [] };
       const action = resolved.action;
       if (action === 'maintenance_status') response = { result: 'success', enabled: false };
-      if (action === 'get_guest_directory') {
+      if (action === 'get_guest_directory' || (action === 'get_guest_roster_postgres' && payload.roster === 'active')) {
         const read = { startedAt: Date.now() };
         directoryReads.push(read);
         if (options.directoryDelayMs) await new Promise(resolve => setTimeout(resolve, options.directoryDelayMs));
-        response = { result: 'success', bookings: [booking] };
+        response = { result: 'success', bookings: [booking], laterArrivals: [], source: 'postgres', capturedAt: new Date('2026-09-18T12:00:00').getTime() };
         read.fulfilledAt = Date.now();
       }
       if (action === 'get_guest_profile') response = { result: 'success', record: { stayKey: 'a very long dog name that must wrap without clipping|2026-09-17|2026-09-22', intakeAttributes: { medicationInstructions: 'Give after dinner; call owner if appetite changes.' }, intakeAttributesSource: 'Synthetic saved profile', riskFlags: { foodAllergy: true } } };
@@ -100,7 +100,7 @@ for (const [name, viewport, colorScheme] of [['390-light', { width: 390, height:
     expect(evidence.pageWidth).toBeLessThanOrEqual(evidence.viewport);
     expect(evidence.heading.fontSize).toBe('16px');
     expect(evidence.value.fontSize).toBe('14px');
-    expect(evidence.name.fontSize).toBe(viewport.width <= 600 ? '18px' : '20px');
+    expect(evidence.name.fontSize).toBe(viewport.width <= 600 ? '18px' : '21px');
     expect(evidence.breed.fontSize).toBe('14px');
     expect(evidence.dates.fontSize).toBe('14px');
     await expect(page.locator('.directory-card.is-profile-active .directory-field-label').first()).toHaveCSS('font-size', '12px');

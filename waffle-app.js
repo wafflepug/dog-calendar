@@ -299,6 +299,7 @@ function waffleReadRequestKey(payload) {
             'get_data_versions',
             'get_today_postgres',
             'get_calendar_postgres',
+            'get_guest_roster_postgres',
             'get_push_device',
             'get_notification_centre',
             'get_audit_log',
@@ -322,6 +323,7 @@ function waffleReadRequestKey(payload) {
 
     const normalized = {
         action,
+        roster: String(payload?.roster || ""),
         stayKey:
             String(
                 payload?.stayKey ||
@@ -371,24 +373,31 @@ function waffleReadRequestKey(payload) {
 }
 
 
-async function readGuestRosterWithFallback(payload, options) {
+async function readGuestRosterWithFallback(payload) {
     const roster = payload.action === 'get_past_guest_directory' ? 'past' : 'active';
-    try {
-        const data = await queryAppsScript({ action: 'get_guest_roster_postgres', roster }, {
-            maxAttempts: 1, timeoutMs: 8000, dedupe: false
-        });
-        const age = Date.now() - data?.capturedAt;
-        if (data?.result === 'success' && data.source === 'postgres' &&
-            age >= 0 && age < 60_000 && Array.isArray(data.bookings) &&
-            (roster === 'past' ? data.rosterOnly === true : Array.isArray(data.laterArrivals))) {
-            return data;
-        }
-    } catch (_) { /* Keep the existing Sheets request and cached/offline behavior. */ }
-    const sheetRequest = roster === 'active' ? { ...payload, includeLaterArrivals: true } : payload;
-    const data = await queryAppsScript(sheetRequest, options);
-    return data?.result === 'success' && !data.unchanged ? { ...data, source: 'sheets' } : data;
+    const data = await queryAppsScript({ action: 'get_guest_roster_postgres', roster }, {
+        maxAttempts: 1, timeoutMs: 8000, dedupe: true
+    });
+    const age = Date.now() - data?.capturedAt;
+    if (data?.result === 'success' && (data.source === 'postgres' || (data.source === 'sheets' && data.verified === true)) &&
+        age >= 0 && age < 60_000 && Array.isArray(data.bookings) &&
+        (roster === 'past' ? data.rosterOnly === true : Array.isArray(data.laterArrivals))) return data;
+    throw new Error('Guest data could not be verified. Refresh to retry.');
 }
 
+const bookingReadNotices = new Map();
+function showBookingReadSource(scope, source) {
+    const notice = document.getElementById('booking-source-notice');
+    if (!notice) return;
+    const message = source === 'sheets' ? 'Verified Google Sheets backup' :
+        source === 'cached' ? 'Saved data may be out of date. Refresh to retry.' :
+        source === 'unavailable' ? 'Latest data could not be verified. Refresh to retry.' : '';
+    if (message) bookingReadNotices.set(scope, scope + ' · ' + message);
+    else bookingReadNotices.delete(scope);
+    const text = [...bookingReadNotices.values()].join('  •  ');
+    if (notice.textContent !== text) notice.textContent = text;
+    notice.hidden = !text;
+}
 
 async function queryAppsScriptSWR(
     payload,
@@ -1489,8 +1498,8 @@ function readTodayPostgres() {
             if (status?.mode === 'local' || (['postgres','sheets','rollback'].includes(status?.mode) && Array.isArray(status.keys))) {
                 todayPostgres.meetDone = status;
             }
-            todayPostgres.snapshot = response?.source === 'postgres' && value &&
-                Number.isFinite(value.capturedAt) && Array.isArray(value.bookings) && Array.isArray(value.operations) ? value : null;
+            todayPostgres.snapshot = (response?.source === 'postgres' || (response?.source === 'sheets' && response.verified === true)) && value &&
+                Number.isFinite(value.capturedAt) && Array.isArray(value.bookings) && Array.isArray(value.operations) ? { ...value, source: response.source } : null;
         })
         .catch(() => { todayPostgres.snapshot = null; })
         .finally(() => {
@@ -1511,7 +1520,10 @@ function selectTodayReadEvents(sheetEvents) {
         try { events = todayPostgresProjection(current, sheetEvents); } catch (_) { /* Use Sheets. */ }
     }
     todayPostgres.events = events;
-    document.body.dataset.todayReadSource = events ? 'postgres' : 'sheets';
+    document.body.dataset.todayReadSource = events ? (current.source || 'postgres') : 'sheets';
+    if (typeof showBookingReadSource === 'function' && !todayPostgres.pending) {
+        showBookingReadSource('Today', events ? current.source : hasPendingChanges ? '' : 'cached');
+    }
     return events ?? sheetEvents;
 }
 
@@ -6062,7 +6074,6 @@ window.addEventListener(
 registerWaffleServiceWorker();
 
 
-    const SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vT63UsPjcg3GB4lTB6cewLaTRS_yJP4kpOMSMsTTnvTw1Wbjn3CgtZc_c6li28ihjzkHnphFt0XcFTt/pub?gid=1639615540&single=true&output=csv';
     const APPS_SCRIPT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwn4HL49K9c3AZbXJRUjPw3UYWxJt8DmqXwMnTytyqdSstj3ZIJwWdDEC2IsBjetOf3pw/exec';
 
     // Let the first spreadsheet read overlap script loading. Only Calendar/Home consumes it.
@@ -8550,60 +8561,37 @@ registerWaffleServiceWorker();
         return true;
     }
 
-    function fetchSpreadsheetCsv() {
-        const separator = SHEET_CSV_URL.includes('?') ? '&' : '?';
-        const cacheBustedUrl = SHEET_CSV_URL + separator + '_ts=' + Date.now();
-
-        return fetch(cacheBustedUrl, { cache: "no-store" })
-            .then(response => {
-                if (!response.ok) throw new Error("HTTP Error: " + response.status);
-                return response.text();
-            })
-            .then(csvText => {
-                if (!csvText || csvText.trim().length < 20 || !csvText.includes(',')) {
-                    throw new Error("Corrupted spreadsheet payload.");
-                }
-                const parsedCsv = window.WaffleCsv?.parse(csvText);
-                if (!parsedCsv?.ok) {
-                    throw new Error("Malformed spreadsheet CSV.");
-                }
-                return csvText;
-            });
+    async function fetchSpreadsheetCsv() {
+        return (await readCalendarBookingCsv()).csv;
     }
 
     function calendarViewUsesPostgres() {
-        if (WAFFLE_PAGE !== 'calendar') return false;
-        const view = new URLSearchParams(window.location?.search || '').get('view');
-        return view === 'calendar' || (view !== 'today' && !window.matchMedia?.('(max-width: 820px)').matches);
+        return WAFFLE_PAGE === 'calendar';
     }
 
     async function readCalendarSnapshot() {
-        try {
-            const result = await queryAppsScript({ action: 'get_calendar_postgres' }, { maxAttempts: 1, timeoutMs: 8000 });
-            const age = Date.now() - result?.capturedAt;
-            if (result?.source === 'postgres' && age >= 0 && age < 90_000 &&
-                typeof result.csv === 'string' && Array.isArray(result.potentialStays)) {
-                const parsed = window.WaffleCsv?.parse(result.csv);
-                const headings = parsed?.records[0]?.cells || [];
-                if (parsed?.ok && String(headings[1]).trim().toLowerCase() === 'dog name' &&
-                    String(headings[3]).trim().toLowerCase() === 'start date' &&
-                    String(headings[11]).trim().toLowerCase() === 'booking type') return result;
-            }
-        } catch (_) { /* Continue with the existing Sheets source. */ }
-        return null;
+        const result = await queryAppsScript({ action: 'get_calendar_postgres' }, { maxAttempts: 1, timeoutMs: 8000, dedupe: true });
+        const age = Date.now() - result?.capturedAt;
+        if (result?.result === 'success' && (result.source === 'postgres' || (result.source === 'sheets' && result.verified === true)) &&
+            age >= 0 && age < 90_000 && typeof result.csv === 'string' && Array.isArray(result.potentialStays)) {
+            const parsed = window.WaffleCsv?.parse(result.csv);
+            const headings = parsed?.records[0]?.cells || [];
+            if (!parsed?.ok) throw new Error('Malformed spreadsheet CSV.');
+            if (String(headings[1]).trim().toLowerCase() === 'dog name' &&
+                String(headings[3]).trim().toLowerCase() === 'start date' &&
+                String(headings[11]).trim().toLowerCase() === 'booking type') return result;
+        }
+        throw new Error('Calendar data could not be verified. Refresh to retry.');
     }
 
     async function readCalendarBookingCsv() {
         const snapshot = await readCalendarSnapshot();
-        return snapshot ? { csv: snapshot.csv, source: 'postgres' }
-            : { csv: await fetchSpreadsheetCsv(), source: 'sheets' };
+        return { csv: snapshot.csv, source: snapshot.source };
     }
 
-    async function readCalendarPotentialWithFallback(payload, options) {
+    async function readCalendarPotentialWithFallback() {
         const snapshot = await readCalendarSnapshot();
-        if (snapshot) return { result: 'success', source: 'postgres', records: snapshot.potentialStays };
-        const result = await queryAppsScript(payload, options);
-        return result?.result === 'success' && !result.unchanged ? { ...result, source: 'sheets' } : result;
+        return { result: 'success', source: snapshot.source, records: snapshot.potentialStays };
     }
 
     let calendarRefreshCount = 0;
@@ -8631,6 +8619,7 @@ registerWaffleServiceWorker();
                 if (isCalendar) {
                     appliedCalendarRead = sequence;
                     document.body.dataset.calendarReadSource = source;
+                    if (typeof showBookingReadSource === 'function') showBookingReadSource('Calendar',source);
                 }
                 reconcileTemporaryEvents(csvText);
                 directoryPhotoRecordsCache = {};
@@ -8666,6 +8655,9 @@ registerWaffleServiceWorker();
                 } catch (_) { /* Status metadata must never affect the spreadsheet read. */ }
                 console.error(error);
 
+                if (isCalendar && sequence >= appliedCalendarRead && typeof showBookingReadSource === 'function') {
+                    showBookingReadSource('Calendar',backupCache ? 'cached' : 'unavailable');
+                }
                 if (feedback) feedback.textContent = backupCache
                     ? 'Refresh failed. Showing the saved calendar.'
                     : 'Calendar could not load. Try refreshing again.';
@@ -10632,6 +10624,14 @@ registerWaffleServiceWorker();
                 payload,
                 options
             );
+
+        // Profile and history reads can fall back independently of the roster.
+        if (['get_guest_profile','get_guest_belongings','get_dog_history','get_dog_master_profile',
+            'get_intake_statuses','get_legacy_intake_statuses','get_belongings'].includes(payload.action)) {
+            request.then(result => {
+                if (result?.source) showBookingReadSource('Care',result.source);
+            }, () => showBookingReadSource('Care','cached'));
+        }
 
         request.then(
             endWaffleNetworkActivity,
@@ -13189,12 +13189,14 @@ registerWaffleServiceWorker();
                 rosterDashboard.dataset.guestRosterSource = rosterState === 'success'
                     ? (swr.data?.source === 'postgres' ? 'postgres' : 'sheets') : 'cached';
             }
+            if (typeof showBookingReadSource === 'function') showBookingReadSource('Guests',rosterState === 'success' ? swr.data.source : 'cached');
             if (feedback) feedback.textContent = rosterState === 'success' || rosterState === 'cached' ? ''
                 : navigator.onLine ? 'Refresh failed. Showing saved guests.' : 'Offline. Showing saved guests.';
             updateDirectoryEmptyState();
 
         } catch (error) {
             const keepRoster = hadRoster || cachedRendered;
+            if (typeof showBookingReadSource === 'function') showBookingReadSource('Guests',keepRoster ? 'cached' : 'unavailable');
             if (feedback) feedback.textContent = keepRoster
                 ? (navigator.onLine ? 'Refresh failed. Showing saved guests.' : 'Offline. Showing saved guests.') : '';
             if (rosterDashboard) rosterDashboard.dataset.directoryRosterLoadState = keepRoster ? 'cached-failure' : 'failure';

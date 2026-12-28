@@ -7,13 +7,11 @@ function getGuestsPostgres_(data) {
   var password = properties.getProperty("PALZ_GUESTS_POSTGRES_PASSWORD") || "";
   var encryptionKey = properties.getProperty("PALZ_GUESTS_POSTGRES_KEY") || "";
   var enabled = function() { return properties.getProperty("PALZ_GUESTS_POSTGRES_ENABLED") === "true"; };
-  if (!enabled() || !/^[a-f0-9]{64}$/.test(password) || !/^[a-f0-9]{64}$/.test(encryptionKey)) return fallback;
+  if (!enabled() || !/^[a-f0-9]{64}$/.test(password) || !/^[a-f0-9]{64}$/.test(encryptionKey)) return properties.getProperty('PALZ_BOOKING_RECORDS_STORAGE') ? bookingRecordUnavailable_() : fallback;
 
   try {
     var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
-    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,true,function() {
-      return bookingRecordGuests_(roster);
-    }) : fallback;
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings','operations'],care:roster === 'past' ? ['care'] : ['care','intake','legacy']},function(){return bookingRecordGuests_(roster);}) : bookingRecordUnavailable_();
     var day = todayPostgresToday_();
     var version = todayPostgresVersions_(properties);
     var current = function() {
@@ -66,6 +64,6 @@ function getGuestsPostgres_(data) {
       [roster, day, version, capturedAt, snapshot, encryptionKey]
     ));
   } catch (_) {
-    return fallback;
+    return store || properties.getProperty('PALZ_BOOKING_RECORDS_STORAGE') ? bookingRecordUnavailable_() : fallback;
   }
 }

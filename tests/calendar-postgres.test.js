@@ -79,32 +79,26 @@ test('disabled, stale, broken, incomplete, or raced reads fall back without publ
   }
 });
 
-test('Calendar browser uses the exact Sheets readers when the primary is unavailable or invalid', async () => {
-  const calls = [];
+test('Calendar accepts only current PostgreSQL or verified Sheets snapshots', async () => {
   let response;
   const slice = frontend.slice(frontend.indexOf('    async function readCalendarSnapshot()'),frontend.indexOf('    let calendarRefreshCount'));
   const ctx = vm.createContext({
-    window:{WaffleCsv}, fetchSpreadsheetCsv: async () => { calls.push('published csv'); return csv; },
-    queryAppsScript: async (payload, options) => {
-      calls.push(payload.action);
-      if (payload.action === 'get_calendar_postgres') {
-        assert.equal(options.maxAttempts, 1);
-        if (!response) throw new Error('blocked');
-        return response;
-      }
-      return {result:'success', records: potentialStays};
+    window:{WaffleCsv},
+    queryAppsScript: async payload => {
+      assert.equal(payload.action,'get_calendar_postgres');
+      if (!response) throw new Error('blocked');
+      return response;
     }
   });
   vm.runInContext(slice, ctx);
-  const input = {action:'get_potential_stays'};
-  for (response of [null, fallback, {source:'postgres', capturedAt: Date.now(), csv: 'wrong,header', potentialStays}]) {
-    assert.equal((await ctx.readCalendarBookingCsv()).source, 'sheets');
-    assert.equal((await ctx.readCalendarPotentialWithFallback(input, {})).source, 'sheets');
-    assert.deepEqual(calls.splice(0), ['get_calendar_postgres', 'published csv', 'get_calendar_postgres', 'get_potential_stays']);
+  const snapshot = {result:'success',capturedAt:Date.now(),csv,potentialStays};
+  for (response of [null, fallback, {...snapshot,source:'sheets'}, {...snapshot,source:'postgres',csv:'wrong,header'}]) {
+    await assert.rejects(ctx.readCalendarBookingCsv());
+    await assert.rejects(ctx.readCalendarPotentialWithFallback());
   }
-  response = {source:'postgres', capturedAt: Date.now(), csv, potentialStays};
-  assert.equal((await ctx.readCalendarBookingCsv()).csv, csv);
-  assert.deepEqual(plain(await ctx.readCalendarPotentialWithFallback(input, {})),
-    {result:'success', source:'postgres', records:potentialStays});
-  assert.deepEqual(calls, ['get_calendar_postgres', 'get_calendar_postgres']);
+  for (const source of ['postgres','sheets']) {
+    response = {...snapshot,source,verified:true};
+    assert.deepEqual(plain(await ctx.readCalendarBookingCsv()),{source,csv});
+    assert.deepEqual(plain(await ctx.readCalendarPotentialWithFallback()),{result:'success',source,records:potentialStays});
+  }
 });

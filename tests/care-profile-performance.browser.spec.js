@@ -29,7 +29,10 @@ async function fixture(page,{hold=false,fail=false,serverMetadata=false,multiple
       if(!policy.policy.allowed)return route.fulfill({status:403,body:'Read-only fixture'});
       const params=new URL(url).searchParams,payload=JSON.parse(params.get('payload')||'{}'),callback=params.get('callback');
       let body={result:'success',records:[]};
-      if(policy.action==='get_guest_directory'){rosterReads.push(payload);body={result:'success',bookings,summaries:[]};}
+      if(policy.action==='get_guest_roster_postgres' && payload.roster==='active'){
+        rosterReads.push(payload);
+        body={result:'success',source:'postgres',capturedAt:Date.UTC(2026,9,10,1),bookings,summaries:[],laterArrivals:[]};
+      }
       if(policy.action==='get_guest_profile'){
         reads.push(payload);
         if(failure)return route.abort('failed');

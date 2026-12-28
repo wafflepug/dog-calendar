@@ -267,7 +267,7 @@ test('identical intake overview state avoids repeated attribute mutations', asyn
   expect(result.digitalVisible).toBe(true);
   expect(result.legacyVisible).toBe(true);
 });
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const path = require('node:path');
 const fullCalendar = fs.readFileSync(path.join(__dirname, 'fixtures', 'fullcalendar.global.min.js'), 'utf8');
 
@@ -303,7 +303,7 @@ async function installSameNameRefreshFixture(page, bookings) {
       return route.fulfill({ status: 200, contentType: 'text/csv', body: [header, ...rows].join('\n') });
     }
     if (url.includes('script.google')) {
-      const policy = resolveLocalBackendAction({ method: request.method(), url });
+      const policy = resolveFixtureAction({ method: request.method(), url });
       if (!policy.policy.allowed) return route.fulfill({ status: 403, body: 'fixture' });
       const params = new URL(url).searchParams;
       const callback = params.get('callback');
@@ -321,7 +321,7 @@ async function installSameNameRefreshFixture(page, bookings) {
           : policy.action === 'get_guest_profile'
             ? { result: 'success', record: { stayKey: payload.stayKey, identity: { stayKey: payload.stayKey, stayId: payload.stayId, dogId: payload.dogId }, resolution: { status: 'resolved', method: 'fixture' }, intakeAttributes: { feedingTimes: 'Morning' } } }
             : { result: 'success', records: [] };
-      const body = callback ? `${callback}(${JSON.stringify(response)});` : JSON.stringify(response);
+      const body = callback ? `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` : JSON.stringify(await fixtureRosterResponse(page, url, response));
       return route.fulfill({ status: 200, contentType: callback ? 'application/javascript' : 'application/json', body });
     }
     if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') {

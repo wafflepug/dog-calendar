@@ -43,10 +43,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
   await page.route('**/*', async route => {
     const req = route.request(), url = req.url();
     if (!['GET','HEAD'].includes(req.method())) { writes.push(req.method()); return route.fulfill({status:405,body:'Read-only fixture'}); }
-    if (url.includes('docs.google.com/spreadsheets') && url.includes('output=csv')) {
-      bookingReads++;
-      return route.fulfill({contentType:'text/csv',body:csv});
-    }
+    if (url.includes('docs.google.com/spreadsheets') && url.includes('output=csv')) return route.abort();
     if (new URL(url).pathname.endsWith('/palz-owner-tools.js') && deferredStartup) await deferredStartup;
     if (url.includes('cdn.jsdelivr.net') && url.includes('fullcalendar')) return route.fulfill({contentType:'application/javascript',body:calendar});
     if (/\/fixture-(coco|milo|scout)\.svg$/.test(url)) return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="teal"/></svg>'});
@@ -65,6 +62,10 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
       if (!resolved.policy.allowed && !['get_business_name','get_sitter_day_handovers','get_sitter_handover','get_dog_host_again'].includes(resolved.action)) { writes.push(resolved.action); return route.fulfill({status:403,body:'Read-only fixture'}); }
       const callback = new URL(url).searchParams.get('callback');
       const response = {result:'success',bookings:[],records:[],summaries:[],identities:[],totalPastStays:0};
+      if (resolved.action === 'get_calendar_postgres') {
+        bookingReads++;
+        Object.assign(response,{source:'postgres',capturedAt:Date.UTC(2026,9,16,2),csv,potentialStays:[]});
+      }
       if (resolved.action === 'get_today_postgres') {
         response.meetDone = {mode:'postgres',day:'2026-10-16',keys:completedMeetKeys};
         response.source = todayPostgresEnabled ? 'postgres' : 'sheets';
@@ -343,6 +344,9 @@ test('Meet & Greet rescheduling saves a legacy appointment and survives a stale 
       const payload = JSON.parse(url.searchParams.get('payload') || '{}');
       const callback = url.searchParams.get('callback');
       let result = {result:'success', records:[], bookings:[], summaries:[], checks:[]};
+      if (payload.action === 'get_calendar_postgres') {
+        Object.assign(result,{source:'postgres',capturedAt:Date.UTC(2026,9,16,2),csv:csv(published ? saved : booking),potentialStays:[]});
+      }
       if (payload.action === 'update') {
         writes.push(payload);
         if (!acceptWrite) result = {result:'error', error:'Schedule could not be saved. Please retry.'};

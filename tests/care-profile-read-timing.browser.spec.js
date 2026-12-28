@@ -11,7 +11,7 @@ const CSV = [
   'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type',
   [BOOKING.timestamp, BOOKING.dogName, BOOKING.breed, '17/09/2026', '22/09/2026', BOOKING.ownerName, BOOKING.phone, '', '', BOOKING.notes, '', BOOKING.bookingType].map(csvCell).join(',')
 ].join('\n');
-const APPROVED = new Set(['maintenance_status', 'get_guest_directory', 'get_guest_profile', 'get_data_versions', 'get_reminders_notes', 'get_stay_operations', 'get_notification_centre', 'get_past_guest_directory', 'waffle_ai_health']);
+const APPROVED = new Set(['maintenance_status', 'get_guest_roster_postgres', 'get_guest_directory', 'get_guest_profile', 'get_data_versions', 'get_reminders_notes', 'get_stay_operations', 'get_notification_centre', 'get_past_guest_directory', 'waffle_ai_health']);
 
 async function installFixtures(page, ledger) {
   await page.clock.setFixedTime(new Date('2026-09-18T00:00:00Z'));
@@ -66,7 +66,7 @@ async function installFixtures(page, ledger) {
       const action = APPROVED.has(resolved.action) ? resolved.action : 'unknown';
       let callerPhase = 'unavailable';
       try { callerPhase = await page.evaluate(() => window.__careReadTrace?.activePhase || 'unavailable'); } catch (_) {}
-      const entry = { requestId: `q${String(ledger.length + 1).padStart(3, '0')}`, action, attempt: Number(new URL(url).searchParams.get('_attempt') || 1), phase: action === 'get_guest_directory' ? 'directory' : callerPhase, start: performance.now(), startWall: Date.now(), blockedReason: null };
+      const entry = { requestId: `q${String(ledger.length + 1).padStart(3, '0')}`, action, attempt: Number(new URL(url).searchParams.get('_attempt') || 1), phase: action === 'get_guest_roster_postgres' ? 'directory' : callerPhase, start: performance.now(), startWall: Date.now(), blockedReason: null };
       ledger.push(entry);
       if (!resolved.policy.allowed || !APPROVED.has(resolved.action)) {
         entry.blockedReason = 'unapproved action';
@@ -74,7 +74,8 @@ async function installFixtures(page, ledger) {
       }
       let body = { result: 'success', records: [] };
       const requestedPayload = JSON.parse(new URL(url).searchParams.get('payload') || '{}');
-      if (action === 'get_guest_directory') body = { result: 'success', bookings: [BOOKING] };
+      if (action === 'get_guest_roster_postgres') body = { result: 'success', source:'postgres',
+        capturedAt:await page.evaluate(()=>Date.now()), bookings: [BOOKING], laterArrivals: [] };
       if (action === 'get_guest_profile') body = { result: 'success', record: { stayKey: requestedPayload.stayKey || new URL(url).searchParams.get('stayKey'), intakeAttributes: { medicationInstructions: 'Fixture instruction' }, intakeAttributesSource: 'Fixture' } };
       if (action === 'get_data_versions') body = { result: 'success', versions: { bookings: 'fixture', belongings: 'fixture' } };
       const callback = new URL(url).searchParams.get('callback');
@@ -134,7 +135,7 @@ test('directory profile read cold timing', async ({ page, baseURL }, testInfo) =
   await page.goto(`${baseURL}/directory.html?timing=cold`, { waitUntil: 'domcontentloaded' });
   const evidence = await runProfile(page, ledger, 'cold', testInfo);
   expect(evidence.cacheState).toBe('cold-empty');
-  expect(evidence.actionCounts['directory:get_guest_directory']).toBeGreaterThan(0);
+  expect(evidence.actionCounts['directory:get_guest_roster_postgres']).toBeGreaterThan(0);
   expect(evidence.actionCounts['profile:get_guest_profile']).toBeGreaterThan(0);
 });
 

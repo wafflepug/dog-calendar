@@ -18,11 +18,11 @@ function getCalendarPostgres_() {
   var password = properties.getProperty("PALZ_CALENDAR_POSTGRES_PASSWORD") || "";
   var key = properties.getProperty("PALZ_CALENDAR_POSTGRES_KEY") || "";
   var enabled = function() { return properties.getProperty("PALZ_CALENDAR_POSTGRES_ENABLED") === "true"; };
-  if (!enabled() || !/^[a-f0-9]{64}$/.test(password) || !/^[a-f0-9]{64}$/.test(key)) return fallback;
+  if (!enabled() || !/^[a-f0-9]{64}$/.test(password) || !/^[a-f0-9]{64}$/.test(key)) return properties.getProperty('PALZ_BOOKING_RECORDS_STORAGE') ? bookingRecordUnavailable_() : fallback;
 
   try {
     var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
-    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,true,bookingRecordCalendar_) : fallback;
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings'],care:[]},bookingRecordCalendar_) : bookingRecordUnavailable_();
     var version = todayPostgresVersions_(properties);
     var current = function() { return enabled() && todayPostgresVersions_(properties) === version; };
     var query = function(sql, params) { return waffleNeonQuery_("palz_calendar_cache", password, sql, params)[0]; };
@@ -64,6 +64,6 @@ function getCalendarPostgres_() {
       [version, capturedAt, snapshot, key]
     ));
   } catch (_) {
-    return fallback;
+    return store || properties.getProperty('PALZ_BOOKING_RECORDS_STORAGE') ? bookingRecordUnavailable_() : fallback;
   }
 }

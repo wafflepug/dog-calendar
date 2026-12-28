@@ -85,10 +85,10 @@ function getTodayPostgres_() {
   var properties = PropertiesService.getScriptProperties();
   var password = properties.getProperty('PALZ_TODAY_POSTGRES_PASSWORD') || '';
   var fallback = {result:'success', source:'sheets'};
-  if (properties.getProperty('PALZ_TODAY_POSTGRES_ENABLED') !== 'true' || !/^[a-f0-9]{64}$/.test(password)) return fallback;
+  if (properties.getProperty('PALZ_TODAY_POSTGRES_ENABLED') !== 'true' || !/^[a-f0-9]{64}$/.test(password)) return properties.getProperty('PALZ_BOOKING_RECORDS_STORAGE') ? bookingRecordUnavailable_() : fallback;
   try {
     var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
-    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,false,bookingRecordToday_) : fallback;
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings','operations'],care:[]},bookingRecordToday_) : bookingRecordUnavailable_();
     var versions = todayPostgresVersions_(properties);
     var day = todayPostgresToday_();
     var snapshot = todayPostgresQuery_(password,
@@ -125,5 +125,5 @@ function getTodayPostgres_() {
       "INSERT INTO palz_today.snapshot(slot,local_day,sheet_version,captured_at,payload) VALUES (true,$1,$2,to_timestamp($3::double precision/1000),$4::jsonb) ON CONFLICT(slot) DO UPDATE SET local_day=excluded.local_day,sheet_version=excluded.sheet_version,captured_at=excluded.captured_at,payload=excluded.payload WHERE palz_today.snapshot.captured_at < excluded.captured_at RETURNING payload::text AS payload",
       [day, versions, startedAt, JSON.stringify(projection)])[0];
     return published ? publish(published) : fallback;
-  } catch (_) { return fallback; }
+  } catch (_) { return store || properties.getProperty('PALZ_BOOKING_RECORDS_STORAGE') ? bookingRecordUnavailable_() : fallback; }
 }

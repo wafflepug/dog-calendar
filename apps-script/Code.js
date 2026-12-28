@@ -3005,6 +3005,12 @@ function getVersionedWaffleRead_(
   var knownResponseTag =
     String(data.knownResponseTag || "");
 
+  // A verified backup must be built from the checked rows, not an older
+  // response that happens to share a Sheets cache version.
+  if (typeof bookingRecordView_ !== 'undefined' && bookingRecordView_) {
+    return Object.assign({result:'success',action:action,version:version,variant:variant,
+      responseTag:Utilities.getUuid(),cacheHit:false,serverCacheState:'miss'},builder());
+  }
   var cacheKey =
     waffleReadCacheKey_(
       scope,

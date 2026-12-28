@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const fs = require('node:fs');
 const path = require('node:path');
 const fullCalendar = fs.readFileSync(path.join(__dirname, 'fixtures', 'fullcalendar.global.min.js'), 'utf8');
@@ -12,7 +12,7 @@ async function fixture(page) {
     // This layout scenario has no historical visits; calendar hydration must not add an optional history action.
     if (new URL(url).pathname.endsWith('/phase4-booking.js')) return route.fulfill({status:200,contentType:'application/javascript',body:'window.WAFFLE_PHASE4_CORE=Object.freeze({...window.WAFFLE_PHASE4_CORE,visits:()=>[]});\n'+fs.readFileSync(path.join(__dirname,'..','phase4-booking.js'),'utf8')});
     if (url.includes('cdn.jsdelivr.net') && url.includes('fullcalendar')) return route.fulfill({status:200,contentType:'application/javascript',body:fullCalendar});
-    if (url.includes('script.google')) { const resolved=resolveLocalBackendAction({method:req.method(),url}); if(!resolved.policy.allowed)return route.fulfill({status:403,body:'Read-only fixture blocked backend action'}); const q=new URL(url).searchParams, cb=q.get('callback'), p=JSON.parse(q.get('payload')||'{}'); let data={result:'success',records:[]}; if(resolved.action==='get_guest_directory')data={result:'success',bookings:[booking],summaries:[]}; if(resolved.action==='get_guest_profile')data={result:'success',record:{stayKey:p.stayKey,identity:{stayKey:p.stayKey,dogId:booking.dogId},resolution:{status:'resolved',method:'legacy-key-unique'},intakeAttributes:{},updatedAt:'2026-09-17T08:30:00.000Z',riskFlags:{}}}; return route.fulfill({status:200,contentType:'application/javascript',body:`${cb}(${JSON.stringify(data)});`}); }
+    if (url.includes('script.google')) { const resolved=resolveFixtureAction({method:req.method(),url}); if(!resolved.policy.allowed)return route.fulfill({status:403,body:'Read-only fixture blocked backend action'}); const q=new URL(url).searchParams, cb=q.get('callback'), p=JSON.parse(q.get('payload')||'{}'); let data={result:'success',records:[]}; if(resolved.action==='get_guest_directory')data={result:'success',bookings:[booking],summaries:[]}; if(resolved.action==='get_guest_profile')data={result:'success',record:{stayKey:p.stayKey,identity:{stayKey:p.stayKey,dogId:booking.dogId},resolution:{status:'resolved',method:'legacy-key-unique'},intakeAttributes:{},updatedAt:'2026-09-17T08:30:00.000Z',riskFlags:{}}}; return route.fulfill({status:200,contentType:'application/javascript',body:`${cb}(${JSON.stringify(await fixtureRosterResponse(page, url, data))});`}); }
     if (/^https?:/.test(url)&&new URL(url).hostname!=='127.0.0.1')return route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>'}); return route.continue();
   });
 }

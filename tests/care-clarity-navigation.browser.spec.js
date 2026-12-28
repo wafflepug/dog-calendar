@@ -1,6 +1,6 @@
 const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -41,7 +41,7 @@ async function installPastReadOnlyFixture(page) {
     }
     if (url.includes('cdn.jsdelivr.net') && url.includes('fullcalendar')) return route.fulfill({ status: 200, contentType: 'application/javascript', body: fullCalendar });
     if (url.includes('script.google')) {
-      const resolved = resolveLocalBackendAction({ method: request.method(), url });
+      const resolved = resolveFixtureAction({ method: request.method(), url });
       if (!resolved.policy.allowed) return route.fulfill({ status: 403, body: 'Read-only fixture blocked backend action' });
       const params = new URL(url).searchParams;
       const callback = params.get('callback');
@@ -54,7 +54,7 @@ async function installPastReadOnlyFixture(page) {
       if (resolved.action === 'get_past_guest_directory') response = { result: 'success', bookings: [pastBooking], totalPastStays: 1 };
       if (resolved.action === 'get_guest_profile') response = { result: 'success', record: { stayKey: payload.stayKey || stayKey, identity: { stayKey: payload.stayKey || stayKey, stayId: pastBooking.stayId, dogId: pastBooking.dogId }, resolution: { status: 'resolved', method: 'fixture' }, intakeAttributes: {} } };
       if (resolved.action === 'get_guest_belongings') response = { result: 'success', record: { stayKey: payload.stayKey || stayKey, identityResolution: { status: 'resolved', identity: { stayKey: payload.stayKey || stayKey, stayId: pastBooking.stayId, dogId: pastBooking.dogId } }, dogPhotoGallery: [], stayPhotos: [], photos: [] } };
-      const body = callback ? `${callback}(${JSON.stringify(response)});` : JSON.stringify(response);
+      const body = callback ? `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` : JSON.stringify(await fixtureRosterResponse(page, url, response));
       return route.fulfill({ status: 200, contentType: callback ? 'application/javascript' : 'application/json', body });
     }
     if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') {

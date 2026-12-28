@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -48,7 +48,7 @@ async function installReadOnlyFixture(page, { allowManualPhotoSync = false, phot
       return route.fulfill({ status: 200, contentType: 'application/javascript', body: fullCalendar });
     }
     if (url.includes('script.google')) {
-      const resolved = resolveLocalBackendAction({ method: request.method(), url });
+      const resolved = resolveFixtureAction({ method: request.method(), url });
       const params = new URL(url).searchParams;
       const callback = params.get('callback');
       let payload = {};
@@ -101,7 +101,7 @@ async function installReadOnlyFixture(page, { allowManualPhotoSync = false, phot
       } };
       if (resolved.action === 'get_data_versions') response = { result: 'success', versions: { belongings: 'fixture' } };
       const contentType = callback ? 'application/javascript' : 'application/json';
-      const body = callback ? `${callback}(${JSON.stringify(response)});` : JSON.stringify(response);
+      const body = callback ? `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` : JSON.stringify(await fixtureRosterResponse(page, url, response));
       return route.fulfill({ status: 200, contentType, body });
     }
     if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') {

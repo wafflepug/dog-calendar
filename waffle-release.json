@@ -1,7 +1,7 @@
 {
   "release": "phase3d-2026.08.28.01",
-  "currentRelease": "2026.12.28.02",
-  "currentReleaseName": "Care and Home Reliability",
+  "currentRelease": "2026.12.28.03",
+  "currentReleaseName": "Verified Booking Reads",
   "currentImprovements": ["Share Meet & Greet completions across devices", "Confirm the saved appointment before clearing it from Today"],
   "latestMergedSha": "41c7d27",
   "latestReleaseDate": "2026-11-06",

@@ -1,6 +1,6 @@
 const {openGuestProfile} = require('./fixtures/open-guest-profile');
 const { test, expect } = require('@playwright/test');
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const fs = require('node:fs');
 const path = require('node:path');
 const fullCalendar = fs.readFileSync(path.join(__dirname, 'fixtures', 'fullcalendar.global.min.js'), 'utf8');
@@ -51,7 +51,7 @@ async function installContinuityFixture(page) {
       return route.fulfill({ status: 200, contentType: 'text/csv', body: 'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type,Dog ID,Stay ID,Dog Number\n' + fixtureBookings.map(record => [record.timestamp, record.dogName, record.breed, '17/09/2026', '22/09/2026', record.ownerName, record.phone, '', '', record.notes, '', record.bookingType, record.dogId, record.stayId, record.dogNumber].join(',')).join('\n') });
     }
     if (url.includes('script.google')) {
-      const policy = resolveLocalBackendAction({ method: request.method(), url });
+      const policy = resolveFixtureAction({ method: request.method(), url });
       if (!policy.policy.allowed) return route.fulfill({ status: 403, body: 'fixture' });
       const params = new URL(url).searchParams;
       const callback = params.get('callback');
@@ -75,7 +75,7 @@ async function installContinuityFixture(page) {
             resolution: { status: 'resolved', method: 'fixture' }, intakeAttributes: {}
           } }
         : { result: 'success', record: { stayKey: payload.stayKey || stayKey, intakeAttributes: {} } };
-      if (callback) return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(response)});` });
+      if (callback) return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` });
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) });
     }
     if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') {

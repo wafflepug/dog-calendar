@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
 const fullCalendar = fs.readFileSync('tests/fixtures/fullcalendar.global.min.js', 'utf8');
 const dogId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const stayId = '11111111-1111-4111-8111-111111111111';
@@ -39,12 +39,12 @@ test('Care guest cards show identity, dates, status and urgent flags without ove
     if (url.includes('script.google')) {
       const params = new URL(url).searchParams, callback = params.get('callback');
       const payload = JSON.parse(params.get('payload') || '{}');
-      const action = resolveLocalBackendAction({ method: request.method(), url });
+      const action = resolveFixtureAction({ method: request.method(), url });
       if (!action.policy.allowed) return route.fulfill({ status: 403, body: 'Read-only fixture blocked action' });
       reads.push(payload);
       let data = { result: 'success', records: [] };
       if (action.action === 'get_guest_directory') data = { result: 'success', bookings, summaries: [{ stayKey: bookings[0].stayKey, requestSource: 'MadPaws', riskFlags: { medicated: true, foodAllergy: true, escapeRisk: true }, intakeFieldCount: 0 }] };
-      return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(data)});` });
+      return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, data))});` });
     }
     return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' });
   });

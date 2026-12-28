@@ -349,7 +349,7 @@ test('later arrivals keep stable identity conflicts separate and collapse matchi
 
 
 test('full Arriving page consolidates loaded and later cards with dates and stable identities', async ({ page, baseURL }, testInfo) => {
-  const { resolveLocalBackendAction } = require('../scripts/local-network-policy');
+  const { resolveFixtureAction, fixtureRosterResponse } = require('./fixtures/booking-read-responses');
   const fullCalendar = fs.readFileSync('tests/fixtures/fullcalendar.global.min.js', 'utf8');
   const bennyId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const scoobyId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -376,13 +376,13 @@ test('full Arriving page consolidates loaded and later cards with dates and stab
     if (url.includes('script.google')) {
       const params = new URL(url).searchParams, callback = params.get('callback');
       const payload = JSON.parse(params.get('payload') || '{}');
-      const action = resolveLocalBackendAction({method:request.method(),url});
+      const action = resolveFixtureAction({method:request.method(),url});
       if (!action.policy.allowed) return route.fulfill({status:403,body:'Read-only fixture blocked action'});
       reads.push(payload);
       let data = {result:'success',records:[]};
       if (action.action === 'get_guest_directory') data = {result:'success',bookings:bookings.slice(0,2),summaries:[]};
       if (action.action === 'get_guest_profile') data = {result:'success',record:{stayKey:payload.stayKey,identity:{stayKey:payload.stayKey,dogId:payload.dogId,stayId:payload.stayId},resolution:{status:'resolved',method:'stay-id-unique-legacy-key'},requestSource:'Other',intakeAttributes:{}}};
-      return route.fulfill({status:200,contentType:'application/javascript',body:`${callback}(${JSON.stringify(data)});`});
+      return route.fulfill({status:200,contentType:'application/javascript',body:`${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, data))});`});
     }
     return route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'});
   });
