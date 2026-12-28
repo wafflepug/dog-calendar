@@ -30,6 +30,7 @@ assert(captureStart >= 0 && captureEnd > captureStart && restoreStart > captureE
 function makeCard(stayKey, { mainTab = 'profile', secondaryTab = 'overview', secondaryTabs = '', desktopTab = 'profile', editing = false } = {}) {
   const card = {
     isConnected: true,
+    closest() { return null; },
     classList: {
       contains(name) { return name === 'is-profile-editing' && editing; }
     },
@@ -92,7 +93,7 @@ function saveHarness({ unmatched = false, identityConflict = false, failing = fa
   const sandbox = {
     activeDirectoryEditContext: {
       card, trigger, fieldKey: 'ownerName', stayKey: card.dataset.directoryStayKey,
-      originalDogName: 'Milo', startDate: '2026-09-20', endDate: '2026-09-22',
+      originalDogName: 'Milo', startDate: '2026-09-20', endDate: '2026-09-22', dogId: '', stayId: '',
       oldStayKey: card.dataset.directoryStayKey, identity: identityConflict ? { ownerName: 'different owner' } : { ownerName: 'owner' }, unmatched
     },
     DIRECTORY_EDIT_FIELD_CONFIG: { ownerName: { label: 'Owner', multiline: false } },
@@ -114,18 +115,23 @@ function openHarness({ active = false } = {}) {
   card.classList.contains = name => name === 'is-profile-active' ? profileActive : name === 'is-profile-editing' && active;
   card.classList.add = name => { if (name === 'is-profile-active') profileActive = true; };
   card.classList.remove = name => { if (name === 'is-profile-active') profileActive = false; };
-  const dashboard = { classList: { add() {}, remove() {} }, scrollIntoView() {} };
+  const dashboard = { dataset: {}, prepend() {}, querySelector() { return null; }, classList: { add() {}, remove() {} }, scrollIntoView() {} };
   const sandbox = {
     directorySelectedProfileStayKey: '',
+    directoryProfileDetailCache: {},
+    window: { addEventListener() {}, dispatchEvent() {} },
+    Event: class {},
     document: {
+      createElement() { return { dataset: {}, setAttribute() {}, appendChild() {}, querySelector() { return null; } }; },
       querySelectorAll() { return []; },
-      querySelector() { return dashboard; },
+      querySelector(selector) { return selector === '.directory-dashboard-fused' ? dashboard : null; },
       getElementById(id) { return id === 'directoryProfileBackBar' ? { hidden: true } : id === 'directoryProfileBreadcrumbName' ? { textContent: '' } : null; }
     },
     setDirectoryProfileEditMode: (_card, editing) => calls.push(['edit', editing]),
     switchDirectoryProfileMainTab: (_card, tab) => calls.push(['main', tab]),
     switchDirectoryProfileSubTab: (_card, tab) => calls.push(['secondary', tab]),
     loadDirectoryProfileDetail: async () => {},
+    hydrateDirectoryIntakeStatuses: async () => {},
     restoreDirectoryGuestDetailDraft() {},
     directoryProfileEditDrafts: new Map(),
     directoryProfileEditKey: () => '',
@@ -133,7 +139,9 @@ function openHarness({ active = false } = {}) {
     DIRECTORY_PROFILE_SECONDARY_TABS: [],
     globalCalendar: null
   };
-  vm.runInNewContext(`${source.slice(source.indexOf('    function moveDirectoryRosterBadgesIntoProfileHeader'), source.indexOf('    function restoreDirectoryProfileNavigationOrigin'))}\n${source.slice(draftNoticeStart, openStart)}\n${source.slice(openStart, closeStart)}\nthis.open = openDirectoryGuestProfile;`, sandbox);
+  const identityStart = source.indexOf('    function getDirectoryProfileReadIdentity(');
+  const identityEnd = source.indexOf('    function directoryProfileRecordMatchesIdentity(', identityStart);
+  vm.runInNewContext(`${source.slice(identityStart, identityEnd)}\n${source.slice(source.indexOf('    function moveDirectoryRosterBadgesIntoProfileHeader'), source.indexOf('    function restoreDirectoryProfileNavigationOrigin'))}\n${source.slice(draftNoticeStart, openStart)}\n${source.slice(openStart, closeStart)}\nthis.open = openDirectoryGuestProfile;`, sandbox);
   return { sandbox, card, calls };
 }
 
@@ -267,7 +275,7 @@ test('refresh restoration restores the typed value and gives failed and saved dr
 
   h.sandbox.restore({ editor: { ...failedState.editor, failed: false, saved: true, draftValue: 'Saved value' } }, card);
   assert.equal(h.input.value, 'Saved value');
-  assert.equal(h.status.textContent, 'Your changes were saved and synced.');
+  assert.equal(h.status.textContent, 'Your change is saved to the shared booking record.');
   assert.equal(h.save.disabled, true);
 });
 
@@ -419,7 +427,7 @@ test('in-flight save disables draft controls and success keeps saved feedback', 
   h.finishSend({});
   await saving;
   assert.equal(h.status.className, 'guest-detail-edit-status is-success');
-  assert.match(h.status.textContent, /saved and synced/);
+  assert.match(h.status.textContent, /saved to the shared booking record/);
 });
 
 test('successful save uses the existing mutation once and keeps the draft on failure', async () => {
@@ -428,7 +436,7 @@ test('successful save uses the existing mutation once and keeps the draft on fai
   assert.equal(success.sends, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(success.lastPayload)), {
     action: 'update_guest_detail', fieldKey: 'ownerName', value: 'Draft owner',
-    originalDogName: 'Milo', startDate: '2026-09-20', endDate: '2026-09-22'
+    originalDogName: 'Milo', startDate: '2026-09-20', endDate: '2026-09-22', dogId: '', stayId: ''
   });
 
   const failed = saveHarness({ failing: true });

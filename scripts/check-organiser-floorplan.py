@@ -129,7 +129,7 @@ for needle in [
     "path.endsWith('/floorplan.js')",
     "path.endsWith('/floorplan.css')",
     "path.endsWith('/floorplan-area-labels.js')",
-    "'./floorplan.js?build=2026.08.28.01'",
+    "'./floorplan.js?build=2026.08.28.01&rev=",
     "'./floorplan-area-labels.js?build=2026.08.28.01'",
 ]:
     if needle not in worker:

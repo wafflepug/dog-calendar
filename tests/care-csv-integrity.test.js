@@ -103,7 +103,7 @@ function phase4BookingRows(storage) {
     String,
     Array
   };
-  const source = section(phase4Source, 'function rows(){', '\nfunction confirmed(');
+  const source = section(phase4Source, 'function rows(source){', '\nfunction confirmed(');
   vm.runInNewContext(`${source}\nthis.rows = rows;`, sandbox);
   return sandbox.rows;
 }

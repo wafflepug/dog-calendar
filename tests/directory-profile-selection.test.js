@@ -16,8 +16,8 @@ function card(stayKey, stayId, dogId) {
 
 function harness(search, initialCards) {
     let clickListener;
-    let intervalCallback;
-    let intervalCleared = false;
+    let observerCallback;
+    let observerDisconnected = false;
     const cards = [...initialCards];
     const opened = [];
     const document = {
@@ -30,25 +30,32 @@ function harness(search, initialCards) {
     const window = {
         WAFFLE_PAGE: 'directory',
         location: { search },
-        setInterval: callback => { intervalCallback = callback; return 44; },
-        clearInterval: () => { intervalCleared = true; }
+        dispatchEvent() {}
     };
     const sandbox = {
         window,
         document,
         WAFFLE_PAGE: 'directory',
         URLSearchParams,
-        setInterval: window.setInterval,
-        clearInterval: window.clearInterval,
+        Event: class {},
+        MutationObserver: class {
+            constructor(callback) { observerCallback = callback; }
+            observe() {}
+            disconnect() { observerDisconnected = true; }
+        },
+        setTimeout: () => 44,
+        clearTimeout() {},
         openDirectoryGuestProfile: async selected => { opened.push(selected.dataset.directoryStayId); }
     };
-    vm.runInNewContext(`${app.slice(navStart, navEnd)}\n${app.slice(cardStart, cardEnd)}\nthis.startDeepLink = maybeOpenDirectoryPushDeepLink;`, sandbox);
+    const identityStart = app.indexOf('function getDirectoryProfileReadIdentity(');
+    const identityEnd = app.indexOf('function directoryProfileRecordMatchesIdentity(', identityStart);
+    vm.runInNewContext(`${app.slice(identityStart, identityEnd)}\n${app.slice(navStart, navEnd)}\n${app.slice(cardStart, cardEnd)}\nthis.startDeepLink = maybeOpenDirectoryPushDeepLink;`, sandbox);
     return {
         cards, opened, window,
         start: sandbox.startDeepLink,
-        tick: () => intervalCallback?.(),
+        tick: () => observerCallback?.(),
         clickRosterCard: selected => clickListener({ isTrusted: true, target: { closest: selector => selector === '[data-open-directory-profile], [data-v1082-stay-tab], #directoryBackToGuestsBtn' ? selected : null } }),
-        get intervalCleared() { return intervalCleared; }
+        get observerDisconnected() { return observerDisconnected; }
     };
 }
 
@@ -61,7 +68,7 @@ test('a pending historical auto-open is cancelled by an explicit current roster 
     flow.clickRosterCard(current);
     flow.tick();
     assert.deepEqual(flow.opened, []);
-    assert.equal(flow.intervalCleared, true);
+    assert.equal(flow.observerDisconnected, true);
 });
 
 test('an explicit historical stay link still opens the exact requested stay', () => {
@@ -79,5 +86,5 @@ test('a startup handler beginning after a roster selection cannot reopen the old
     flow.start();
     flow.tick();
     assert.deepEqual(flow.opened, []);
-    assert.equal(flow.intervalCleared, true);
+    assert.equal(flow.observerDisconnected, true);
 });

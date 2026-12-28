@@ -79,7 +79,7 @@
       if (host && link.isConnected) {
         host.dataset.homePhotoError = 'true';
         const status = document.getElementById(host.id + 'Status');
-        if (host.id === 'whHomeGuests' && status && !status.textContent.includes('Profile photos could not load')) status.textContent += ' Profile photos could not load. You can still open every guest’s care details.';
+        if (status && !status.textContent.includes('Profile photos could not load')) status.textContent += ' Profile photos could not load. You can still open every guest’s care details.';
       }
     }, { once: true });
     image.addEventListener('load', () => { if (shell.querySelector('img') === image) shell.title = ''; }, { once: true });
@@ -283,7 +283,7 @@
       const failedInRow = events.some(event => failedPhotoUrls.has(homeThumbnailUrl(knownPhoto(photoIdentity(event)))));
       if (photoError || failedInRow) {
         host.dataset.homePhotoError = 'true';
-        if (!upcoming && !status.textContent.includes('Profile photos could not load')) status.textContent += ' Profile photos could not load. You can still open every guest’s care details.';
+        if (!status.textContent.includes('Profile photos could not load')) status.textContent += ' Profile photos could not load. You can still open every guest’s care details.';
       } else {
         delete host.dataset.homePhotoError;
       }

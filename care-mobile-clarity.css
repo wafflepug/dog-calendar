@@ -1930,24 +1930,24 @@ body[data-waffle-page="directory"] .care-routine-log summary {
 }
 body[data-waffle-page="directory"] .care-routine-log summary::-webkit-details-marker { display: none; }
 body[data-waffle-page="directory"] .care-routine-log summary > span:first-child { display: grid; gap: 2px; min-width: 0; }
-body[data-waffle-page="directory"] .care-routine-log summary small, .care-routine-status, .care-routine-empty { color: var(--wh-text-muted, #64748b); }
+body[data-waffle-page="directory"] .care-routine-log summary small, body[data-waffle-page="directory"] .care-routine-status, body[data-waffle-page="directory"] .care-routine-empty { color: var(--wh-text-muted, #64748b); }
 body[data-waffle-page="directory"] .care-routine-count { font-size: 12px; white-space: nowrap; }
 body[data-waffle-page="directory"] .care-routine-body { display: grid; gap: 10px; padding: 0 12px 12px; min-width: 0; }
-body[data-waffle-page="directory"] .care-routine-status, .care-routine-empty { margin: 0; font-size: 13px; }
+body[data-waffle-page="directory"] .care-routine-status, body[data-waffle-page="directory"] .care-routine-empty { margin: 0; font-size: 13px; }
 body[data-waffle-page="directory"] .care-routine-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 body[data-waffle-page="directory"] .care-routine-events li { padding: 8px 10px; border: 1px solid var(--care-card-line, #d5dee9); border-radius: 8px; background: var(--wh-surface, #fff); overflow-wrap: anywhere; }
 body[data-waffle-page="directory"] .care-routine-events li {
   display: flex; align-items: flex-start; gap: 10px;
 }
-.care-routine-event-copy { flex: 1; min-width: 0; }
-.care-routine-event-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-.care-routine-event-icon {
+body[data-waffle-page="directory"] .care-routine-event-copy { flex: 1; min-width: 0; }
+body[data-waffle-page="directory"] .care-routine-event-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+body[data-waffle-page="directory"] .care-routine-event-icon {
   display: grid; place-items: center; flex: 0 0 30px; height: 30px;
   border-radius: 8px; background: var(--wh75-accent-soft, #f3e8ff);
   color: var(--wh75-accent-ink, #4c1d95);
 }
-.care-routine-event-icon:empty { display: none; }
-.care-routine-event-icon svg, .care-routine-types svg { width: 17px; height: 17px; flex: none; }
+body[data-waffle-page="directory"] .care-routine-event-icon:empty { display: none; }
+body[data-waffle-page="directory"] .care-routine-event-icon svg, body[data-waffle-page="directory"] .care-routine-types svg { width: 17px; height: 17px; flex: none; }
 body[data-waffle-page="directory"] .care-routine-types button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 body[data-waffle-page="directory"] .care-routine-events time { color: var(--wh-text-muted, #64748b); font-size: 12px; }
 body[data-waffle-page="directory"] .care-routine-events p { margin: 4px 0 0; white-space: pre-wrap; }
@@ -2196,21 +2196,21 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active [data-care-
   cursor: pointer;
   padding: 0;
 }
-[data-care-header-book-again] > :not(.palz-inline-icon) {
+body[data-waffle-page="directory"] [data-care-header-book-again] > :not(.palz-inline-icon) {
   display: none;
 }
-[data-care-header-book-again] > .palz-inline-icon {
+body[data-waffle-page="directory"] [data-care-header-book-again] > .palz-inline-icon {
   margin: 0;
 }
-.v11112-care-source-grid .v1117-profile-source-tile {
+body[data-waffle-page="directory"] .v11112-care-source-grid .v1117-profile-source-tile {
   display: grid;
   align-content: start;
   justify-items: center;
 }
-.v1117-profile-source-circle > [data-palz-source-paw] {
+body[data-waffle-page="directory"] .v1117-profile-source-circle > [data-palz-source-paw] {
   color: #fff;
 }
-.v1117-profile-source-circle > [data-palz-source-paw] > .palz-icon {
+body[data-waffle-page="directory"] .v1117-profile-source-circle > [data-palz-source-paw] > .palz-icon {
   width: 32px;
   height: 32px;
   vertical-align: middle;
@@ -2390,7 +2390,7 @@ body.dark-theme[data-waffle-page="directory"] .directory-card.is-profile-active 
   }
 }
 /* The legacy roster toolbar and any controls injected into it are removed as a unit. */
-.guest-directory-toolbar[data-care-roster-controls-removed] {
+body[data-waffle-page="directory"] .guest-directory-toolbar[data-care-roster-controls-removed] {
   display: none !important;
 }
 
@@ -2455,29 +2455,29 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active[data-care-p
   display: none !important;
 }
 
-.directory-care-record-actions {
+body[data-waffle-page="directory"] .directory-care-record-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 8px;
 }
-.directory-care-record-actions > button,
-.directory-care-secondary-actions > button {
+body[data-waffle-page="directory"] .directory-care-record-actions > button,
+body[data-waffle-page="directory"] .directory-care-secondary-actions > button {
   min-height: 44px;
 }
-.directory-care-secondary-actions {
+body[data-waffle-page="directory"] .directory-care-secondary-actions {
   flex: 1 0 100%;
   min-width: 0;
 }
-.directory-care-secondary-actions > summary {
+body[data-waffle-page="directory"] .directory-care-secondary-actions > summary {
   min-height: 44px;
   align-content: center;
   cursor: pointer;
 }
-.directory-care-secondary-actions > button {
+body[data-waffle-page="directory"] .directory-care-secondary-actions > button {
   margin: 0 8px 8px 0;
 }
-.directory-care-danger-disclosure {
+body[data-waffle-page="directory"] .directory-care-danger-disclosure {
   margin-top: 16px;
 }
 
@@ -2527,15 +2527,15 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-
 body[data-waffle-page="directory"] .directory-card:not(.is-profile-active) { position:relative; }
 body[data-waffle-page="directory"] .directory-card.is-profile-active > .care-roster-photo-options { display:none !important; }
 body[data-waffle-page="directory"] .directory-card:not(.is-profile-active) .directory-guest-tile-open { padding-right:64px !important; }
-.care-roster-photo-options { position:absolute; top:12px; right:12px; z-index:4; }
-.care-roster-photo-options > summary { display:flex; align-items:center; justify-content:center; gap:3px; width:44px; min-height:44px; box-sizing:border-box; padding:7px; border:1px solid var(--wh-border,#d5dee9); border-radius:9px; background:var(--wh-surface,#fff); color:var(--wh-text,#17243b); cursor:pointer; list-style:none; }
-.care-roster-photo-options > summary::-webkit-details-marker { display:none; }
-.care-roster-photo-options svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; }
-.care-roster-photo-panel { position:absolute; top:calc(100% + 5px); right:0; width:min(240px,calc(100vw - 60px)); padding:5px; border:1px solid var(--wh-border,#d5dee9); border-radius:10px; background:var(--wh-surface,#fff); color:var(--wh-text,#17243b); box-shadow:0 8px 24px #0003; }
-.care-roster-photo-panel button { width:100%; min-height:44px; padding:8px 10px; border:0; border-radius:7px; background:transparent; color:inherit; font:inherit; font-size:14px; text-align:left; cursor:pointer; }
-.care-roster-photo-panel button:hover { background:var(--wh-surface-soft,#eef3f8); }
-.care-roster-photo-panel button[hidden], .care-roster-photo-panel p:empty { display:none; }
-.care-roster-photo-options:has(> summary:focus-visible) { outline:3px solid var(--wh-accent,#7c3aed); outline-offset:3px; border-radius:9px; }
+body[data-waffle-page="directory"] .care-roster-photo-options { position:absolute; top:12px; right:12px; z-index:4; }
+body[data-waffle-page="directory"] .care-roster-photo-options > summary { display:flex; align-items:center; justify-content:center; gap:3px; width:44px; min-height:44px; box-sizing:border-box; padding:7px; border:1px solid var(--wh-border,#d5dee9); border-radius:9px; background:var(--wh-surface,#fff); color:var(--wh-text,#17243b); cursor:pointer; list-style:none; }
+body[data-waffle-page="directory"] .care-roster-photo-options > summary::-webkit-details-marker { display:none; }
+body[data-waffle-page="directory"] .care-roster-photo-options svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; }
+body[data-waffle-page="directory"] .care-roster-photo-panel { position:absolute; top:calc(100% + 5px); right:0; width:min(240px,calc(100vw - 60px)); padding:5px; border:1px solid var(--wh-border,#d5dee9); border-radius:10px; background:var(--wh-surface,#fff); color:var(--wh-text,#17243b); box-shadow:0 8px 24px #0003; }
+body[data-waffle-page="directory"] .care-roster-photo-panel button { width:100%; min-height:44px; padding:8px 10px; border:0; border-radius:7px; background:transparent; color:inherit; font:inherit; font-size:14px; text-align:left; cursor:pointer; }
+body[data-waffle-page="directory"] .care-roster-photo-panel button:hover { background:var(--wh-surface-soft,#eef3f8); }
+body[data-waffle-page="directory"] .care-roster-photo-panel button[hidden], body[data-waffle-page="directory"] .care-roster-photo-panel p:empty { display:none; }
+body[data-waffle-page="directory"] .care-roster-photo-options:has(> summary:focus-visible) { outline:3px solid var(--wh-accent,#7c3aed); outline-offset:3px; border-radius:9px; }
 
 /* Owner calling uses the same compact secondary CTA rhythm as Early Checkout. */
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v11217-roster-actions .care-roster-contact {
@@ -2547,7 +2547,7 @@ body[data-waffle-page="directory"] #directoryTabPanel .directory-card .v11217-ro
   color:var(--wh-text,#17243b); font:inherit; font-size:12px; font-weight:850; line-height:1.25; text-decoration:none;
 }
 body[data-waffle-page="directory"] #directoryTabPanel .v11217-roster-actions:has(.care-roster-handover-actions > :is([data-v11217-roster-checkout],[data-v11113-roster-extend])) { max-width: none; }
-.care-roster-handover-actions {
+body[data-waffle-page="directory"] .care-roster-handover-actions {
   display:flex; flex:1 0 100%; flex-wrap:wrap; align-items:flex-start; gap:8px; min-width:0;
 }
 body[data-waffle-page="directory"] #directoryTabPanel .care-roster-handover-actions:has(> [data-v11113-roster-extend]) > :is(a,button) {
@@ -2568,9 +2568,9 @@ body[data-waffle-page="directory"] #directoryTabPanel .care-roster-handover-acti
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card .care-roster-handover-actions > :is(button, a) {
   flex:0 0 auto; max-width:100%;
 }
-.care-roster-handover-actions + .care-roster-contact-detail { flex-basis:100%; }
-.care-roster-contact-detail { color:var(--wh-text-muted,#526174); font-size:12px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-.care-roster-direct-call:focus-visible { outline:3px solid var(--wh75-accent,#7c3aed); outline-offset:2px; }
+body[data-waffle-page="directory"] .care-roster-handover-actions + .care-roster-contact-detail { flex-basis:100%; }
+body[data-waffle-page="directory"] .care-roster-contact-detail { color:var(--wh-text-muted,#526174); font-size:12px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+body[data-waffle-page="directory"] .care-roster-direct-call:focus-visible { outline:3px solid var(--wh75-accent,#7c3aed); outline-offset:2px; }
 /* Status is a single centred label, including when it wraps on narrow screens. */
 body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-status-tag {
   display:inline-flex !important; align-items:center !important; justify-content:center !important;
@@ -2586,37 +2586,37 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-
 
 
 /* Keep the roster compact while the profile retains the full warning labels. */
-.directory-roster-name-line {
+body[data-waffle-page="directory"] .directory-roster-name-line {
   display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0;
 }
-.directory-roster-name-line > [data-care-roster-stay-icon] {
+body[data-waffle-page="directory"] .directory-roster-name-line > [data-care-roster-stay-icon] {
   display: inline-flex;
   flex: none;
   align-items: center;
   color: var(--wh75-accent-ink, #4338ca);
 }
-.directory-roster-name-line > [data-care-roster-stay-icon="checkout"] { color: #b91c1c; }
-body.dark-theme .directory-roster-name-line > [data-care-roster-stay-icon="checkout"] { color: #fca5a5; }
-.directory-roster-name-line > [data-care-roster-stay-icon] .palz-icon { width: 17px; height: 17px; }
-.directory-roster-name-line > .v1118-care-signals {
+body[data-waffle-page="directory"] .directory-roster-name-line > [data-care-roster-stay-icon="checkout"] { color: #b91c1c; }
+body.dark-theme[data-waffle-page="directory"] .directory-roster-name-line > [data-care-roster-stay-icon="checkout"] { color: #fca5a5; }
+body[data-waffle-page="directory"] .directory-roster-name-line > [data-care-roster-stay-icon] .palz-icon { width: 17px; height: 17px; }
+body[data-waffle-page="directory"] .directory-roster-name-line > .v1118-care-signals {
   display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px; min-width:0; max-width:100%;
 }
 body[data-waffle-page="directory"] #directoryTabPanel .directory-roster-name-line .v1118-care-signal {
   padding:0!important; border:0!important; background:none!important; gap:0!important;
   min-width:0; min-height:0; box-shadow:none!important;
 }
-.directory-roster-name-line .v1118-care-signal > span:last-child { display:none; }
+body[data-waffle-page="directory"] .directory-roster-name-line .v1118-care-signal > span:last-child { display:none; }
 body[data-waffle-page="directory"] #past-directory-grid .v1082-past-tile:has(.directory-roster-name-line [data-v1118-safety-signal]) > .directory-roster-status.is-alert { display:none !important; }
-.directory-roster-name-line .v1118-care-signal-icon { display:inline-flex; }
-.directory-roster-name-line .v1118-care-signal-icon .palz-inline-icon { margin:0; }
-.directory-roster-name-line .v1118-care-signal-icon .palz-icon { width:16px; height:16px; }
-body[data-waffle-page="directory"] #directoryTabPanel .directory-guest-tile-open .v1118-care-status:is(.is-at-home:has([data-palz-icon="home"]), .is-leaving-today:has([data-palz-icon="checkout"])) {
+body[data-waffle-page="directory"] .directory-roster-name-line .v1118-care-signal-icon { display:inline-flex; }
+body[data-waffle-page="directory"] .directory-roster-name-line .v1118-care-signal-icon .palz-inline-icon { margin:0; }
+body[data-waffle-page="directory"] .directory-roster-name-line .v1118-care-signal-icon .palz-icon { width:16px; height:16px; }
+body[data-waffle-page="directory"] #directoryTabPanel .directory-guest-tile-open .v1118-care-status:is(.is-at-home:has([data-palz-icon="home"]), body[data-waffle-page="directory"] .is-leaving-today:has([data-palz-icon="checkout"])) {
   display:inline-flex!important; align-items:center; justify-content:center;
   font-size:0!important; padding:0!important; min-height:0!important;
   border:0!important; background:none!important; box-shadow:none!important; gap:0!important;
 }
 body[data-waffle-page="directory"] #directoryTabPanel .directory-guest-tile-open .directory-roster-name-line > .v1118-care-status:is(.is-at-home, .is-leaving-today) { order: 1; align-self: center !important; }
-.directory-guest-tile-open .v1118-care-status:is(.is-at-home, .is-leaving-today) .palz-icon { width:18px; height:18px; }
+body[data-waffle-page="directory"] .directory-guest-tile-open .v1118-care-status:is(.is-at-home, .is-leaving-today) .palz-icon { width:18px; height:18px; }
 
 /* Keep the profile identity together beside a readable, larger photo. */
 body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-card-header {
@@ -2904,7 +2904,7 @@ body[data-waffle-page="directory"] .directory-profile-name-line .directory-dog-n
   width: auto;
 }
 
-body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-profile-name-line .directory-status-tag:is(.tag-at-home:has([data-palz-icon="home"]), .tag-leaving-today:has([data-palz-icon="checkout"])) {
+body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-profile-name-line .directory-status-tag:is(.tag-at-home:has([data-palz-icon="home"]), body[data-waffle-page="directory"] .tag-leaving-today:has([data-palz-icon="checkout"])) {
   display: inline-flex;
   align-items: center;
   order: 1;
@@ -2914,10 +2914,10 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-
   background: transparent;
   font-size: 0 !important;
 }
-.directory-profile-name-line .directory-status-tag:is(.tag-at-home, .tag-leaving-today) .palz-icon { width: 18px; height: 18px; }
+body[data-waffle-page="directory"] .directory-profile-name-line .directory-status-tag:is(.tag-at-home, .tag-leaving-today) .palz-icon { width: 18px; height: 18px; }
 
-.directory-profile-name-line .directory-status-tag.tag-leaving-today { color: #9a3412; }
-body.dark-theme .directory-profile-name-line .directory-status-tag.tag-leaving-today { color: #fed7aa; }
+body[data-waffle-page="directory"] .directory-profile-name-line .directory-status-tag.tag-leaving-today { color: #9a3412; }
+body.dark-theme[data-waffle-page="directory"] .directory-profile-name-line .directory-status-tag.tag-leaving-today { color: #fed7aa; }
 
 body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-care-brief-heading:has(> .directory-care-brief-refresh) {
   display: flex;
@@ -2925,7 +2925,7 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-
   flex-wrap: nowrap;
 }
 
-.directory-care-brief-heading > .directory-care-brief-refresh {
+body[data-waffle-page="directory"] .directory-care-brief-heading > .directory-care-brief-refresh {
   display: inline-grid;
   place-items: center;
   flex: 0 0 44px;
@@ -2943,17 +2943,17 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-
 body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-care-brief-heading > [data-care-brief-action="emergency-contact"] {
   margin-inline-start: auto;
 }
-.directory-care-brief-heading > [data-care-brief-action="emergency-contact"] + .directory-care-brief-refresh { margin-inline-start: 0; }
+body[data-waffle-page="directory"] .directory-care-brief-heading > [data-care-brief-action="emergency-contact"] + .directory-care-brief-refresh { margin-inline-start: 0; }
 
-.directory-care-brief-refresh .palz-inline-icon { margin: 0; }
-.directory-care-brief-refresh:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.directory-care-brief-refresh[aria-busy="true"] .palz-icon { animation: care-brief-refresh-spin 1s linear infinite; }
+body[data-waffle-page="directory"] .directory-care-brief-refresh .palz-inline-icon { margin: 0; }
+body[data-waffle-page="directory"] .directory-care-brief-refresh:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+body[data-waffle-page="directory"] .directory-care-brief-refresh[aria-busy="true"] .palz-icon { animation: care-brief-refresh-spin 1s linear infinite; }
 @keyframes care-brief-refresh-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .directory-care-brief-refresh[aria-busy="true"] .palz-icon { animation: none; }
+  body[data-waffle-page="directory"] .directory-care-brief-refresh[aria-busy="true"] .palz-icon { animation: none; }
 }
 
-.directory-care-brief-announcement {
+body[data-waffle-page="directory"] .directory-care-brief-announcement {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2962,14 +2962,14 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-
   white-space: nowrap;
 }
 
-.care-header-tools [data-care-host-again] { display:grid; place-items:center; width:44px; height:44px; flex:none; padding:0; border:1px solid var(--wh-border,#d5dee9); border-radius:50%; background:var(--wh-surface,#fff); color:var(--wh-text,#17243b); cursor:pointer; }
-.care-header-tools [data-care-host-again][aria-pressed="true"] { color:#be185d; background:#fce7f3; border-color:#f9a8d4; }
-.care-header-tools [data-care-host-again][aria-pressed="true"] svg { fill:currentColor; }
-.care-header-tools [data-care-host-again]:disabled { opacity:.6; cursor:wait; }
-.care-header-tools [data-care-host-again]:focus-visible { outline:2px solid var(--wh75-accent,#7c3aed); outline-offset:2px; }
-[data-roster-host-again] { display:inline-flex; align-items:center; flex:none; color:#be185d; vertical-align:middle; }
-body.dark-theme [data-roster-host-again] { color:#f9a8d4; }
-.care-host-again-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+body[data-waffle-page="directory"] .care-header-tools [data-care-host-again] { display:grid; place-items:center; width:44px; height:44px; flex:none; padding:0; border:1px solid var(--wh-border,#d5dee9); border-radius:50%; background:var(--wh-surface,#fff); color:var(--wh-text,#17243b); cursor:pointer; }
+body[data-waffle-page="directory"] .care-header-tools [data-care-host-again][aria-pressed="true"] { color:#be185d; background:#fce7f3; border-color:#f9a8d4; }
+body[data-waffle-page="directory"] .care-header-tools [data-care-host-again][aria-pressed="true"] svg { fill:currentColor; }
+body[data-waffle-page="directory"] .care-header-tools [data-care-host-again]:disabled { opacity:.6; cursor:wait; }
+body[data-waffle-page="directory"] .care-header-tools [data-care-host-again]:focus-visible { outline:2px solid var(--wh75-accent,#7c3aed); outline-offset:2px; }
+body[data-waffle-page="directory"] [data-roster-host-again] { display:inline-flex; align-items:center; flex:none; color:#be185d; vertical-align:middle; }
+body.dark-theme[data-waffle-page="directory"] [data-roster-host-again] { color:#f9a8d4; }
+body[data-waffle-page="directory"] .care-host-again-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 
 body[data-waffle-page="directory"] .directory-card.is-v1082-readonly [data-directory-edit-field][aria-disabled="true"] {
   cursor: default;
@@ -2981,23 +2981,23 @@ body[data-waffle-page="directory"] .directory-card.is-v1082-readonly [data-direc
 body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-owner-care-action-group[hidden] {
   display: none;
 }
-.directory-profile-name-line [data-care-intake-received] {
+body[data-waffle-page="directory"] .directory-profile-name-line [data-care-intake-received] {
   display: inline-flex;
   align-items: center;
   flex: none;
   order: 1;
   color: #166534;
 }
-body.dark-theme .directory-profile-name-line [data-care-intake-received] { color: #86efac; }
-.directory-profile-name-line [data-care-intake-received] .palz-icon { width: 18px; height: 18px; }
+body.dark-theme[data-waffle-page="directory"] .directory-profile-name-line [data-care-intake-received] { color: #86efac; }
+body[data-waffle-page="directory"] .directory-profile-name-line [data-care-intake-received] .palz-icon { width: 18px; height: 18px; }
 
 /* Keep the labels below the circular actions while retaining their accessible names. */
-:is(.care-header-tools, [data-care-header-document-actions]) > :is([data-care-host-again], [data-care-header-call-owner], [data-care-header-book-again], [data-care-header-intake-pdf], [data-care-header-intake-link], [data-care-header-remove-stay]) {
+body[data-waffle-page="directory"] :is(.care-header-tools, [data-care-header-document-actions]) > :is([data-care-host-again], [data-care-header-call-owner], [data-care-header-book-again], [data-care-header-intake-pdf], [data-care-header-intake-link], [data-care-header-remove-stay]) {
   position: relative;
   margin-bottom: 36px;
 }
-:is(.care-header-tools, [data-care-header-document-actions]) > :is([data-care-host-again], [data-care-header-call-owner], [data-care-header-book-again], [data-care-header-intake-pdf], [data-care-header-intake-link], [data-care-header-remove-stay])::after,
-.care-header-tools > .v11112-care-source-host::after {
+body[data-waffle-page="directory"] :is(.care-header-tools, [data-care-header-document-actions]) > :is([data-care-host-again], [data-care-header-call-owner], [data-care-header-book-again], [data-care-header-intake-pdf], [data-care-header-intake-link], [data-care-header-remove-stay])::after,
+body[data-waffle-page="directory"] .care-header-tools > .v11112-care-source-host::after {
   display: block;
   width: 64px;
   color: var(--care-card-text, var(--wh-text, #17243b));
@@ -3005,17 +3005,17 @@ body.dark-theme .directory-profile-name-line [data-care-intake-received] { color
   text-align: center;
   white-space: normal;
 }
-:is(.care-header-tools, [data-care-header-document-actions]) > :is([data-care-host-again], [data-care-header-call-owner], [data-care-header-book-again], [data-care-header-intake-pdf], [data-care-header-intake-link], [data-care-header-remove-stay])::after {
+body[data-waffle-page="directory"] :is(.care-header-tools, [data-care-header-document-actions]) > :is([data-care-host-again], [data-care-header-call-owner], [data-care-header-book-again], [data-care-header-intake-pdf], [data-care-header-intake-link], [data-care-header-remove-stay])::after {
   position: absolute;
   top: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
 }
-.care-header-tools > [data-care-host-again]::after { content: "Would host again" / ""; }
-.care-header-tools > [data-care-header-call-owner]::after { content: "Call owner" / ""; }
-.care-header-tools > [data-care-header-book-again]::after { content: "Book again" / ""; }
-.care-header-tools > .v11112-care-source-host::after {
+body[data-waffle-page="directory"] .care-header-tools > [data-care-host-again]::after { content: "Would host again" / ""; }
+body[data-waffle-page="directory"] .care-header-tools > [data-care-header-call-owner]::after { content: "Call owner" / ""; }
+body[data-waffle-page="directory"] .care-header-tools > [data-care-header-book-again]::after { content: "Book again" / ""; }
+body[data-waffle-page="directory"] .care-header-tools > .v11112-care-source-host::after {
   content: "Request source" / "";
   margin: 4px -10px 0;
 }
@@ -3058,12 +3058,12 @@ body[data-waffle-page="directory"] [data-directory-profile-care] .care-risk-opti
   outline-offset: 2px;
 }
 
-[data-care-header-document-actions] > [data-care-header-intake-pdf] { padding: 0; cursor: pointer; }
-[data-care-header-document-actions] > [data-care-header-intake-pdf]::after { content: "View intake PDF" / ""; }
-.care-header-tools > [data-care-header-intake-link] { padding: 0; cursor: pointer; }
-.care-header-tools > [data-care-header-intake-link]::after { content: "Copy intake link" / ""; }
-.care-header-tools > [data-care-header-intake-link]:disabled { opacity: .6; cursor: wait; }
-.care-header-intake-feedback {
+body[data-waffle-page="directory"] [data-care-header-document-actions] > [data-care-header-intake-pdf] { padding: 0; cursor: pointer; }
+body[data-waffle-page="directory"] [data-care-header-document-actions] > [data-care-header-intake-pdf]::after { content: "View intake PDF" / ""; }
+body[data-waffle-page="directory"] .care-header-tools > [data-care-header-intake-link] { padding: 0; cursor: pointer; }
+body[data-waffle-page="directory"] .care-header-tools > [data-care-header-intake-link]::after { content: "Copy intake link" / ""; }
+body[data-waffle-page="directory"] .care-header-tools > [data-care-header-intake-link]:disabled { opacity: .6; cursor: wait; }
+body[data-waffle-page="directory"] .care-header-intake-feedback {
   flex-basis: 100%;
   order: 2;
   min-width: 0;
@@ -3077,13 +3077,13 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active [data-care-
   body[data-waffle-page="directory"] .directory-card.is-profile-active .directory-card-header > [data-care-header-tools] {
     column-gap: 10px;
   }
-  :is(.care-header-tools, [data-care-header-document-actions]) > :is([data-care-host-again], [data-care-header-call-owner], [data-care-header-book-again], [data-care-header-intake-pdf], [data-care-header-intake-link], [data-care-header-remove-stay])::after,
-  .care-header-tools > .v11112-care-source-host::after { width: 54px; }
-  .care-header-tools > .v11112-care-source-host::after { margin-inline: -5px; }
+  body[data-waffle-page="directory"] :is(.care-header-tools, [data-care-header-document-actions]) > :is([data-care-host-again], [data-care-header-call-owner], [data-care-header-book-again], [data-care-header-intake-pdf], [data-care-header-intake-link], [data-care-header-remove-stay])::after,
+  body[data-waffle-page="directory"] .care-header-tools > .v11112-care-source-host::after { width: 54px; }
+  body[data-waffle-page="directory"] .care-header-tools > .v11112-care-source-host::after { margin-inline: -5px; }
 }
 
-.directory-care-records-body .directory-care-strip[hidden] { display: none !important; }
-.directory-dog-records {
+body[data-waffle-page="directory"] .directory-care-records-body .directory-care-strip[hidden] { display: none !important; }
+body[data-waffle-page="directory"] .directory-dog-records {
   display: grid;
   gap: 10px;
   min-width: 0;
@@ -3092,7 +3092,7 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active [data-care-
   border-radius: 12px;
   background: var(--wh75-shell-2, #f8fafc);
 }
-.directory-dog-records h4 { margin: 0; }
+body[data-waffle-page="directory"] .directory-dog-records h4 { margin: 0; }
 
 body[data-waffle-page="directory"] #directoryTabPanel .directory-card :is(.directory-guest-tile-open, .directory-card-header) [data-care-photo-status-hidden] {
   display: none !important;
@@ -3105,12 +3105,12 @@ body[data-waffle-page="directory"] :is(.directory-guest-tile-open, .directory-ca
   transform: translate(2px, -2px);
   pointer-events: none;
 }
-.wh-home-departure-flag[data-tone="arrival"] {
+body[data-waffle-page="directory"] .wh-home-departure-flag[data-tone="arrival"] {
   background: #15803d;
   color: #fff;
 }
-[data-care-photo-status] .palz-icon { width: 16px; height: 16px; }
-.directory-care-edit-dialog {
+body[data-waffle-page="directory"] [data-care-photo-status] .palz-icon { width: 16px; height: 16px; }
+body[data-waffle-page="directory"] .directory-care-edit-dialog {
   box-sizing: border-box;
   width: min(720px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
@@ -3121,32 +3121,32 @@ body[data-waffle-page="directory"] :is(.directory-guest-tile-open, .directory-ca
   color: var(--v10-text, #172033);
   overflow: hidden;
 }
-.directory-care-edit-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-.directory-care-edit-dialog::backdrop { background: rgb(15 23 42 / 65%); }
-.directory-care-edit-dialog > header,
-.directory-care-edit-dialog > footer { padding: 12px 16px; }
-.directory-care-edit-dialog > header h3 { margin: 0 0 2px; }
-.directory-care-edit-dialog > footer {
+body[data-waffle-page="directory"] .directory-care-edit-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+body[data-waffle-page="directory"] .directory-care-edit-dialog::backdrop { background: rgb(15 23 42 / 65%); }
+body[data-waffle-page="directory"] .directory-care-edit-dialog > header,
+body[data-waffle-page="directory"] .directory-care-edit-dialog > footer { padding: 12px 16px; }
+body[data-waffle-page="directory"] .directory-care-edit-dialog > header h3 { margin: 0 0 2px; }
+body[data-waffle-page="directory"] .directory-care-edit-dialog > footer {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
   border-top: 1px solid var(--care-card-line, #334155);
 }
-.directory-care-edit-dialog .directory-profile-save-bar { margin: 0; flex: 1; max-height: 34vh; overflow: auto; }
-.directory-care-edit-dialog .directory-profile-edit-cancel { min-height: 44px; flex-shrink: 0; }
-.directory-care-edit-fields { overflow: auto; overscroll-behavior: contain; }
-.directory-dog-records-content { display: grid; gap: 8px; min-width: 0; }
-.directory-dog-records-content > div > :is(.v110-master-record, .v11160-simple-section) {
+body[data-waffle-page="directory"] .directory-care-edit-dialog .directory-profile-save-bar { margin: 0; flex: 1; max-height: 34vh; overflow: auto; }
+body[data-waffle-page="directory"] .directory-care-edit-dialog .directory-profile-edit-cancel { min-height: 44px; flex-shrink: 0; }
+body[data-waffle-page="directory"] .directory-care-edit-fields { overflow: auto; overscroll-behavior: contain; }
+body[data-waffle-page="directory"] .directory-dog-records-content { display: grid; gap: 8px; min-width: 0; }
+body[data-waffle-page="directory"] .directory-dog-records-content > div > :is(.v110-master-record, .v11160-simple-section) {
   padding: 0;
   border: 0;
   box-shadow: none;
   background: transparent;
 }
-[data-care-header-document-actions] { display: flex; gap: 20px; order: 1; flex: none; }
-[data-care-header-document-actions]:not(:has(> :not([hidden]))) { display: none; }
-[data-care-header-document-actions] > [data-care-header-remove-stay] { padding: 0; cursor: pointer; }
-[data-care-header-document-actions] > [data-care-header-remove-stay]::after {
+body[data-waffle-page="directory"] [data-care-header-document-actions] { display: flex; gap: 20px; order: 1; flex: none; }
+body[data-waffle-page="directory"] [data-care-header-document-actions]:not(:has(> :not([hidden]))) { display: none; }
+body[data-waffle-page="directory"] [data-care-header-document-actions] > [data-care-header-remove-stay] { padding: 0; cursor: pointer; }
+body[data-waffle-page="directory"] [data-care-header-document-actions] > [data-care-header-remove-stay]::after {
   content: attr(data-action-label) / "";
   color: inherit;
 }
@@ -3170,9 +3170,9 @@ body.dark-theme[data-waffle-page="directory"] .directory-card.is-profile-active 
   border-color: #f87171;
   color: #fecaca;
 }
-[data-care-header-remove-stay][aria-busy="true"] { opacity: .55; cursor: wait; }
+body[data-waffle-page="directory"] [data-care-header-remove-stay][aria-busy="true"] { opacity: .55; cursor: wait; }
 @media (max-width: 390px) {
-  [data-care-header-document-actions] { gap: 10px; }
+  body[data-waffle-page="directory"] [data-care-header-document-actions] { gap: 10px; }
 }
 
 /* Match the profile's next action across past and active stays. */
@@ -3197,7 +3197,7 @@ body[data-waffle-page="directory"] #directoryTabPanel .directory-card.is-profile
 body[data-waffle-page="directory"] .palz-profile-past-action [data-care-header-book-again] > span {
   display: inline;
 }
-.palz-profile-past-action [data-care-header-book-again] > small {
+body[data-waffle-page="directory"] .palz-profile-past-action [data-care-header-book-again] > small {
   display: none;
 }
 @media (max-width: 600px) {

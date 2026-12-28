@@ -214,11 +214,12 @@ test('current guests only, canonical identities, labels, photos and keyboard des
   await setup(page, { events: [...guests, guests[0], event('Future', '2026-09-09'), event('Past', '2026-08-01', '2026-08-31'), event('Meet', undefined, undefined, { isMeetGreet: true }), event('Potential', undefined, undefined, { isPotential: true }), event('Departed')], checkedOut: 'departed|2026-09-01|2026-09-10' });
   await expect(page.locator('[data-home-stay]')).toHaveCount(4);
   await expect(page.getByRole('link', { name: 'Open Ralph stay and care details, leaves 8 sept' })).toBeVisible();
-  await expect(page.locator('.wh-home-initials').nth(1)).toHaveText('LM');
+  await expect(page.locator('[data-home-stay]').nth(1)).toHaveAttribute('data-pet-species', 'dog');
+  await expect(page.locator('[data-home-stay]').nth(1).locator('.wh-home-portrait')).toBeVisible();
   await expect(page.locator('.wh-home-portrait img')).toHaveCount(1);
   expect(await page.locator('.wh-home-portrait img').evaluate(img => img.complete && img.naturalWidth > 0)).toBeTruthy();
-  const first = page.locator('[data-home-stay]').first();
-  await expect(first).toHaveAttribute('href', 'directory.html?stayKey=coco%7C2026-09-01%7C2026-09-10');
+  const first = page.locator('[data-home-stay="coco|2026-09-01|2026-09-10"]');
+  await expect(first).toHaveAttribute('href', 'directory.html?stayKey=coco%7C2026-09-01%7C2026-09-10&pet=Coco');
   await first.focus();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('waffle:operations-rendered')));
   await expect(first).toBeFocused();
@@ -269,7 +270,7 @@ test('30-day arrivals are ordered, stay-specific and exclude non-arrivals', asyn
   const current = event('Repeat', '2026-09-01', '2026-09-12');
   const first = event('Repeat', '2026-09-10', '2026-09-13');
   const second = event('Repeat', '2026-09-20', '2026-09-23');
-  await setup(page, { includeArrivals:true, events:[
+  await setup(page, { includeArrivals:true, fallback:true, events:[
     event('Outside', '2026-10-08', '2026-10-10'), second, current,
     event('Last Day', '2026-10-07', '2026-10-09'), first, first, todayExpected,
     event('Checked In', today, '2026-09-12'),
@@ -284,7 +285,7 @@ test('30-day arrivals are ordered, stay-specific and exclude non-arrivals', asyn
   const arrivals=page.locator('#whHomeArrivals');
   await expect(arrivals.locator('.wh-home-guest-name')).toHaveText(['Today Expected','Repeat','Repeat','Last Day']);
   await expect(arrivals.locator('.wh-home-guest-label').first()).toHaveText('Today');
-  await expect(page.locator('#whHomeArrivalsStatus')).toContainText('Today through 7 Oct');
+  await expect(page.locator('#whHomeArrivalsStatus')).toBeEmpty();
   await expect(page.locator('#whHomeGuests .wh-home-guest-name')).toHaveText(['Checked In','Repeat']);
   const repeat=arrivals.locator('[data-home-stay="repeat|2026-09-10|2026-09-13"]');
   await expect(repeat).toHaveAttribute('href','directory.html?stayKey=repeat%7C2026-09-10%7C2026-09-13');
@@ -304,12 +305,12 @@ test('inclusive local calendar boundary handles DST, leap day and year rollover'
   }
 });
 
-test('upcoming photos use Care gallery and master fallbacks with safe initials', async ({ page }) => {
+test('upcoming photos use Care gallery and master fallbacks with default portraits', async ({ page }) => {
   await setup(page,{includeArrivals:true,fallback:true,events:['Gallery','Master','Missing','Broken'].map(name=>event(name,'2026-09-10','2026-09-12'))});
   const arrivals=page.locator('#whHomeArrivals');
   await expect(arrivals.locator('.wh-home-guest-name')).toHaveText(['Broken','Gallery','Master','Missing']);
   await expect(arrivals.locator('img')).toHaveCount(2);
-  await expect(arrivals.locator('[data-home-stay^="missing|"] .wh-home-initials')).toHaveText('M');
+  await expect(arrivals.locator('[data-home-stay^="missing|"] .wh-home-portrait')).toBeVisible();
   await expect(arrivals.locator('[data-home-stay^="broken|"] img')).toHaveCount(0);
   expect(await page.evaluate(()=>fixtureCalls.every(call=>['get_belongings','get_guest_profile','get_dog_master_profile'].includes(call.action)))).toBeTruthy();
 });
@@ -508,7 +509,7 @@ test('portrait keyboard navigation scrolls to exact guests and preserves focus t
   await page.keyboard.press('Shift+ArrowRight'); await expect(links.first()).toBeFocused();
   await page.keyboard.press('ArrowRight'); await expect(links.nth(1)).toBeFocused();
   expect(await page.evaluate(()=>fixtureCalls.length)).toBe(reads);
-  await page.keyboard.press('Enter'); await expect(page).toHaveURL(/directory.html\?stayKey=guest%2001/);
+  await page.keyboard.press('Enter'); await expect(page).toHaveURL(/directory.html\?stayKey=guest\+01/);
 });
 
 test('broken photos keep visible guidance after other photos succeed without endless failed requests', async ({ page }) => {

@@ -11,7 +11,7 @@ const master = fs.readFileSync('waffle-v11.0.js', 'utf8');
 const emptyMasterHost = () => ({ innerHTML:'', dataset:{}, querySelector:() => null, contains:() => false });
 
 test('confirmed booking defaults to new identity and labels exact existing choices', () => {
-  assert.match(booking, /<option value="">New dog \(create a new identity\)<\/option>/);
+  assert.match(booking, /<option value="">New pet \(create a new identity\)<\/option>/);
   assert.match(booking, /action:'list_dog_identities'/);
   assert.match(booking, /Dog ID \$\{number\}/);
   assert.match(booking, /item\.ownerName/);
@@ -21,14 +21,15 @@ test('confirmed booking defaults to new identity and labels exact existing choic
   assert.match(booking, /reviewedCarePayload/);
   assert.doesNotMatch(booking, /copyPreviousProfile:!!v\.dogId/);
   assert.doesNotMatch(booking, /function updateDecision\(\)[^\n]*returning\(/);
-  assert.doesNotMatch(booking, /get_returning_guest_prefill/);
+  assert.match(booking, /action:'get_returning_guest_prefill',dogId:identity\.dogId/);
+  assert.doesNotMatch(booking, /action:'get_returning_guest_prefill',(?!dogId:identity\.dogId)/);
   assert.match(booking, /sameName\.length>1/);
 });
 
 test('Care cards retain Dog IDs and history/master reads use the exact ID', () => {
   assert.match(roster, /booking\.dogId \|\| ''/);
   assert.match(roster, /data-directory-dog-id="\$\{escapeDashboardHtml\(dogId\)\}"/);
-  assert.match(roster, /Dog ID \$\{escapeDashboardHtml\(dogNumber\)\}/);
+  assert.match(roster, /species === 'cat' \? 'Pet ID' : 'Dog ID'\} \$\{escapeDashboardHtml\(dogNumber\)\}/);
   assert.match(care, /action: 'get_dog_history', dogName, \.\.\.\(dogId \? \{ dogId \} : \{\}\)/);
   assert.match(care, /action: 'get_dog_master_profile', dogName, \.\.\.\(dogId \? \{ dogId \} : \{\}\), breed/);
   assert.match(master, /key=dogId\?`id:\$\{dogId\}`/);

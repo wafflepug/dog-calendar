@@ -6,7 +6,8 @@ const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
 test('Care clarity stylesheet cannot apply to Calendar or Today', () => {
   const css = read('care-mobile-clarity.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const groups = [...css.matchAll(/([^{}]+)\{/g)].map(match => match[1].trim()).filter(selector => !selector.startsWith('@'));
+  const rules = css.replace(/@keyframes\s+[-\w]+\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
+  const groups = [...rules.matchAll(/([^{}]+)\{/g)].map(match => match[1].trim()).filter(selector => !selector.startsWith('@'));
   assert.ok(groups.length > 20);
   for (const group of groups) for (const selector of group.split(/,(?![^()]*\))/)) {
     assert.ok(/^body(?:\.dark-theme)?\[data-waffle-page="directory"\]/.test(selector.trim()), selector);
