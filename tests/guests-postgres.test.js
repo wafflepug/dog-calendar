@@ -104,29 +104,32 @@ test('Guests falls back when disabled, unavailable, stale, corrupted, or superse
   assert.deepEqual(h.calls, []);
 });
 
-test('the browser retries the original Sheets read when the PostgreSQL request cannot be used', async () => {
-  const calls = [];
+test('Guests rejects unverified backups and stale responses without fetching raw Sheets', async () => {
   let response;
+  const notice = {};
   const context = vm.createContext({
-    queryAppsScript: async (payload, options) => {
-      calls.push(plain(payload));
-      if (payload.action === 'get_guest_roster_postgres') {
-        assert.equal(options.maxAttempts, 1);
-        if (!response) throw new Error('blocked');
-        return response;
-      }
-      return {result: 'success', bookings: [], responseTag: 'sheets-tag'};
+    document:{getElementById:()=>notice},
+    queryAppsScript: async payload => {
+      assert.equal(payload.action,'get_guest_roster_postgres');
+      if (!response) throw new Error('blocked');
+      return response;
     }
   });
   vm.runInContext(frontend.slice(frontend.indexOf('async function readGuestRosterWithFallback('),
     frontend.indexOf('async function queryAppsScriptSWR(')), context);
-  const request = {action: 'get_past_guest_directory', rosterOnly: true, limit: 250, knownVersion: 'saved'};
-  const read = () => context.readGuestRosterWithFallback(request, {maxAttempts: 2});
-  for (response of [null, fallback, {...past, result:'success', source:'postgres', capturedAt: 0}]) {
-    assert.equal((await read()).source, 'sheets');
-    assert.deepEqual(calls.splice(0), [{action: 'get_guest_roster_postgres', roster: 'past'}, request]);
+  const read = () => context.readGuestRosterWithFallback({action:'get_past_guest_directory'});
+  const snapshot = {...past,result:'success',capturedAt:Date.now()};
+  for (response of [null, fallback, {...snapshot,source:'sheets'}, {...snapshot,source:'postgres',capturedAt:0}]) {
+    await assert.rejects(read());
   }
-  response = {...past, result:'success', source:'postgres', capturedAt: Date.now()};
-  assert.equal((await read()).source, 'postgres');
-  assert.deepEqual(calls, [{action: 'get_guest_roster_postgres', roster: 'past'}]);
+  for (const source of ['postgres','sheets']) {
+    response = {...snapshot,source,verified:true};
+    assert.equal((await read()).source,source);
+  }
+  context.showBookingReadSource('Guests','sheets');
+  assert.match(notice.textContent,/Verified Google Sheets backup/);
+  context.showBookingReadSource('Guests','cached');
+  assert.match(notice.textContent,/out of date/);
+  context.showBookingReadSource('Guests','postgres');
+  assert.equal(notice.hidden,true);
 });

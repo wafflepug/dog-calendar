@@ -79,31 +79,69 @@ function bookingRecordSource_(tables) {
   return grids;
 }
 
+// A failed transport may use a verified backup. A malformed or inconsistent
+// journal must fail closed even if an older backup is available.
+function bookingRecordQuery_(sql,params) {
+  try { return bookingPgQuery_(sql,params); }
+  catch (_) {
+    var error = new Error('PostgreSQL record read unavailable.');
+    error.backupEligible = true;
+    throw error;
+  }
+}
+
+// Read only the requested heads and their bounded chains. Existing full
+// checkpoints remain valid, including those written before delta support.
 function bookingRecordLatest_(store,kind) {
-  var entries = bookingPgQuery_(
-    "SELECT DISTINCT ON (split_part(mutation_id,'_',2)) mutation_id,public.pgp_sym_decrypt(payload,$3) AS plan "+
-    "FROM palz_booking_writes.revisions WHERE epoch=$1 AND ($2::text IS NULL OR split_part(mutation_id,'_',2)=$2) "+
-    "ORDER BY split_part(mutation_id,'_',2),seq DESC",[store.epoch,kind || null]);
+  var names = kind ? [].concat(kind) : Object.keys(store.targets);
+  var entries = bookingRecordQuery_(
+    "WITH RECURSIVE heads AS (SELECT DISTINCT ON (split_part(mutation_id,'_',2)) mutation_id,payload,seq "+
+    "FROM palz_booking_writes.revisions WHERE epoch=$1 AND split_part(mutation_id,'_',2)=ANY(string_to_array($2,',')) "+
+    "ORDER BY split_part(mutation_id,'_',2),seq DESC), "+
+    "chain AS (SELECT mutation_id,seq,public.pgp_sym_decrypt(payload,$3)::json AS doc,0 AS depth FROM heads "+
+    "UNION ALL SELECT r.mutation_id,r.seq,public.pgp_sym_decrypt(r.payload,$3)::json,c.depth+1 "+
+    "FROM chain c JOIN palz_booking_writes.revisions r ON r.epoch=$1 AND r.mutation_id=c.doc->'operation'->>'prior' "+
+    "WHERE c.doc->'grid' IS NULL AND c.depth<24 AND r.seq<c.seq) "+
+    "SELECT mutation_id,doc::text AS plan FROM chain ORDER BY seq", [store.epoch,names.join(',')]);
   var latest = {};
   entries.forEach(function(entry) {
-    var data = JSON.parse(entry.plan);
-    if (!store.targets[data.kind] || data.id !== entry.mutation_id || data.id.indexOf('grid_'+data.kind+'_') !== 0 ||
-        !Array.isArray(data.grid) || data.fingerprint !== canonicalStayMutationPayloadV11225_(data.grid)) {
+    var data = JSON.parse(entry.plan), prior = latest[data.kind];
+    if (!names.includes(data.kind) || !store.targets[data.kind] || data.id !== entry.mutation_id ||
+        data.id.indexOf('grid_'+data.kind+'_') !== 0) throw new Error('Invalid PostgreSQL record identity.');
+    if (!Array.isArray(data.grid)) {
+      var op = data.operation;
+      if (!prior || !op || op.prior !== prior.id || op.before !== prior.fingerprint ||
+          data.depth !== (prior.depth || 0)+1 || data.depth > 24 ||
+          !Number.isInteger(op.row) || op.row < 2 || op.row > prior.grid.length+1 ||
+          !['append','edit','delete'].includes(op.type) ||
+          (op.type === 'append') !== (op.row === prior.grid.length+1) ||
+          (op.type !== 'delete' && (!Array.isArray(data.cells) || data.cells.length !== prior.grid[0].length))) {
+        throw new Error('The PostgreSQL record chain is incomplete or inconsistent.');
+      }
+      data.grid = prior.grid;
+      if (op.type === 'delete') data.grid.splice(op.row-1,1);
+      else data.grid[op.row-1] = data.cells;
+    }
+    if (data.fingerprint !== canonicalStayMutationPayloadV11225_(data.grid)) {
       throw new Error('Could not verify the PostgreSQL record revision.');
     }
     latest[data.kind] = data;
   });
-  var result = {};
-  (kind ? [kind] : Object.keys(store.targets)).forEach(function(name) {
+  names.forEach(function(name) {
     if (!latest[name]) throw new Error('Missing PostgreSQL record checkpoint.');
-    result[name] = latest[name];
   });
-  return result;
+  return latest;
 }
 
-function bookingRecordCommit_(store,kind,grid,operation,props) {
+function bookingRecordCommit_(store,kind,grid,operation,props,deltaDepth) {
   var id = 'grid_'+kind+'_'+Utilities.getUuid();
   var data = {id:id,kind:kind,grid:grid,operation:operation,fingerprint:canonicalStayMutationPayloadV11225_(grid)};
+  var stored = data;
+  if (deltaDepth > 0 && deltaDepth <= 24) {
+    data.depth = deltaDepth;
+    stored = {id:id,kind:kind,operation:operation,fingerprint:data.fingerprint,depth:deltaDepth};
+    if (operation.type !== 'delete') stored.cells = grid[operation.row-1];
+  }
   if (props) {
     props.setProperty(BOOKING_RECORDS_KEY_+'_PENDING',JSON.stringify({
       epoch:store.epoch,kind:kind,prior:operation.prior,id:id,before:operation.before,
@@ -111,11 +149,12 @@ function bookingRecordCommit_(store,kind,grid,operation,props) {
       receipt:kind === 'bookings' && !!operation.mutationId &&
         typeof WAFFLE_V11225_RECEIPT_LOCK_HELD_ !== 'undefined' && WAFFLE_V11225_RECEIPT_LOCK_HELD_ === true
     }));
+    props.setProperty(BOOKING_RECORDS_KEY_+'_REVISION',id);
   }
   var result = bookingPgQuery_(
     "INSERT INTO palz_booking_writes.revisions(epoch,mutation_id,stay_id,payload) "+
     "VALUES ($1,$2,$1,public.pgp_sym_encrypt($3,$4,'cipher-algo=aes256,compress-algo=1')) RETURNING mutation_id",
-    [store.epoch,id,JSON.stringify(data)]);
+    [store.epoch,id,JSON.stringify(stored)]);
   if (result.length !== 1 || result[0].mutation_id !== id) throw new Error('Booking record commit did not verify.');
   return data;
 }
@@ -306,6 +345,7 @@ function bookingRecordWrite_(kind,sheet,row,changes,fromForm,mutationId) {
   bookingRecordCheckTarget_(store,kind,sheet);
   var prior = bookingRecordLatest_(store,kind)[kind], grid = prior.grid;
   var current = bookingRecordGrid_(sheet);
+  var canDelta = JSON.stringify(grid) === JSON.stringify(current);
   // Sheets can add an empty optional column or receive one form response.
   var width = grid[0].length;
   if (current[0].length > width && current.slice(1).every(function(line){
@@ -347,7 +387,8 @@ function bookingRecordWrite_(kind,sheet,row,changes,fromForm,mutationId) {
   bookingRecordValidate_(kind,grid);
   if (JSON.stringify(grid) === JSON.stringify(current)) return;
   var plan = bookingRecordCommit_(store,kind,grid,{type:type,row:row,
-    before:canonicalStayMutationPayloadV11225_(current),prior:prior.id,mutationId:String(mutationId || '')},props);
+    before:canonicalStayMutationPayloadV11225_(current),prior:prior.id,mutationId:String(mutationId || '')},props,
+    canDelta ? (prior.depth || 0)+1 : 0);
   bookingRecordProject_(sheet,plan);
   props.deleteProperty(pendingKey);
 }
@@ -444,8 +485,67 @@ function rollbackLiveBookingRecordsToSheets() {
 
 // Read-only data adapter for the existing roster and identity builders. No
 // writes, sheet creation or cache refreshes are available inside this view.
-function bookingRecordViewFor_(store,includeCare) {
-  var latest = bookingRecordLatest_(store), sheets = {}, byId = {};
+function bookingRecordScope_(scope) {
+  if (scope && typeof scope === 'object') return scope;
+  return {records:['bookings','pets','operations'],care:scope ? ['care','intake','legacy'] : []};
+}
+
+function bookingRecordSnapshot_(store,scope,backup) {
+  var grids = {}, targets = {};
+  var latest = backup ? null : bookingRecordLatest_(store,scope.records);
+  var tables = backup ? bookingRecordTables_() : null;
+  scope.records.forEach(function(kind) {
+    if (backup) {
+      bookingRecordCheckTarget_(store,kind,tables[kind]);
+      grids[kind] = bookingRecordGrid_(tables[kind]);
+      bookingRecordValidate_(kind,grids[kind]);
+    } else grids[kind] = latest[kind].grid;
+    targets[kind] = store.targets[kind];
+  });
+  if (scope.care.length) {
+    var care = carePgSettings_('records');
+    if (care.mode !== 'postgres') throw new Error('Care records unavailable.');
+    var headers = {care:getBelongingsHeaders_(),intake:INTAKE_HEADERS_,legacy:LEGACY_INTAKE_HEADERS_};
+    var careTables = backup ? carePgTables_('records') : null;
+    scope.care.forEach(function(kind) {
+      var target = care.targets[kind];
+      targets[kind] = {name:target[1],sheetId:target[2]};
+      if (backup) {
+        var sheet = careTables[kind].sheet;
+        if (!sheet) throw new Error('Missing care backup.');
+        carePgCheckTarget_(care,kind,sheet);
+        grids[kind] = bookingRecordGrid_(sheet);
+      } else grids[kind] = [headers[kind]];
+    });
+    if (!backup) {
+      var records = bookingRecordQuery_(
+        "SELECT DISTINCT ON (split_part(mutation_id,'_',2),split_part(mutation_id,'_',3)) "+
+        "mutation_id,public.pgp_sym_decrypt(payload,$2) AS plan FROM palz_booking_writes.revisions "+
+        "WHERE epoch=$1 AND split_part(mutation_id,'_',2)=ANY(string_to_array($3,',')) "+
+        "ORDER BY split_part(mutation_id,'_',2),split_part(mutation_id,'_',3),seq DESC",[care.epoch,scope.care.join(',')]);
+      records.forEach(function(record) {
+        var plan = JSON.parse(record.plan), grid = grids[plan.kind];
+        if (!scope.care.includes(plan.kind) || plan.id !== record.mutation_id || plan.row < 2 || grid[plan.row-1] ||
+            plan.id.indexOf(carePgPrefix_(plan.kind,plan.row)) !== 0) throw new Error('Care record identity conflict.');
+        if (plan.kind === 'care' && plan.cells.length === headers.care.length+2) {
+          grid[0] = headers.care.concat([CARE_RECORD_STAY_ID_HEADER_,CARE_RECORD_DOG_ID_HEADER_]);
+        }
+        grid[plan.row-1] = plan.cells;
+      });
+      scope.care.forEach(function(kind) {
+        var grid = grids[kind];
+        for (var i=1;i<grid.length;i++) {
+          if (!grid[i] || grid[i].length !== grid[0].length) throw new Error('Missing or incomplete care record.');
+        }
+      });
+    }
+  }
+  return {grids:grids,targets:targets};
+}
+
+function bookingRecordViewFor_(store,includeCare,snapshot) {
+  var source = snapshot || bookingRecordSnapshot_(store,bookingRecordScope_(includeCare),false);
+  var sheets = {}, byId = {};
   var book = {
     getId:function(){return store.bookId;},
     getSpreadsheetTimeZone:function(){return store.timezone;},
@@ -477,57 +577,52 @@ function bookingRecordViewFor_(store,includeCare) {
     sheets[name] = sheet;
     if (id !== null) byId[id] = sheet;
   }
-  Object.keys(latest).forEach(function(kind){
-    var target = store.targets[kind];
-    add(target.name,target.sheetId,latest[kind].grid);
+  Object.keys(source.grids).forEach(function(kind) {
+    var target = source.targets[kind];
+    add(target.name,target.sheetId,source.grids[kind]);
   });
-  if (includeCare) {
-    var care = carePgSettings_('records');
-    if (care.mode !== 'postgres') throw new Error('Care records unavailable.');
-    var headers = {care:getBelongingsHeaders_(),intake:INTAKE_HEADERS_,legacy:LEGACY_INTAKE_HEADERS_};
-    var grids = {care:[headers.care],intake:[headers.intake],legacy:[headers.legacy]};
-    var records = bookingPgQuery_(
-      "SELECT DISTINCT ON (split_part(mutation_id,'_',2),split_part(mutation_id,'_',3)) "+
-      "mutation_id,public.pgp_sym_decrypt(payload,$2) AS plan FROM palz_booking_writes.revisions "+
-      "WHERE epoch=$1 AND split_part(mutation_id,'_',2) IN ('care','intake','legacy') "+
-      "ORDER BY split_part(mutation_id,'_',2),split_part(mutation_id,'_',3),seq DESC",[care.epoch]);
-    records.forEach(function(record) {
-      var plan = JSON.parse(record.plan), grid = grids[plan.kind];
-      if (!grid || plan.id !== record.mutation_id || plan.row < 2 || grid[plan.row-1] ||
-          plan.id.indexOf(carePgPrefix_(plan.kind,plan.row)) !== 0) throw new Error('Care record identity conflict.');
-      if (plan.kind === 'care' && plan.cells.length === headers.care.length+2) {
-        grid[0] = headers.care.concat([CARE_RECORD_STAY_ID_HEADER_,CARE_RECORD_DOG_ID_HEADER_]);
-      }
-      grid[plan.row-1] = plan.cells;
-    });
-    Object.keys(grids).forEach(function(kind) {
-      var grid = grids[kind];
-      for (var i=1;i<grid.length;i++) {
-        if (!grid[i] || grid[i].length !== grid[0].length) throw new Error('Missing or incomplete care record.');
-      }
-      add(care.targets[kind][1],care.targets[kind][2],grid);
-    });
-  }
   return book;
 }
 
 function bookingRecordRead_(store,includeCare,build) {
-  var props = PropertiesService.getScriptProperties();
+  var props = PropertiesService.getScriptProperties(), scope = bookingRecordScope_(includeCare);
   function version() {
     if (props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') || props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING') ||
-        (includeCare && props.getProperty('PALZ_CARE_RECORDS_STORAGE_PENDING'))) {
+        (scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE_PENDING'))) {
       throw new Error('Records are awaiting projection.');
     }
-    return todayPostgresVersions_(props);
+    return JSON.stringify([props.getProperty(BOOKING_RECORDS_KEY_),props.getProperty(BOOKING_RECORDS_KEY_+'_REVISION'),
+      scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE'),
+      scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE_REVISION'),todayPostgresVersions_(props)]);
   }
-  var baseline = version();
-  var previous = bookingRecordView_;
+  var baseline = version(), previous = bookingRecordView_, backup = false;
+  var proofKey = BOOKING_RECORDS_KEY_+'_PROOF_'+scope.records.concat(scope.care).join('_');
+  var snapshot;
+  try { snapshot = bookingRecordSnapshot_(store,scope,false); }
+  catch (error) {
+    // Only the exact generation previously read from PostgreSQL is eligible.
+    if (!error.backupEligible || !props.getProperty(proofKey)) throw error;
+    snapshot = bookingRecordSnapshot_(store,scope,true);
+    backup = true;
+  }
+  var proof = canonicalStayMutationPayloadV11225_([baseline,snapshot]);
+  if (backup && props.getProperty(proofKey) !== proof) throw new Error('The Sheets backup could not be verified.');
   try {
-    bookingRecordView_ = bookingRecordViewFor_(store,includeCare);
+    bookingRecordView_ = bookingRecordViewFor_(store,scope,snapshot);
     var result = build();
     if (baseline !== version()) throw new Error('Records changed during the read.');
+    if (!backup && props.getProperty(proofKey) !== proof) props.setProperty(proofKey,proof);
+    if (result && result.result === 'success') {
+      result.source = backup ? 'sheets' : 'postgres';
+      result.verified = true;
+      result.capturedAt = Date.now();
+    }
     return result;
   } finally {bookingRecordView_ = previous;}
+}
+
+function bookingRecordUnavailable_() {
+  return {result:'error',source:'unavailable',verified:false,message:'Unable to verify the latest records. Refresh to retry.'};
 }
 
 function bookingRecordToday_() {
@@ -564,13 +659,23 @@ function bookingRecordVerifyReaders_(store) {
 }
 
 function bookingRecordRoute_(data,build) {
-  var actions = ['get_guest_directory','get_past_guest_directory','get_guest_profile','get_guest_belongings',
-    'get_dog_history','get_dog_master_profile','get_potential_stays','get_belongings','get_intake_statuses',
-    'get_legacy_intake_statuses','get_stay_operations','list_dog_identities','get_returning_guest_prefill'];
-  if (!actions.includes(data.action) || data.verifySavedStatus === true) return build();
+  var action = data.action;
+  var roster = ['get_guest_directory','get_past_guest_directory'].includes(action);
+  var details = ['get_guest_profile','get_guest_belongings','get_dog_history','get_dog_master_profile',
+    'get_belongings','get_intake_statuses','get_legacy_intake_statuses','get_returning_guest_prefill'];
+  if ((!roster && !details.includes(action) && !['get_stay_operations','list_dog_identities','get_potential_stays'].includes(action)) ||
+      data.verifySavedStatus === true) return build();
+  var scope = {records:['bookings'],care:[]};
+  if (roster || ['get_stay_operations','get_dog_history'].includes(action)) scope.records.push('operations');
+  if (roster || (details.includes(action) && action !== 'get_returning_guest_prefill')) scope.care.push('care');
+  var fullRoster = roster && !(action === 'get_past_guest_directory' && data.rosterOnly === true);
+  if (fullRoster || action === 'get_intake_statuses') scope.care.push('intake');
+  if (fullRoster || action === 'get_legacy_intake_statuses') scope.care.push('legacy');
+  if (action === 'get_dog_master_profile') scope.records.push('pets');
   try {
     var store = bookingRecordsStore_();
-    if (store && store.mode === 'postgres') return bookingRecordRead_(store,true,build);
-  } catch (_) { /* Fall back to the verified Sheets projection. */ }
-  return build();
+    if (!store) return build();
+    if (store.mode !== 'postgres') return bookingRecordUnavailable_();
+    return bookingRecordRead_(store,scope,build);
+  } catch (_) { return bookingRecordUnavailable_(); }
 }

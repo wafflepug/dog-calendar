@@ -128,8 +128,7 @@ function spreadsheetSync(storage, responseText, calendarRefresh) {
     WAFFLE_PAGE: 'calendar',
     URLSearchParams,
     document: {body:{dataset:{}}, querySelector: () => null},
-    SHEET_CSV_URL: 'https://example.invalid/export.csv',
-    fetch: async () => ({ ok: true, text: async () => responseText }),
+    queryAppsScript: async () => ({result:'success',source:'postgres',capturedAt:Date.now(),csv:responseText,potentialStays:[]}),
     Date,
     console: { error() {} },
     Event: class {},
@@ -144,7 +143,7 @@ function spreadsheetSync(storage, responseText, calendarRefresh) {
     loadCareRiskDashboard: async () => {},
     setTimeout() {}
   };
-  const source = section(appSource, '    function fetchSpreadsheetCsv()', '    function scheduleSpreadsheetSync()');
+  const source = section(appSource, '    async function fetchSpreadsheetCsv()', '    function scheduleSpreadsheetSync()');
   vm.runInNewContext(`${source}\nthis.sync = syncSpreadsheetData;`, sandbox);
   return sandbox.sync();
 }

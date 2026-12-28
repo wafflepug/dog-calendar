@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.28.02",
-  "releaseName": "Care and Home Reliability",
+  "assetRevision": "2026.12.28.03",
+  "releaseName": "Verified Booking Reads",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

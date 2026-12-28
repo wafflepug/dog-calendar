@@ -239,6 +239,7 @@ function carePgWrite_(kind,sheet,row,changes) {
     throw new Error('Care storage changed during this save.');
   }
   props.setProperty(pendingKey,plan.id);
+  props.setProperty(store.key+'_REVISION',plan.id);
   carePgInsert_(store,[plan]);
   carePgProjection_(sheet,plan);
   props.deleteProperty(pendingKey);

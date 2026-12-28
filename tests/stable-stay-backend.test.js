@@ -668,13 +668,27 @@ function postgresBookingHarness(options = {}) {
       journal.push({epoch:args[0],mutation_id:args[1],stay_id:args[2],plan:sql.includes('VALUES ($1,$2,$1,') ? args[2] : args[3]});
       return [{mutation_id:args[1]}];
     }
+    if (sql.includes('WITH RECURSIVE heads')) {
+      const revisions = journal.filter(row=>row.epoch===args[0]);
+      const chain = [];
+      for (const kind of args[1].split(',')) {
+        let row = revisions.filter(item=>item.mutation_id.startsWith('grid_'+kind+'_')).at(-1);
+        while (row) {
+          chain.unshift(row);
+          const plan = JSON.parse(row.plan);
+          if (plan.grid) break;
+          row = revisions.find(item=>item.mutation_id===plan.operation.prior);
+        }
+      }
+      return chain;
+    }
     if (sql.includes('DISTINCT ON')) {
       const latest = new Map();
       for (const row of journal.filter(row=>row.epoch===args[0])) {
         const [,kind,index] = row.mutation_id.split('_');
         if (sql.includes('$2::text')) {
           if (!args[1] || args[1]===kind) latest.set(kind,row);
-        } else if (['care','intake','legacy'].includes(kind)) latest.set(kind+index,row);
+        } else if (['care','intake','legacy'].includes(kind) && (!args[1] || args[1].split(',').includes(kind))) latest.set(kind+index,row);
       }
       return [...latest.values()];
     }
@@ -789,15 +803,47 @@ function postgresBookingHarness(options = {}) {
   ctx.todayPostgresVersions_=()=>'sample';
   ctx.waffleNeonQuery_=sampleQuery;
   ctx.todayPostgresToday_=()=>'2027-01-01';
-  ctx.getTargetSheet_=()=>ctx.bookingRecordView_.getSheetById(5);
+  ctx.getTargetSheet_=()=>ctx.bookingRecordView_ ? ctx.bookingRecordView_.getSheetById(5) : sheet;
   ctx.readStayOperations_=()=>[];
   ctx.getGuestDirectoryPayload_=()=>({bookings:ctx.getTargetSheet_().getDataRange().getValues().slice(1)});
   ctx.readPotentialStayRecords_=()=>[];
   const readers=[()=>ctx.getTodayPostgres_(),()=>ctx.getGuestsPostgres_({roster:'active'}),()=>ctx.getCalendarPostgres_()];
+  const scopes=[];
+  const readQuery=ctx.bookingPgQuery_;
+  ctx.bookingPgQuery_=(sql,args)=>{
+    scopes.push(args[1]);
+    return readQuery(sql,args);
+  };
   for (const reader of readers) assert.equal(reader().source,'postgres');
+  assert.deepEqual(scopes,['bookings,operations','bookings,operations','care,intake,legacy','bookings']);
+  scopes.length=0;
+  ctx.bookingRecordRoute_({action:'get_guest_profile'},()=>({result:'success'}));
+  assert.deepEqual(scopes,['bookings','care']);
   const query=ctx.bookingPgQuery_;
   ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
-  for (const reader of readers) assert.equal(reader().source,'sheets');
+  for (const reader of readers) {
+    const response=reader();
+    assert.equal(response.source,'sheets');
+    assert.equal(response.verified,true);
+  }
+  const fallback=ctx.bookingRecordRoute_({action:'get_guest_profile'},()=>({result:'success'}));
+  assert.equal(fallback.source,'sheets');
+  sheet.rows[1][9]='Changed outside PostgreSQL';
+  for (const reader of readers) assert.equal(reader().source,'unavailable');
+  sheet.rows[1][9]='Sample note';
+  care.rows[1][30]='Changed care';
+  assert.equal(readers[1]().source,'unavailable');
+  assert.equal(readers[0]().source,'sheets');
+  care.rows[1][30]='{"feedingTimes":"8am"}';
+  props.set('PALZ_BOOKING_RECORDS_STORAGE_PENDING','sample');
+  for (const reader of readers) assert.equal(reader().source,'unavailable');
+  props.delete('PALZ_BOOKING_RECORDS_STORAGE_PENDING');
+  props.set('PALZ_BOOKING_RECORDS_STORAGE_REVISION','newer-commit');
+  for (const reader of readers) assert.equal(reader().source,'unavailable');
+  ctx.bookingPgQuery_=query;
+  for (const reader of readers) assert.equal(reader().source,'postgres');
+  ctx.bookingPgQuery_=(sql,args)=>query(sql,args).map(row=>({...row,plan:'{}'}));
+  for (const reader of readers) assert.equal(reader().source,'unavailable');
   ctx.bookingPgQuery_=query;
   ctx.getTargetSheet_=()=>sheet;
   const projectBooking=ctx.bookingRecordProject_;
@@ -1194,6 +1240,33 @@ function meetHarness() {
   ctx.auditBookingSnapshotFromValues_ = values => ({dogName:values[1],notes:values[9]});
   ctx.cutoverLiveMeetGreetsPostgres();
   return {...h,apply:request=>ctx.processSheetActionWithV108Receipt_(request)};
+}
+
+{
+  const {sandbox:ctx,ss,journal} = activateSampleBookingGrid(postgresBookingHarness());
+  const pets = ss.getSheetByName('Dog_Master_Profiles');
+  const store = ctx.bookingRecordsStore_();
+  for (let i=0;i<30;i++) ctx.bookingRecordWrite_('pets',pets,0,['','sample-'+i,'Sample dog '+i]);
+  const entries = journal.filter(row=>row.mutation_id.startsWith('grid_pets_')).map(row=>JSON.parse(row.plan));
+  assert.equal(entries.filter(plan=>plan.grid).length,2);
+  assert.equal(entries[24].depth,24);
+  assert.equal(entries[25].grid.length,26);
+  const last = entries.at(-1);
+  assert.equal(last.grid,undefined);
+  assert.deepEqual(last.cells,pets.rows.at(-1));
+  assert.ok(JSON.stringify(last).length < JSON.stringify(pets.rows).length);
+  ctx.bookingRecordWrite_('pets',pets,2,{3:'Updated pet'});
+  ctx.bookingRecordWrite_('pets',pets,4,null);
+  assert.equal(ctx.bookingRecordLatest_(store,'pets').pets.grid.length,30);
+  ctx.bookingRecordCompare_(store,ctx.bookingRecordTables_());
+  const original = journal.at(-1).plan;
+  const broken = JSON.parse(original);
+  broken.operation.prior = 'missing';
+  journal.at(-1).plan = JSON.stringify(broken);
+  assert.throws(()=>ctx.bookingRecordLatest_(store,'pets'),/incomplete/);
+  journal.at(-1).plan = original;
+  assert.equal(ctx.rollbackLiveBookingRecordsToSheets().mode,'sheets');
+  assert.equal(pets.rows[1][2],'Updated pet');
 }
 
 const meetCreate = {action:'create',clientMutationId:'meet-new',dogName:'Coco',breed:'Poodle',

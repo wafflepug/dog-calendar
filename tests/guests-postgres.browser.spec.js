@@ -37,8 +37,8 @@ for (const postgresAvailable of [true, false]) {
       const response = {result: 'success', records: [], version: 'sample'};
       if (action === 'get_guest_roster_postgres') {
         reads.push(payload.roster);
-        if (!postgresAvailable) return route.abort();
-        response.source = 'postgres';
+        response.source = postgresAvailable ? 'postgres' : 'sheets';
+        response.verified = true;
         response.capturedAt = new Date('2026-12-21T12:00:00').getTime();
       }
       if (action === 'get_guest_directory' || action === 'get_guest_roster_postgres' && payload.roster === 'active') {
@@ -76,8 +76,9 @@ for (const postgresAvailable of [true, false]) {
     expect(reads).toContain('active');
     expect(reads).toContain('past');
     if (!postgresAvailable) {
-      expect(reads.indexOf('active')).toBeLessThan(reads.indexOf('active sheets'));
-      expect(reads.indexOf('past')).toBeLessThan(reads.indexOf('past sheets'));
+      expect(reads).not.toContain('active sheets');
+      expect(reads).not.toContain('past sheets');
+      await expect(page.locator('#booking-source-notice')).toContainText('Verified Google Sheets backup');
     }
   });
 }

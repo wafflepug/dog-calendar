@@ -31,8 +31,7 @@ async function fixture(page, blocked) {
     const response = {result:'success', records:[]};
     if (action === 'get_calendar_postgres') {
       reads.push(action);
-      if (blocked) return route.abort();
-      Object.assign(response,{source:'postgres', capturedAt:captureTime, csv, potentialStays:potentials});
+      Object.assign(response,{source:blocked ? 'sheets' : 'postgres', verified:true, capturedAt:captureTime, csv, potentialStays:potentials});
     }
     if (action === 'get_potential_stays') {
       reads.push(action);
@@ -74,7 +73,8 @@ for (const blocked of [false,true]) {
     await expect(page.locator('#customBookingModal')).toBeHidden();
     await expect(calendar.getByRole('button',{name:/Meet & Greet.*11:00.*Scout/}).first()).toBeVisible();
     expect(reads[0]).toBe('get_calendar_postgres');
-    expect(reads.includes('published-sheet')).toBe(blocked);
-    expect(reads.includes('get_potential_stays')).toBe(blocked);
+    expect(reads).not.toContain('published-sheet');
+    expect(reads).not.toContain('get_potential_stays');
+    if (blocked) await expect(page.locator('#booking-source-notice')).toContainText('Verified Google Sheets backup');
   });
 }

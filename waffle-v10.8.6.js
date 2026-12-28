@@ -407,62 +407,6 @@ function v1086PastBookingsFromCsv(
 }
 
 
-async function v1086BuildPastFallback() {
-    let csvText =
-        String(
-            localStorage.getItem(
-                'boardingDataCache'
-            ) ||
-            ''
-        );
-
-    try {
-        csvText =
-            await fetchSpreadsheetCsv();
-
-        if (
-            csvText &&
-            csvText.includes(',')
-        ) {
-            localStorage.setItem(
-                'boardingDataCache',
-                csvText
-            );
-        }
-    } catch (error) {
-        console.warn(
-            'Past Stay fallback is using the last cached spreadsheet snapshot:',
-            error
-        );
-    }
-
-    const bookings =
-        v1086PastBookingsFromCsv(
-            csvText
-        );
-
-    return {
-        result:
-            'success',
-        action:
-            'get_past_guest_directory',
-        fallback:
-            true,
-        totalPastStays:
-            bookings.length,
-        returned:
-            bookings.length,
-        bookings,
-        summaries:
-            [],
-        digitalIntakes:
-            [],
-        legacyIntakes:
-            []
-    };
-}
-
-
 function v1086UpdateCareStayCounts() {
     const current =
         document.getElementById(
@@ -742,6 +686,7 @@ v1082LoadPastStays =
                     const panel = document.getElementById('v1082PastStayPanel');
                     if (panel) panel.dataset.guestRosterSource = response.source === 'postgres' &&
                         Date.now() - response.capturedAt < 60_000 ? 'postgres' : response.source === 'sheets' || response.fallback ? 'sheets' : 'cached';
+                    if (typeof showBookingReadSource === 'function') showBookingReadSource('Past',response.source || 'cached');
                     v1086UpdateCareStayCounts();
                     renderMs += performance.now() - renderStarted;
                 };
@@ -810,41 +755,10 @@ v1082LoadPastStays =
                         }
                     }
 
+                    if ((swr.offlineFallback || swr.refreshFailed) && typeof showBookingReadSource === 'function') showBookingReadSource('Past','cached');
                 } catch (error) {
-                    console.warn(
-                        'Past Stays endpoint failed; trying boarding-history fallback:',
-                        error
-                    );
-                }
-
-                /*
-                 * If the endpoint says zero but the shared published booking
-                 * history contains completed boarding rows, use that history
-                 * rather than presenting an incorrect empty Past Stays tab.
-                 */
-                if (
-                    !response ||
-                    !Array.isArray(
-                        response.bookings
-                    ) ||
-                    response.bookings.length ===
-                        0
-                ) {
-                    const fallback =
-                        await v1086BuildPastFallback();
-
-                    if (
-                        fallback.bookings.length ||
-                        !Array.isArray(response?.bookings)
-                    ) {
-                        response =
-                            fallback;
-
-                        v1082PastResponse =
-                            fallback;
-
-                        apply(fallback);
-                    }
+                    if (typeof showBookingReadSource === 'function') showBookingReadSource('Past',response ? 'cached' : 'unavailable');
+                    if (!response) throw error;
                 }
 
                 performance.measure('palz-past-roster-load', { start: started, end: performance.now(), detail: { renderMs, requestMs: swrRequestMs, serverMs, cacheShown: cachedRendered } });

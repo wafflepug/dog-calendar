@@ -30,22 +30,24 @@ async function install(page,{bookingOverrides=[],profileOverrides={},holdProfile
     const request=route.request(),url=request.url();
     if(!['GET','HEAD'].includes(request.method()))return route.fulfill({status:405,body:'Synthetic fixture blocks all live writes'});
     if(url.includes('cdn.jsdelivr.net')&&url.includes('fullcalendar'))return route.fulfill({status:200,contentType:'application/javascript',body:calendar});
-    if(url.includes('docs.google.com/spreadsheets')&&url.includes('output=csv')){
+    const csv = () => {
       const date=value=>value.split('-').reverse().join('/');
       const rows=fixtureBookings.map(b=>[b.timestamp,b.dogName,b.breed,date(b.startDate),date(b.endDate),b.ownerName,b.phone,'','',b.notes,'','Boarding',b.source||'Other',b.dogId,b.stayId,b.dogNumber].map(value=>'"'+String(value).replaceAll('"','""')+'"').join(','));
-      return route.fulfill({status:200,contentType:'text/csv',body:'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type,Source,Dog ID,Stay ID,Dog Number\n'+rows.join('\n')});
-    }
+      return 'Timestamp,Dog Name,Breed,Start Date,End Date,Owner,Phone,Likes,Dislikes,Notes,Edit Link,Booking Type,Source,Dog ID,Stay ID,Dog Number\n'+rows.join('\n');
+    };
     if(url.includes('script.google')){
       const resolved=resolveLocalBackendAction({method:request.method(),url});
       if(!resolved.policy.allowed && resolved.action!=='get_sitter_handover')return route.fulfill({status:403,body:'Unapproved backend action'});
       const params=new URL(url).searchParams,callback=params.get('callback');let payload={};try{payload=JSON.parse(params.get('payload')||'{}');}catch(_){}
       reads.push(resolved.action);
       let result={result:'success',records:[],bookings:[],summaries:[]};
-      if(resolved.action==='get_guest_directory')result={result:'success',bookings:fixtureBookings,summaries:fixtureBookings.map(b=>({stayKey:b.stayKey,riskFlags:b.riskFlags||{}})),digitalIntakes,legacyIntakes:[]};
+      if(resolved.action==='get_calendar_postgres')result={result:'success',source:'postgres',capturedAt:Date.UTC(2026,9,18,2),csv:csv(),potentialStays:[]};
+      if(resolved.action==='get_guest_directory'||(resolved.action==='get_guest_roster_postgres'&&payload.roster==='active'))result={result:'success',bookings:fixtureBookings,summaries:fixtureBookings.map(b=>({stayKey:b.stayKey,riskFlags:b.riskFlags||{}})),digitalIntakes,legacyIntakes:[]};
       if(resolved.action==='get_intake_statuses')result={result:'success',records:digitalIntakes};
       if(resolved.action==='get_stay_operations')result={result:'success',records:operations};
       if(resolved.action==='get_sitter_handover')result={result:'success',record:{stayId:payload.stayId,dogId:payload.dogId,times:{dropoffTime:'09:00',pickupTime:'15:00'},revision:'fixture'}};
-      if(resolved.action==='get_past_guest_directory')result={result:'success',bookings:completed,totalPastStays:completed.length,returned:completed.length,summaries:[],digitalIntakes,legacyIntakes:[]};
+      if(resolved.action==='get_past_guest_directory'||(resolved.action==='get_guest_roster_postgres'&&payload.roster==='past'))result={result:'success',bookings:completed,totalPastStays:completed.length,returned:completed.length,summaries:[],digitalIntakes,legacyIntakes:[]};
+      if(resolved.action==='get_guest_roster_postgres')Object.assign(result,{source:'postgres',capturedAt:Date.UTC(2026,9,18,2),laterArrivals:[],rosterOnly:payload.roster==='past'});
       if(resolved.action==='get_data_versions')result={result:'success',versions:{stayOperationIdentityVersion:1,careRecordIdentityWritesEnabled:false}};
       if(resolved.action==='get_guest_profile'){
         profileLookups.push({...payload});
