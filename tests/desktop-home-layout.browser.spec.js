@@ -152,7 +152,9 @@ test('stored readable Dog IDs survive the real CSV-to-Home path on desktop and p
   const arrivals=page.locator('#whHomeArrivals');
   await expect(arrivals.locator('.wh-home-guest-name')).toHaveText(['Milo','Milo']);
   await expect(arrivals.locator('.wh-home-guest-identity')).toHaveText(['Dog ID #00018','Dog ID #00017']);
-  await expect.poll(()=>fixture.reads.filter(action=>action==='get_dog_master_profile').length).toBe(3);
+  // Today’s actions also request portraits. Wait for the three guest fallbacks
+  // before checking that resizing doesn't trigger additional reads.
+  await expect.poll(()=>fixture.reads.filter(action=>action==='get_dog_master_profile').length).toBeGreaterThanOrEqual(fixture.bookings.length);
   const profileReads=()=>fixture.reads.filter(action=>['get_guest_profile','get_dog_master_profile'].includes(action)).length;
   const reads=profileReads();
   for(const width of [1440,390,320]){

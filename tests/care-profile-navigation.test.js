@@ -7,11 +7,11 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'waffle-app.js'), 'utf
 const start = source.indexOf('    const directoryCareSectionChoices = new Map();');
 const end = source.indexOf('    async function openDirectoryGuestProfile(', start);
 const tabsStart = source.indexOf('const DIRECTORY_PROFILE_SECONDARY_TABS');
-const tabsEnd = source.indexOf('];', tabsStart) + 2;
+const tabsEnd = source.indexOf('const DIRECTORY_PROFILE_OPTIONAL_FIELDS', tabsStart);
 const code = `${source.slice(tabsStart, tabsEnd)}\n${source.slice(start, end)}`;
 
 function harness(cards) {
-  const context = { document: { querySelectorAll: () => cards }, Array, Set, Map, String, JSON };
+  const context = { INTAKE_ATTRIBUTE_UI_GROUPS: [], document: { querySelectorAll: () => cards }, Array, Set, Map, String, JSON };
   vm.runInNewContext(`${code}; this.switchSections = switchDirectoryProfileSubTab;`, context);
   return context;
 }

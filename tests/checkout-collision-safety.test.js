@@ -6,6 +6,8 @@ const test = require('node:test');
 const source = fs.readFileSync('waffle-v11.0.js', 'utf8');
 const cut = source.indexOf("document.addEventListener('click'");
 const sandbox = {
+  window: { dispatchEvent() {} },
+  Event: class {},
   WAFFLE_PAGE: 'calendar',
   renderV10OperationsHome() {},
   applyGuestDirectoryResponse() {},

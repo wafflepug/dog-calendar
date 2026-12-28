@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const source=fs.readFileSync('waffle-app.js','utf8');
 const between=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
 const sandbox={escapeDashboardHtml:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')};
-vm.runInNewContext(between('    function normalizeDirectoryPhoneForTel(', '    function getDirectoryCareBriefFreshness(')+between('    function intakeAttributeReadViewHtml(', '    const directoryIntakeRenderSnapshots')+'\nthis.read=intakeAttributeReadViewHtml;',sandbox);
+vm.runInNewContext(between('function formatWaffleContactPhone(', 'const WAFFLE_PAGE =')+between('    function normalizeDirectoryPhoneForTel(', '    function getDirectoryCareBriefFreshness(')+between('    function intakeAttributeReadViewHtml(', '    const directoryIntakeRenderSnapshots')+'\nthis.read=intakeAttributeReadViewHtml;',sandbox);
 const fields=[{key:'emergencyContact',label:'Emergency Contact'},{key:'emergencyPhone',label:'Emergency Phone'},{key:'vetPhone',label:'Vet Phone'},{key:'notes',label:'Notes'}];
 test('saved emergency and vet numbers preserve display and expose only validated tel targets',()=>{
  const html=sandbox.read(fields,{emergencyContact:'Sam & Jo',emergencyPhone:'+61 (400) 123-456',vetPhone:'02 9000 1234',notes:'0400000000'},'fresh','healthHome');
