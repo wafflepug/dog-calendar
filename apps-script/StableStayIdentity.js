@@ -103,7 +103,7 @@ function updateStableStayRowV11225_(sheet, rowNumber, changes, mutationId) {
     row[Number(column) - 1] = changes[column];
   });
   if (mutationId) row[cols.mutationId - 1] = String(mutationId);
-  bookingRecordWrite_('bookings',sheet,rowNumber,row);
+  bookingRecordWrite_('bookings',sheet,rowNumber,row,false,mutationId);
 }
 
 function isConfirmedStayBookingTypeV11225_(value) {
@@ -344,7 +344,7 @@ function appendStableStayRowV11225_(sheet, rowData, stayId, mutationId) {
   data[cols.mutationId - 1] = String(mutationId || '');
   data[6] = String(data[6] == null ? "" : data[6]);
   phoneTextCell_(sheet, sheet.getLastRow()+1, 7);
-  bookingRecordWrite_('bookings',sheet,0,data);
+  bookingRecordWrite_('bookings',sheet,0,data,false,mutationId);
   return { row: sheet.getLastRow(), stayId: data[cols.stayId - 1] };
 }
 

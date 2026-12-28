@@ -569,7 +569,7 @@ function projectConfirmedRemoval_(sheet,plan,row) {
       throw new Error('The booking rows changed. Competing edits were kept.');
     }
     bindConfirmedRemovalOperation_(sheet,row,before,plan.stayId);
-    bookingRecordWrite_('bookings',sheet,row,null);
+    bookingRecordWrite_('bookings',sheet,row,null,false,plan.id);
     SpreadsheetApp.flush();
   }
   if (findStayRowByIdV11225_(sheet,plan.stayId) >= 2 ||
@@ -669,19 +669,13 @@ function projectBookingLifecycle_(sheet,plan,row,cols) {
       cells[0] = new Date(cells[0]);
       appendStableStayRowV11225_(sheet,cells,plan.stayId,plan.id);
     } else if (!snapshot.after) {
-      bookingRecordWrite_('bookings',sheet,row,null);
+      bookingRecordWrite_('bookings',sheet,row,null,false,plan.id);
     } else {
       phoneTextCell_(sheet,row,7);
       var updated = snapshot.after.slice();
       // The journal serializes timestamps. Preserve the original typed cell on edit.
       updated[0] = current[0];
-      // Keep typed Sheets dates in the record checkpoint, including on replay.
-      [3,4].forEach(function(index) {
-        if (Object.prototype.toString.call(current[index]) !== '[object Date]') return;
-        updated[index] = normalizeDateValue_(current[index]) === updated[index] ? current[index] :
-          Utilities.parseDate(updated[index],sheet.getParent().getSpreadsheetTimeZone(),'yyyy-MM-dd');
-      });
-      bookingRecordWrite_('bookings',sheet,row,updated);
+      bookingRecordWrite_('bookings',sheet,row,updated,false,plan.id);
     }
     SpreadsheetApp.flush();
   }
@@ -889,8 +883,11 @@ function meetPgMutation_(data) {
     var sheet = getTargetSheet_(), receipts = stayMutationReceiptSheetV11225_();
     var id = String(data.clientMutationId).trim(), digest = canonicalStayMutationPayloadV11225_(data);
     var receipt = bookingPgReadReceipt_(receipts,id);
+    if (receipt && (receipt.digest !== digest || receipt.action !== data.action)) {
+      throw new Error('Save ID reused with different details.');
+    }
+    if (bookingRecordResumeBeforeMutation_(id)) receipt = bookingPgReadReceipt_(receipts,id);
     if (receipt) {
-      if (receipt.digest !== digest || receipt.action !== data.action) throw new Error('Save ID reused with different details.');
       if (receipt.state === 'succeeded') return Object.assign(JSON.parse(receipt.responseJson),{duplicate:true});
       if (receipt.state !== 'pending' || store.epoch !== bookingPgEpochForReceipt_(receipt)) {
         throw new Error('This save is no longer active. Refresh before retrying.');

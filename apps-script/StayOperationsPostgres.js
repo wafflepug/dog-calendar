@@ -89,7 +89,7 @@ function stayOpPgProject_(store,sheet,schema,rowNumber,booking,plan) {
       else if (value.charAt(0) === '=') value = "'" + value;
       row[column-1] = value;
     });
-    bookingRecordWrite_('operations',sheet,rowNumber > 0 ? rowNumber : 0,row);
+    bookingRecordWrite_('operations',sheet,rowNumber > 0 ? rowNumber : 0,row,false,plan.revision);
     if (rowNumber < 2) rowNumber = sheet.getLastRow();
     SpreadsheetApp.flush();
   }

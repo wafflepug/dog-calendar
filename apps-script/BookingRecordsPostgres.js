@@ -2,6 +2,7 @@
 // role is reused. The care journal supplies the current intake and media rows.
 var BOOKING_RECORDS_KEY_ = 'PALZ_BOOKING_RECORDS_STORAGE';
 var bookingRecordView_ = null;
+var bookingRecordFinishingReceipt_ = false;
 
 function bookingRecordsStore_() {
   var props = PropertiesService.getScriptProperties(), raw = props.getProperty(BOOKING_RECORDS_KEY_);
@@ -100,9 +101,17 @@ function bookingRecordLatest_(store,kind) {
   return result;
 }
 
-function bookingRecordCommit_(store,kind,grid,operation) {
+function bookingRecordCommit_(store,kind,grid,operation,props) {
   var id = 'grid_'+kind+'_'+Utilities.getUuid();
   var data = {id:id,kind:kind,grid:grid,operation:operation,fingerprint:canonicalStayMutationPayloadV11225_(grid)};
+  if (props) {
+    props.setProperty(BOOKING_RECORDS_KEY_+'_PENDING',JSON.stringify({
+      epoch:store.epoch,kind:kind,prior:operation.prior,id:id,before:operation.before,
+      fingerprint:data.fingerprint,mutationId:operation.mutationId,
+      receipt:kind === 'bookings' && !!operation.mutationId &&
+        typeof WAFFLE_V11225_RECEIPT_LOCK_HELD_ !== 'undefined' && WAFFLE_V11225_RECEIPT_LOCK_HELD_ === true
+    }));
+  }
   var result = bookingPgQuery_(
     "INSERT INTO palz_booking_writes.revisions(epoch,mutation_id,stay_id,payload) "+
     "VALUES ($1,$2,$1,public.pgp_sym_encrypt($3,$4,'cipher-algo=aes256,compress-algo=1')) RETURNING mutation_id",
@@ -122,6 +131,18 @@ function bookingRecordRestoreCells_(cells) {
     if (cell && cell.formula) cell = cell.calculated;
     return cell && typeof cell === 'object' ? new Date(cell.date) : cell;
   });
+}
+
+// Encode calendar days before committing the grid. Preserve unchanged legacy
+// cells and timestamps, and use the spreadsheet timezone for new dates.
+function bookingRecordDateCell_(value,previous,timezone) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  if (previous === value) return previous;
+  if (previous && typeof previous.date === 'number' &&
+      Utilities.formatDate(new Date(previous.date),timezone,'yyyy-MM-dd') === value) return previous;
+  var date = Utilities.parseDate(value,timezone,'yyyy-MM-dd');
+  if (Utilities.formatDate(date,timezone,'yyyy-MM-dd') !== value) throw new Error('Invalid booking date.');
+  return date;
 }
 
 function bookingRecordProject_(sheet,plan) {
@@ -146,9 +167,115 @@ function bookingRecordProject_(sheet,plan) {
   }
 }
 
+// Called under the writer lock, before looking up a row or replaying a receipt.
+// A missing commit, an unapplied commit and a lost acknowledgement are distinct.
+function bookingRecordRecoverPending_(props,store) {
+  var key = BOOKING_RECORDS_KEY_+'_PENDING', raw = props.getProperty(key);
+  if (!raw) return null;
+  var pending = JSON.parse(raw);
+  if (!store || store.mode !== 'postgres' || pending.epoch !== store.epoch ||
+      !store.targets[pending.kind] || !pending.id || !pending.prior || !pending.before || !pending.fingerprint) {
+    throw new Error('Booking records are paused for verification. The pending revision needs review.');
+  }
+  var tables = bookingRecordTables_(), sheet = tables[pending.kind];
+  bookingRecordCheckTarget_(store,pending.kind,sheet);
+  var latest = bookingRecordLatest_(store), plan = latest[pending.kind];
+  Object.keys(tables).forEach(function(kind) {
+    if (kind === pending.kind) return;
+    bookingRecordCheckTarget_(store,kind,tables[kind]);
+    if (JSON.stringify(bookingRecordGrid_(tables[kind])) !== JSON.stringify(latest[kind].grid)) {
+      throw new Error('A competing record changed. Writes remain paused.');
+    }
+  });
+  var committed = plan.id === pending.id;
+  if (committed) {
+    var op = plan.operation;
+    if (!op || op.prior !== pending.prior || op.before !== pending.before ||
+        plan.fingerprint !== pending.fingerprint || op.mutationId !== pending.mutationId ||
+        !['edit','append','delete'].includes(op.type) || !Number.isInteger(op.row) || op.row < 2 ||
+        op.row > plan.grid.length + (op.type === 'delete' ? 1 : 0)) {
+      throw new Error('The pending booking revision conflicts with the saved operation.');
+    }
+    bookingRecordValidate_(pending.kind,plan.grid);
+    bookingRecordProject_(sheet,plan);
+  } else if (plan.id !== pending.prior || plan.fingerprint !== pending.before) {
+    throw new Error('The pending booking revision has an unexpected predecessor.');
+  }
+  bookingRecordCompare_(store,tables);
+  touchWaffleDataVersion_('directory');
+  touchWaffleDataVersion_('calendar');
+  // Keep the parent save recoverable even if the process stops between the
+  // grid acknowledgement and the linked intake, operation or receipt update.
+  if (pending.receipt) {
+    var receiptKey = BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING';
+    var existing = props.getProperty(receiptKey);
+    if (existing && existing !== pending.mutationId) throw new Error('A different booking receipt is pending.');
+    props.setProperty(receiptKey,pending.mutationId);
+  }
+  props.deleteProperty(key);
+  return pending.mutationId;
+}
+
+// The grid checkpoint is only one part of an appointment or stay save.
+// Reuse the original journal and receipt to finish linked records exactly once.
+function bookingRecordFinishReceipt_(props) {
+  var key = BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING', id = props.getProperty(key);
+  if (!id) return;
+  var receipts = stayMutationReceiptSheetV11225_();
+  var receipt = bookingPgReadReceipt_(receipts,id);
+  if (!receipt) throw new Error('The original booking receipt is missing. Writes remain paused.');
+  var store = bookingPgStore_(receipt.action);
+  if (store.mode !== 'postgres' || (receipt.state === 'pending' && bookingPgEpochForReceipt_(receipt) !== store.epoch)) {
+    throw new Error('The pending booking receipt belongs to a different checkpoint.');
+  }
+  var plan = bookingPgRead_(store,receipt.id)[0], sheet = getTargetSheet_();
+  if (!plan || plan.action !== receipt.action || plan.stayId !== receipt.stayId || plan.digest !== receipt.digest) {
+    throw new Error('The original booking receipt could not be verified.');
+  }
+  if (receipt.state === 'pending') {
+    bookingRecordFinishingReceipt_ = true;
+    try {
+      if (meetPgAction_(receipt.action)) finishMeetPgWrite_(sheet,receipts,receipt,plan);
+      else if (receipt.action === 'create_boarding' || receipt.action === 'create_potential') {
+        recoverCreatedStayMutationV11225_(receipts,receipt,sheet);
+      } else recoverStayMutationV11225_(receipts,receipt,sheet);
+    } finally {
+      bookingRecordFinishingReceipt_ = false;
+    }
+    SpreadsheetApp.flush();
+    receipt = bookingPgReadReceipt_(receipts,id);
+  }
+  if (!bookingPgVerifyReceipt_(receipt,plan)) throw new Error('The recovered booking receipt did not verify.');
+  bookingRecordCompare_(bookingRecordsStore_(),bookingRecordTables_());
+  props.deleteProperty(key);
+  return id;
+}
+
+function bookingRecordResumeBeforeMutation_(id) {
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') &&
+      !props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING')) return;
+  var recoveredId = bookingRecordRecoverPending_(props,bookingRecordsStore_());
+  recoveredId = bookingRecordFinishReceipt_(props) || recoveredId;
+  if (!id || recoveredId !== id) {
+    throw new Error('The previous save was verified. Refresh before applying a different edit.');
+  }
+  return true;
+}
+
+function recoverLiveBookingRecordsPostgres() {
+  return bookingPgOwnerLock_(function(props) {
+    var store = bookingRecordsStore_();
+    if (!store || store.mode !== 'postgres') throw new Error('PostgreSQL booking records are inactive.');
+    var recovery = bookingRecordRecoverPending_(props,store);
+    var receipt = bookingRecordFinishReceipt_(props);
+    return {mode:store.mode,recovered:recovery !== null || !!receipt,verified:bookingRecordCompare_(store,bookingRecordTables_())};
+  });
+}
+
 // All writers use the same lock as the existing booking receipts. A failure
 // between commit and projection leaves a durable fence and a replayable plan.
-function bookingRecordWrite_(kind,sheet,row,changes,fromForm) {
+function bookingRecordWrite_(kind,sheet,row,changes,fromForm,mutationId) {
   var store = bookingRecordsStore_();
   if (!store) {
     if (changes === null) return sheet.deleteRow(row);
@@ -162,11 +289,20 @@ function bookingRecordWrite_(kind,sheet,row,changes,fromForm) {
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) throw new Error('Another booking update is in progress.');
     carePgLockHeld_ = true;
-    try {return bookingRecordWrite_(kind,sheet,row,changes,fromForm);}
+    try {return bookingRecordWrite_(kind,sheet,row,changes,fromForm,mutationId);}
     finally {carePgLockHeld_ = false;lock.releaseLock();}
   }
   var props = PropertiesService.getScriptProperties(), pendingKey = BOOKING_RECORDS_KEY_+'_PENDING';
-  if (store.mode !== 'postgres' || props.getProperty(pendingKey)) throw new Error('Booking records are paused for verification.');
+  if (store.mode !== 'postgres') throw new Error('Booking records are paused for verification.');
+  if (!bookingRecordFinishingReceipt_ && props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING')) {
+    throw new Error('Booking records are paused until the original receipt verifies.');
+  }
+  // A caller at this level may already have read a stale row. Recover the
+  // checkpoint, but require a fresh read before preparing another operation.
+  if (props.getProperty(pendingKey)) {
+    bookingRecordRecoverPending_(props,store);
+    throw new Error('The previous save was verified. Refresh before applying a different edit.');
+  }
   bookingRecordCheckTarget_(store,kind,sheet);
   var prior = bookingRecordLatest_(store,kind)[kind], grid = prior.grid;
   var current = bookingRecordGrid_(sheet);
@@ -201,13 +337,17 @@ function bookingRecordWrite_(kind,sheet,row,changes,fromForm) {
         return previous;
       }
       if (value && value.date !== undefined) return value;
+      if (kind === 'bookings' && (index === 3 || index === 4)) {
+        value = bookingRecordDateCell_(value,previous,store.timezone);
+        if (value && value.date !== undefined) return value;
+      }
       return carePgCells_([value])[0];
     });
   }
   bookingRecordValidate_(kind,grid);
   if (JSON.stringify(grid) === JSON.stringify(current)) return;
-  props.setProperty(pendingKey,JSON.stringify({kind:kind,prior:prior.id}));
-  var plan = bookingRecordCommit_(store,kind,grid,{type:type,row:row,before:canonicalStayMutationPayloadV11225_(current),prior:prior.id});
+  var plan = bookingRecordCommit_(store,kind,grid,{type:type,row:row,
+    before:canonicalStayMutationPayloadV11225_(current),prior:prior.id,mutationId:String(mutationId || '')},props);
   bookingRecordProject_(sheet,plan);
   props.deleteProperty(pendingKey);
 }
@@ -229,7 +369,8 @@ function verifyLiveBookingRecordsPostgres() {
   return bookingPgOwnerLock_(function(props) {
     bookingPgPreflight_();
     var store = bookingRecordsStore_(), tables = bookingRecordTables_();
-    var result = {mode:store ? store.mode : 'sheets',pending:!!props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING'),
+    var result = {mode:store ? store.mode : 'sheets',pending:!!(props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') ||
+      props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING')),
       source:store ? bookingRecordCompare_(store,tables) : bookingRecordProof_(bookingRecordSource_(tables))};
     var care = carePgSettings_('records'), careTables = carePgTables_('records');
     if (care.mode !== 'postgres' || props.getProperty(care.key+'_PENDING')) throw new Error('Care records need verification.');
@@ -252,7 +393,8 @@ function verifyLiveBookingRecordsPostgres() {
 
 function cutoverLiveBookingRecordsPostgres() {
   return bookingPgOwnerLock_(function(props) {
-    if (bookingRecordsStore_() || props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING')) throw new Error('Booking records already active.');
+    if (bookingRecordsStore_() || props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') ||
+        props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING')) throw new Error('Booking records already active.');
     bookingPgPreflight_();
     var tables = bookingRecordTables_(), grids = bookingRecordSource_(tables), baseline = bookingRecordProof_(grids);
     var store = {mode:'postgres',epoch:Utilities.getUuid(),targets:{},bookId:tables.bookings.getParent().getId(),
@@ -278,6 +420,7 @@ function rollbackLiveBookingRecordsToSheets() {
   return bookingPgOwnerLock_(function(props) {
     var store = bookingRecordsStore_();
     if (!store) return {mode:'sheets'};
+    if (props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING')) throw new Error('Finish the pending booking receipt before rollback.');
     store.mode = 'rollback';
     props.setProperty(BOOKING_RECORDS_KEY_,JSON.stringify(store));
     var tables = bookingRecordTables_(), pendingKey = BOOKING_RECORDS_KEY_+'_PENDING';
@@ -371,7 +514,7 @@ function bookingRecordViewFor_(store,includeCare) {
 function bookingRecordRead_(store,includeCare,build) {
   var props = PropertiesService.getScriptProperties();
   function version() {
-    if (props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') ||
+    if (props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') || props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING') ||
         (includeCare && props.getProperty('PALZ_CARE_RECORDS_STORAGE_PENDING'))) {
       throw new Error('Records are awaiting projection.');
     }
