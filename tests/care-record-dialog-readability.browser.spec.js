@@ -58,7 +58,7 @@ test('Dog record labels, identifiers and complete notes remain readable when tex
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
   const card=page.locator('.directory-card[data-directory-dog-name="Milo"]');
   await openGuestProfile(card.locator('[data-open-directory-profile]'));
-  await card.locator('[data-v11160-tab="master"]').click();
+  await card.locator('[data-care-profile-segment-button="records"]').click();
   await page.evaluate(()=>window.v110RenderMasterProfile(document.querySelector('.directory-card.is-profile-active'),{
     dogName:'Milo with a longer family name',dogNumber:'#00017',breed:'Border Collie',ownerName:'Alexandria Peterson-Smith',phone:'+61 400 111 222',persisted:true,stayCount:12,
     notes:'Keep the full handover available.\n'.repeat(12),riskFlags:{medicated:true}

@@ -11,6 +11,7 @@ const css = importedCss + '\n' + runtimeCss.replace(/@import[^;]+;/g, '') + '\n'
 const app = fs.readFileSync(path.join(root, 'waffle-app.js'), 'utf8');
 const sliceConst = name => {
   const start = app.indexOf(`const ${name}`);
+  if (name === 'DIRECTORY_PROFILE_SECONDARY_TABS') return app.slice(start, app.indexOf('const DIRECTORY_PROFILE_OPTIONAL_FIELDS', start));
   return app.slice(start, app.indexOf('];', start) + 2);
 };
 const categorySummary = app.slice(app.indexOf('function directoryCareCategorySummary'), app.indexOf('function renderDirectoryIntakeAttributes'));
@@ -18,7 +19,7 @@ const optionalEditorFields = app.slice(app.indexOf('const DIRECTORY_PROFILE_OPTI
 const intakeControl = app.slice(app.indexOf('function intakeAttributeControlHtml'), app.indexOf('function renderDirectoryIntakeAttributes'));
 const intakeRenderer = app.slice(app.indexOf('function renderDirectoryIntakeAttributes'), app.indexOf('function renderDirectoryCareProfile'));
 const sectionRuntime = app.slice(app.indexOf('const directoryCareSectionChoices = new Map();'), app.indexOf('async function openDirectoryGuestProfile'));
-const phoneNormalizer = app.slice(app.indexOf('function normalizeDirectoryPhoneForTel('), app.indexOf('function getDirectoryCareBriefFreshness('));
+const phoneNormalizer = app.slice(0, app.indexOf('const WAFFLE_PAGE =')) + app.slice(app.indexOf('function normalizeDirectoryPhoneForTel('), app.indexOf('function getDirectoryCareBriefFreshness('));
 const productionRenderer = `${phoneNormalizer}\n${sliceConst('CARE_SAFETY_FLAGS')}\n${sliceConst('INTAKE_ATTRIBUTE_UI_GROUPS')}\n${sliceConst('DIRECTORY_PROFILE_SECONDARY_TABS')}\n${optionalEditorFields}
 const careRiskRecordsCache = {}, directorySummaryRecordsCache = {}, belongingsRecordsCache = {};
 const directorySafetyReadFailures = new Set();

@@ -52,7 +52,7 @@
       return;
     }
     var patch = document.createElement("script");
-    patch.src = "waffle-v11.1.13.js?v=11.1.13&rev=2026.12.03.01";
+    patch.src = "waffle-v11.1.13.js?v=11.1.13&rev=2026.12.29.02";
     patch.async = false;
     patch.setAttribute("data-waffle-v11113", "js");
     patch.addEventListener("load", loadV11114Script, { once: true });

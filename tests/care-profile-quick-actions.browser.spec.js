@@ -526,7 +526,7 @@ test('compact freshness preserves every source state, exact details and stable d
   expect(block).toContain('compactFreshness');
   await page.setContent('<article><div data-directory-detail="profile"><span data-directory-profile-read-status></span></div><div data-care-brief-freshness><details><summary><span data-care-brief-freshness-summary></span></summary><span data-care-brief-freshness-detail></span></details></div></article>');
   await page.addScriptTag({content:getter+setters+`window.renderFreshnessFixture = ({record,readState='fresh',missing=false,conflict=false,offline=false,failed=false}) => {
-    const card=document.querySelector('article'),freshnessHost=card.querySelector('[data-care-brief-freshness]');
+    const card=document.querySelector('article'),brief=card,freshnessHost=card.querySelector('[data-care-brief-freshness]');
     const validatedProfileRecord=record,profileReadState=readState,missingProfile=missing,profileIdentityNeedsReview=conflict;
     const feedingHost=null,medicationHost=null;
     const status=card.querySelector('[data-directory-profile-read-status]');
