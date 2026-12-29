@@ -235,7 +235,7 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     await expect(selectedProfile.locator('[data-care-brief-freshness]')).toContainText('Saved record · updated');
     await expect(selectedProfile.locator('[data-care-brief-freshness]')).toHaveAttribute('aria-description', /shared saved record.*does not confirm care instructions were reviewed/);
     await expect(selectedProfile.locator('.directory-care-owner-phone')).toHaveCount(1);
-    await expect(selectedProfile.locator('.directory-care-owner-phone')).toBeVisible();
+    await expect(selectedProfile.locator('[data-care-header-call-owner]')).toBeVisible();
     await expect(selectedProfile.locator('.directory-care-owner-phone')).toHaveText('0400123456');
     await expect(selectedProfile.locator('[data-care-brief-owner-name]')).toHaveText('Alexandria Peterson-Smith');
     await expect(selectedProfile.locator('[data-care-header-call-owner]')).toHaveAttribute('href', 'tel:0400123456');
@@ -271,27 +271,27 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     const bookingTools = selectedProfile.locator('.p4-directory-actions');
     await revealSecondaryTools(page);
     await expect(bookingTools).toBeHidden();
-    await expect(selectedProfile.locator('.directory-care-brief-actions > [data-care-owner-link-group] > [data-p4-dir="owner"]')).toBeVisible();
+    await expect(selectedProfile.locator('[data-care-header-intake-link]')).toBeVisible();
     await expect(bookingTools.locator('[data-p4-dir="owner"]')).toHaveCount(0);
-    await expect(selectedProfile.locator('.directory-care-more-actions-list > [data-p4-dir="again"]')).toBeVisible();
-    const sectionNav = page.locator('.directory-card.is-profile-active .v11160-desktop-tabs');
+    await expect(selectedProfile.locator('[data-care-header-book-again]')).toBeVisible();
+    const sectionNav = page.locator('.directory-card.is-profile-active [data-care-profile-segments]');
     await expect(sectionNav).toBeVisible();
-    await expect(sectionNav.locator('[role="tab"]')).toHaveCount(5);
-    for (const label of ['Overview', 'Items', 'Photos', 'Stay history', 'Dog record']) {
-      await expect(sectionNav.getByRole('tab', { name: new RegExp(label, 'i') })).toBeVisible();
+    await expect(sectionNav.locator('button')).toHaveCount(4);
+    for (const label of ['Overview', 'Activity', 'Records', 'Belongings']) {
+      await expect(sectionNav.getByRole('button', { name: new RegExp(label, 'i') })).toBeVisible();
     }
     await expect(page.locator('.directory-card.is-profile-active .directory-main-profile-tabs')).toBeHidden();
-    await expect(sectionNav.locator('[data-v11160-tab="profile"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(sectionNav.locator('[data-care-profile-segment-button="overview"]')).toHaveAttribute('aria-pressed', 'true');
     const readsAfterProfileOpen = [...actionReads];
     expect(actionReads).not.toContain('get_dog_history');
     expect(actionReads).not.toContain('get_guest_belongings');
     expect(actionReads).not.toContain('get_dog_master_profile');
-    const sectionTabBoxes = await sectionNav.locator('[role="tab"]').evaluateAll(tabs => tabs.map(tab => {
+    const sectionTabBoxes = await sectionNav.locator('button').evaluateAll(tabs => tabs.map(tab => {
       const box = tab.getBoundingClientRect();
-      return { right: box.right, bottom: box.bottom, width: box.width, height: box.height, fontSize: parseFloat(getComputedStyle(tab).fontSize), label: tab.querySelector('span:last-child')?.textContent.trim() || '' };
+      return { right: box.right, bottom: box.bottom, width: box.width, height: box.height, fontSize: parseFloat(getComputedStyle(tab).fontSize), label: tab.textContent.trim() };
     }));
     expect(sectionTabBoxes.every(tab => tab.width >= 40 && tab.height >= 44 && tab.fontSize >= 13 && tab.right <= viewport.width + 1)).toBeTruthy();
-    expect(sectionTabBoxes.map(tab => tab.label)).toEqual(['Overview', 'Items', 'Photos', 'Stay history', 'Dog record']);
+    expect(sectionTabBoxes.map(tab => tab.label)).toEqual(['Overview', 'Activity', 'Records', 'Belongings']);
     expect(await sectionNav.evaluate(nav => nav.scrollWidth <= nav.clientWidth + 1)).toBeTruthy();
     await expect(page.locator('.directory-card.is-profile-active [data-directory-main-panel="profile"]')).toBeVisible();
     const careBrief = page.locator('.directory-card.is-profile-active [data-directory-care-brief]');
@@ -299,7 +299,7 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     const contactDisclosure = page.locator('.directory-card.is-profile-active [data-directory-stay-contact]');
     const readsBeforeHandoverEdit = [...actionReads];
     await revealSecondaryTools(page);
-    await careBrief.getByRole('button', { name: 'Update handover' }).click();
+    await careBrief.getByRole('button', { name: 'Edit pet notes' }).click();
     await expect(contactDisclosure).toHaveAttribute('open', '');
     await expect(page.locator('#guestDetailEditModal')).toHaveClass(/open/);
     await expect(page.locator('#guestDetailEditTitle')).toContainText('Edit Handover note');
@@ -310,43 +310,44 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     await page.locator('#cancelGuestDetailEdit').click();
     await contactDisclosure.locator('summary').click();
     await expect(contactDisclosure).not.toHaveAttribute('open', '');
-    await expect(selectedProfile.locator('.directory-care-more-actions-list')).toBeVisible();
+    await expect(selectedProfile.locator('[data-care-header-tools]')).toBeVisible();
     await page.keyboard.press('Tab');
-    const profileTab = sectionNav.locator('[data-v11160-tab="profile"]');
-    const belongingsTab = sectionNav.locator('[data-v11160-tab="belongings"]');
+    const profileTab = sectionNav.locator('[data-care-profile-segment-button="overview"]');
+    const belongingsTab = sectionNav.locator('[data-care-profile-segment-button="tools"]');
     const profilePanel = selectedProfile.locator('[data-directory-main-panel="profile"]');
     const belongingsPanel = selectedProfile.locator('[data-directory-main-panel="belongings"]');
     await profileTab.focus();
     await expect(profileTab).toHaveCSS('outline-style', 'solid');
     const readsBeforeArrowRight = [...actionReads];
-    await profileTab.press('ArrowRight');
-    await expect(belongingsTab).toBeFocused();
-    await expect(belongingsTab).toHaveAttribute('aria-selected', 'false');
-    await expect(profileTab).toHaveAttribute('aria-selected', 'true');
+    await profileTab.press('Home');
+    await expect(profileTab).toBeFocused();
+    await expect(belongingsTab).toHaveAttribute('aria-pressed', 'false');
+    await expect(profileTab).toHaveAttribute('aria-pressed', 'true');
     await expect(profilePanel).toBeVisible();
     expect(detailReads(actionReads)).toEqual(detailReads(readsBeforeArrowRight));
-    await belongingsTab.press('Enter');
-    await expect(belongingsTab).toHaveAttribute('aria-selected', 'true');
+    await profileTab.press('End');
+    await expect(belongingsTab).toBeFocused();
+    await expect(belongingsTab).toHaveAttribute('aria-pressed', 'true');
     await expect(belongingsPanel).toBeVisible();
     await expect(profilePanel).toBeHidden();
     await expect.poll(() => actionReads.filter(action => action === 'get_guest_belongings').length).toBe(1);
 
     const readsBeforeArrowLeft = [...actionReads];
-    await belongingsTab.press('ArrowLeft');
+    await belongingsTab.press('Home');
     await expect(profileTab).toBeFocused();
-    await expect(profileTab).toHaveAttribute('aria-selected', 'false');
-    await expect(belongingsTab).toHaveAttribute('aria-selected', 'true');
-    await expect(belongingsPanel).toBeVisible();
+    await expect(profileTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(belongingsTab).toHaveAttribute('aria-pressed', 'false');
+    await expect(profilePanel).toBeVisible();
     expect(detailReads(actionReads)).toEqual(detailReads(readsBeforeArrowLeft));
     await profileTab.press('Space');
-    await expect(profileTab).toHaveAttribute('aria-selected', 'true');
+    await expect(profileTab).toHaveAttribute('aria-pressed', 'true');
     await expect(profilePanel).toBeVisible();
     await expect(belongingsPanel).toBeHidden();
-    await sectionNav.locator('[data-v11160-tab="belongings"]').click();
-    await expect(sectionNav.locator('[data-v11160-tab="belongings"]')).toHaveAttribute('aria-selected', 'true');
+    await sectionNav.locator('[data-care-profile-segment-button="tools"]').click();
+    await expect(sectionNav.locator('[data-care-profile-segment-button="tools"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.directory-card.is-profile-active [data-directory-main-panel="belongings"]')).toBeVisible();
-    await sectionNav.locator('[data-v11160-tab="profile"]').click();
-    await expect(sectionNav.locator('[data-v11160-tab="profile"]')).toHaveAttribute('aria-selected', 'true');
+    await sectionNav.locator('[data-care-profile-segment-button="overview"]').click();
+    await expect(sectionNav.locator('[data-care-profile-segment-button="overview"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.directory-card.is-profile-active [data-directory-main-panel="profile"]')).toBeVisible();
     await selectedProfile.locator('[data-profile-subtab="foodWalks"]').click();
     await expect(selectedProfile.locator('[data-profile-subtab="foodWalks"]')).toHaveAttribute('aria-expanded', 'true');
@@ -361,7 +362,8 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     expect(actionReads.filter(action => action === 'get_guest_belongings').length).toBeLessThanOrEqual(1);
     expect(actionReads.filter(action => action === 'get_dog_history').length).toBe(readsAfterProfileOpen.filter(action => action === 'get_dog_history').length);
     expect(actionReads.filter(action => action === 'get_dog_master_profile').length).toBe(readsAfterProfileOpen.filter(action => action === 'get_dog_master_profile').length);
-    await sectionNav.locator('[data-v11160-tab="media"]').click();
+    await selectedProfile.locator('[data-care-photo-options] > summary').click();
+    await selectedProfile.locator('[data-care-view-stay-photos]').click();
     const mediaHost = page.locator('.directory-card.is-profile-active [data-v110-media-host]');
     await expect(mediaHost.locator('.v110-media-section')).toHaveCount(3);
     await expect(mediaHost.locator('.v110-media-count')).toHaveText(['1', '1', '0']);
@@ -381,7 +383,7 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     await expect(mediaHost.getByText('No belongings photos saved for this visit.')).toBeVisible();
     expect(await mediaHost.locator('.v110-add-stay-photo').evaluate(button => button.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     await expect(mediaHost.locator('.v110-media-view img').first()).toHaveAttribute('alt', 'Profile portrait');
-    await sectionNav.locator('[data-v11160-tab="profile"]').click();
+    await sectionNav.locator('[data-care-profile-segment-button="overview"]').click();
     await expect(page.locator('.directory-dashboard-fused.is-profile-mode .directory-roster-heading')).toBeHidden();
     await expect(page.locator('.directory-dashboard-fused.is-profile-mode .v1082-stay-tabs')).toBeHidden();
     await expect(page.locator('.directory-dashboard-fused.is-profile-mode .guest-directory-toolbar')).toBeHidden();
@@ -391,14 +393,13 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     await expect(careBrief.getByRole('heading', { name: 'Care essentials' })).toBeVisible();
     await expect(careBrief.locator('.directory-care-more-actions > summary')).toHaveCount(0);
     await page.keyboard.press('Tab');
-    await careBrief.locator('[data-care-brief-action="edit"]').focus();
-    await expect(careBrief.locator('[data-care-brief-action="edit"]')).toHaveCSS('outline-style', 'solid');
+    await selectedProfile.locator('[data-toggle-profile-edit]').focus();
+    await expect(selectedProfile.locator('[data-toggle-profile-edit]')).toHaveCSS('outline-style', 'solid');
     const readiness = careBrief.locator('.directory-care-readiness');
     await expect(careBrief.locator('.directory-care-more-actions .directory-care-readiness')).toHaveCount(1);
     await expect(careBrief.locator('.directory-care-owner-line [data-care-brief-call-owner]')).toHaveCount(1);
     await expect(careBrief.locator('[data-care-brief-call-owner]')).toHaveCount(1);
-    await expect(readiness).toBeVisible();
-    await expect(readiness).not.toHaveAttribute('open', '');
+    await expect(readiness).toBeHidden();
     await expect(careBrief.locator('[data-care-readiness-summary]')).toHaveText(/Needs identity review|Add handover|Details/);
     await expect(careBrief.locator('[data-care-brief-safety]')).toBeHidden();
     await expect(careBrief.locator('[data-care-brief-medication]')).toBeVisible();
@@ -406,12 +407,15 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     await expect(careBrief.locator('[data-care-brief-walks]')).toBeVisible();
     await expect(careBrief.locator('.directory-care-owner-label')).toBeVisible();
     await expect(careBrief.locator('[data-care-brief-handover-note]')).toBeVisible();
-    await expect(careBrief.getByRole('heading', { name: 'Handover note', exact: true })).toBeVisible();
-    await readiness.locator('summary').click();
+    await expect(careBrief.getByRole('heading', { name: 'Pet Notes', exact: true })).toBeVisible();
+    await sectionNav.getByRole('button',{name:'Records',exact:true}).click();
+    await expect(readiness).toBeVisible();
+    if (!await readiness.evaluate(node => node.open)) await readiness.locator('summary').click();
     await expect(readiness).toHaveAttribute('open', '');
     await revealSecondaryTools(page);
     await expect(records).toBeVisible();
-    await expect(records).not.toHaveAttribute('open', '');
+    await expect(records).toHaveAttribute('open', '');
+    await sectionNav.getByRole('button',{name:'Overview',exact:true}).click();
     await expect(contactDisclosure).toBeVisible();
     await expect(contactDisclosure).not.toHaveAttribute('open', '');
     await expect(contactDisclosure.locator('[data-directory-edit-field]')).toHaveCount(3);
@@ -419,19 +423,19 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     await expect(contactDisclosure.locator('[data-directory-edit-field="ownerName"]')).toBeVisible();
     await expect(contactDisclosure.locator('[data-directory-edit-field="phone"]')).toBeVisible();
     await contactDisclosure.locator('summary').click();
-    await expect(careBrief.getByRole('link', { name: 'Call owner' })).toHaveAttribute('href', 'tel:0400123456');
+    await expect(selectedProfile.getByRole('link', { name: 'Call owner' })).toHaveAttribute('href', 'tel:0400123456');
     expect(await careBrief.locator('.directory-care-brief-action:visible').evaluateAll(buttons => buttons.every(button => button.getBoundingClientRect().height >= 44))).toBeTruthy();
     const moreActions = careBrief.locator('.directory-care-more-actions');
     await revealSecondaryTools(page);
-    await expect(sectionNav.locator('[data-v11160-tab="belongings"]')).toBeVisible();
+    await expect(sectionNav.locator('[data-care-profile-segment-button="tools"]')).toBeVisible();
     await expect(moreActions.locator('[data-care-brief-action="belongings"]')).toHaveCount(0);
-    await expect(moreActions.getByRole('button', { name: 'Edit care details' })).toBeVisible();
+    await expect(selectedProfile.locator('[data-toggle-profile-edit]')).toBeVisible();
     expect(await moreActions.locator('.directory-care-brief-action:visible').evaluateAll(buttons => buttons.every(button => button.getBoundingClientRect().height >= 44))).toBeTruthy();
     await expect(page.locator('#directoryProfileBackBar')).toBeVisible();
     await expect(page.locator('.directory-card.is-profile-active .directory-dog-name-btn')).toContainText('very long dog name');
     await expect(page.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
-    await sectionNav.locator('[data-v11160-tab="history"]').click();
-    await expect(sectionNav.locator('[data-v11160-tab="history"]')).toHaveAttribute('aria-selected', 'true');
+    await sectionNav.locator('[data-care-profile-segment-button="records"]').click();
+    await expect(sectionNav.locator('[data-care-profile-segment-button="records"]')).toHaveAttribute('aria-pressed', 'true');
     const historyHost = page.locator('.directory-card.is-profile-active [data-v108-history]');
     if (name === '390-light') {
       await expect(historyHost.getByRole('alert')).toContainText('History temporarily unavailable.');
@@ -444,7 +448,7 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     expect(actionReads.filter(action => action === 'get_dog_history')).toHaveLength(name === '390-light' ? 2 : 1);
     expect(actionReads.payloads.filter(entry => entry.action === 'get_dog_history')[0]?.payload.dogId).toBe(exactDogId);
     await expect(historyHost.locator('.v108-owner-list a')).toHaveAttribute('href', 'tel:0400123456');
-    await sectionNav.locator('[data-v11160-tab="profile"]').click();
+    await sectionNav.locator('[data-care-profile-segment-button="overview"]').click();
     await expect(page.locator('.directory-card.is-profile-active [data-profile-subtab="healthHome"]')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('.directory-card.is-profile-active [data-intake-attribute="medicationInstructions"]')).toHaveValue(longCareInstruction);
     const selectedCard = page.locator('.directory-card.is-profile-active');
@@ -459,7 +463,7 @@ for (const [name, viewport, colorScheme] of [['320-light', { width: 320, height:
     const discardCare = selectedCard.locator('[data-cancel-profile-edit]');
     await expect(discardCare).toBeVisible();
     expect(await discardCare.evaluate(button => button.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
-    const profileSave = selectedCard.locator('[data-directory-main-panel="profile"] [data-save-belongings]');
+    const profileSave = selectedCard.locator('[data-care-edit-dialog] [data-save-belongings]');
     await expect(profileSave).toBeVisible();
     expect(await profileSave.evaluate(button => {
       const luminance = color => {
@@ -512,13 +516,12 @@ test('Call owner is unavailable without a valid phone number', async ({ page, ba
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
   const directoryReadsBeforeChecklist = actionReads.filter(action => action === 'get_guest_directory').length;
   await revealSecondaryTools(page);
-  await card.locator('.directory-care-readiness > summary').click();
   const careBrief = card.locator('[data-directory-care-brief]');
   await expect(careBrief.locator('.directory-owner-contact-missing')).toHaveText('Phone unavailable');
   await expect(careBrief.locator('.directory-owner-contact-missing')).not.toHaveAttribute('aria-disabled', 'true');
   await expect(careBrief.locator('a[href^="tel:"]')).toHaveCount(0);
   await expect(card.locator('[data-directory-stay-contact]')).not.toHaveAttribute('open', '');
-  const buttons = careBrief.locator('.directory-care-brief-action');
+  const buttons = careBrief.locator('.directory-care-brief-action:visible');
   expect(await buttons.evaluateAll(items => items.every(item => item.getBoundingClientRect().height >= 44))).toBeTruthy();
   expect(actionReads.filter(action => action === 'get_guest_directory')).toHaveLength(directoryReadsBeforeChecklist);
 });
@@ -545,7 +548,7 @@ test('Records & Forms opens legacy PDF OCR for the selected dog and stay', async
 
   const records = card.locator('.directory-care-records-disclosure');
   await revealSecondaryTools(page);
-  await records.locator('summary').click();
+  await card.getByRole('button',{name:'Records',exact:true}).click();
   const upload = records.locator('[data-care-record-upload]');
   await expect(upload).toBeVisible();
   await expect(upload).toHaveAccessibleName(/Upload.*legacy intake PDF.*OCR/);
@@ -576,7 +579,6 @@ test('Care brief actions stay visible and keyboard focused in forced-colors mode
   // readiness disclosure so the test exercises the disclosure, not that race.
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'true');
   await revealSecondaryTools(page);
-  await card.locator('.directory-care-readiness > summary').click();
   const action = card.locator('[data-care-brief-action="handover"]');
   await action.focus();
   expect(await action.evaluate(button => ({
@@ -588,6 +590,5 @@ test('Care brief actions stay visible and keyboard focused in forced-colors mode
 });
 
 async function revealSecondaryTools(page) {
-  const tools = page.locator('.directory-card.is-profile-active .directory-care-more-actions');
-  await expect(tools.locator('.directory-care-more-actions-list')).toBeVisible();
+  await expect(page.locator('.directory-card.is-profile-active [data-care-header-tools]')).toBeVisible();
 }

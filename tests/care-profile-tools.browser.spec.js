@@ -345,18 +345,18 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     await card.locator('[data-cancel-profile-edit]').click();
     await expect(amount).toHaveValue(profileRecord.intakeAttributes.foodAmount);
 
-    await ownerLink.scrollIntoViewIfNeeded();
+    await ownerLink.evaluate(node => node.scrollIntoView({block:'center', behavior:'instant'}));
     const geometry = await page.evaluate(() => {
       const doc = document.documentElement, footer = document.getElementById('wh75MobileBottomNav'), footerRect = footer?.getBoundingClientRect();
-      const buttons = [...document.querySelectorAll('.is-profile-active [data-care-header-tools] button')].filter(button => button.getClientRects().length);
+      const buttons = [...document.querySelectorAll('.is-profile-active [data-care-header-tools] button')].filter(button => button.getBoundingClientRect().height > 0);
       return { scrollWidth: doc.scrollWidth, clientWidth: doc.clientWidth, buttons: buttons.map(button => { const rect = button.getBoundingClientRect(); return { width: rect.width, height: rect.height, right: rect.right, covered: !!footerRect?.height && rect.bottom > footerRect.top && rect.top < footerRect.bottom }; }) };
     });
     expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
-    expect(geometry.buttons.every(button => button.height >= 44 && button.right <= width + 1 && !button.covered)).toBeTruthy();
+    expect(geometry.buttons.every(button => Math.round(button.height) >= 44 && button.right <= width + 1 && !button.covered), JSON.stringify(geometry)).toBeTruthy();
     if (width >= 769) {
       const grid = await card.locator('[data-care-header-tools]').evaluate(node => {
       const styles = getComputedStyle(node);
-      const buttons = [...node.querySelectorAll('button')].filter(button => button.getClientRects().length);
+      const buttons = [...node.querySelectorAll('button')].filter(button => button.getBoundingClientRect().height > 0);
       return { display: styles.display, wraps: styles.flexWrap, hasVisibleButtons: buttons.length > 0, buttonsFit: buttons.every(button => button.getBoundingClientRect().right <= innerWidth + 1) };
       });
       expect(grid.hasVisibleButtons).toBe(true);

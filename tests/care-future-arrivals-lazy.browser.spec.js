@@ -16,7 +16,7 @@ function addDays(date, days) {
 }
 
 async function mountCareRange(page) {
-  const today = new Date();
+  const today = new Date(await page.evaluate(() => Date.now()));
   const nearStart = addDays(today, 2);
   const nearEnd = addDays(today, 4);
   const distantStart = addDays(today, 35);
@@ -190,7 +190,7 @@ test('Care search stays lazy until requested and reports identity matches across
   await expect(page.locator('#directory-grid [data-v11196-synthetic-future="true"]')).toHaveCount(0);
   await expect(page.locator('.directory-dashboard-fused')).toHaveAttribute('data-v11195-stay-view', 'current');
   await page.locator('[data-v1082-stay-tab="future"]').click();
-  await expect(page.getByRole('button', { name: 'Search later arrivals' })).toBeVisible();
+  await expect(page.locator('[data-v11196-expand-later]')).toBeVisible();
   await expect(page.locator('#directory-search-status')).toContainText('No loaded arrivals match');
   await page.getByLabel('Find dog or owner').fill('Near Pup');
   await expect(page.locator('#directory-search-status')).toContainText('1 match in Arriving · next 7 days');
@@ -242,6 +242,7 @@ test('deferred no-match state explicitly opens later arrivals without changing q
   await expect(page.locator('#directory-grid [data-v11196-synthetic-future="true"]')).toHaveCount(0);
 });
 test('deferred summary uses sorted arrival start bounds with years across a calendar year', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00Z'));
   await mountCareRange(page);
   await page.evaluate(() => {
     const distant = window.fixtureEvents[1];
@@ -380,7 +381,7 @@ test('full Arriving page consolidates loaded and later cards with dates and stab
       if (!action.policy.allowed) return route.fulfill({status:403,body:'Read-only fixture blocked action'});
       reads.push(payload);
       let data = {result:'success',records:[]};
-      if (action.action === 'get_guest_directory') data = {result:'success',bookings:bookings.slice(0,2),summaries:[]};
+      if (action.action === 'get_guest_directory') data = {result:'success',bookings:bookings.slice(0,2),laterArrivals:bookings.slice(2),summaries:[]};
       if (action.action === 'get_guest_profile') data = {result:'success',record:{stayKey:payload.stayKey,identity:{stayKey:payload.stayKey,dogId:payload.dogId,stayId:payload.stayId},resolution:{status:'resolved',method:'stay-id-unique-legacy-key'},requestSource:'Other',intakeAttributes:{}}};
       return route.fulfill({status:200,contentType:'application/javascript',body:`${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, data))});`});
     }
@@ -391,7 +392,7 @@ test('full Arriving page consolidates loaded and later cards with dates and stab
   await page.locator('[data-v1082-stay-tab="future"]').click();
   const benny = page.locator('#directory-grid > .directory-card[data-directory-dog-name="Benny"]');
   await expect(benny).toHaveCount(1);
-  await expect(benny.locator(':scope > [data-open-directory-profile]')).toContainText(/14 Oct.*20 Oct/);
+  await expect(benny.locator(':scope > [data-open-directory-profile]')).toContainText(/14 Oct[\s\S]*20 Oct/);
   await expect(page.getByRole('button',{name:/View 2 later arrivals/})).toBeVisible();
   await page.getByLabel('Find dog, owner or Dog ID').fill('Luna');
   const noLoadedMatch = page.locator('#directory-empty-state');
