@@ -808,6 +808,45 @@ function postgresBookingHarness(options = {}) {
   ctx.getGuestDirectoryPayload_=()=>({bookings:ctx.getTargetSheet_().getDataRange().getValues().slice(1)});
   ctx.readPotentialStayRecords_=()=>[];
   const readers=[()=>ctx.getTodayPostgres_(),()=>ctx.getGuestsPostgres_({roster:'active'}),()=>ctx.getCalendarPostgres_()];
+  // Upgrade while Neon is down. Older releases sealed the exact scope and
+  // version together, before per-table proofs were introduced.
+  const store = ctx.bookingRecordsStore_();
+  const legacyScopes = [
+    {records:['bookings','operations'],care:[]},
+    {records:['bookings','operations'],care:['care','intake','legacy']},
+    {records:['bookings'],care:[]},
+    {records:['bookings'],care:['care']}
+  ];
+  const legacyKeys = legacyScopes.map(scope => {
+    const key = 'PALZ_BOOKING_RECORDS_STORAGE_PROOF_'+scope.records.concat(scope.care).join('_');
+    const baseline = JSON.stringify([props.get('PALZ_BOOKING_RECORDS_STORAGE'),
+      props.get('PALZ_BOOKING_RECORDS_STORAGE_REVISION'),
+      scope.care.length && props.get('PALZ_CARE_RECORDS_STORAGE'),
+      scope.care.length && props.get('PALZ_CARE_RECORDS_STORAGE_REVISION'),'sample']);
+    const snapshot = ctx.bookingRecordSnapshot_(store,scope,false);
+    props.set(key,ctx.canonicalStayMutationPayloadV11225_([baseline,snapshot]));
+    return key;
+  });
+  props.delete('PALZ_BOOKING_RECORDS_STORAGE_TABLE_PROOFS');
+  props.delete('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS');
+  const onlineRead = ctx.bookingPgQuery_;
+  ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+  for (const read of readers) assert.equal(read().source,'sheets');
+  const profile = () => ctx.bookingRecordRoute_({action:'get_guest_profile'},()=>({result:'success'}));
+  assert.equal(profile().source,'sheets');
+  props.set('PALZ_BOOKING_RECORDS_STORAGE_PENDING','sample');
+  assert.equal(readers[2]().source,'unavailable');
+  props.delete('PALZ_BOOKING_RECORDS_STORAGE_PENDING');
+  ctx.todayPostgresVersions_=()=>'changed';
+  assert.equal(readers[2]().source,'unavailable');
+  ctx.todayPostgresVersions_=()=>'sample';
+  const cell = sheet.getRange(2,2);
+  const previous = cell.getValue();
+  cell.setValue('Unverified change');
+  assert.equal(readers[2]().source,'unavailable');
+  cell.setValue(previous);
+  ctx.bookingPgQuery_=onlineRead;
+  legacyKeys.forEach(key=>props.delete(key));
   // First save after the deployment, with no post-save PostgreSQL read.
   props.delete('PALZ_BOOKING_RECORDS_STORAGE_TABLE_PROOFS');
   props.delete('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS');

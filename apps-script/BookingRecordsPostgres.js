@@ -650,11 +650,20 @@ function bookingRecordRead_(store,includeCare,build) {
     backup = true;
   }
   var recordGrids = {}, careGrids = {};
+  var legacyVerified = false;
+  if (backup) {
+    // Older deployments sealed the entire requested snapshot, including its
+    // targets and version. Accept only an exact match for that same scope.
+    var legacyKey = BOOKING_RECORDS_KEY_+'_PROOF_'+scope.records.concat(scope.care).join('_');
+    var legacyProof = props.getProperty(legacyKey);
+    legacyVerified = !!legacyProof && legacyProof === canonicalStayMutationPayloadV11225_([baseline,snapshot]);
+  }
   Object.keys(snapshot.grids).forEach(function(kind) {
     var isCare = scope.care.includes(kind);
     var state = isCare ? details : records;
     var grid = snapshot.grids[kind];
-    if (backup && state.hashes[kind] !== canonicalStayMutationPayloadV11225_(grid)) {
+    if (backup && !(legacyVerified && !state.hashes[kind]) &&
+        state.hashes[kind] !== canonicalStayMutationPayloadV11225_(grid)) {
       throw new Error('The Sheets backup could not be verified.');
     }
     (isCare ? careGrids : recordGrids)[kind] = grid;
