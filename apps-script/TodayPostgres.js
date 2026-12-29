@@ -85,10 +85,12 @@ function getTodayPostgres_() {
   var properties = PropertiesService.getScriptProperties();
   var password = properties.getProperty('PALZ_TODAY_POSTGRES_PASSWORD') || '';
   var fallback = {result:'success', source:'sheets'};
-  if (properties.getProperty('PALZ_TODAY_POSTGRES_ENABLED') !== 'true' || !/^[a-f0-9]{64}$/.test(password)) return properties.getProperty('PALZ_BOOKING_RECORDS_STORAGE') ? bookingRecordUnavailable_() : fallback;
   try {
     var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
     if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings','operations'],care:[]},bookingRecordToday_) : bookingRecordUnavailable_();
+    // The full records store has its own configuration and verified fallback.
+    // The retired Today cache credentials only apply to the standalone cache.
+    if (properties.getProperty('PALZ_TODAY_POSTGRES_ENABLED') !== 'true' || !/^[a-f0-9]{64}$/.test(password)) return fallback;
     var versions = todayPostgresVersions_(properties);
     var day = todayPostgresToday_();
     var snapshot = todayPostgresQuery_(password,

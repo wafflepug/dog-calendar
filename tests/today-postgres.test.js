@@ -47,8 +47,22 @@ function makeBackend({ enabled = true, mode = 'hit' } = {}) {
     }
   });
   vm.runInContext(backend, ctx);
-  return {calls, read: () => plain(ctx.getTodayPostgres_())};
+  return {ctx, calls, read: () => plain(ctx.getTodayPostgres_())};
 }
+
+test('Today uses the full records store even when the old cache is disabled', () => {
+  const {ctx,read,calls} = makeBackend({enabled:false});
+  const store = {mode:'postgres'};
+  ctx.bookingRecordsStore_ = () => store;
+  ctx.bookingRecordToday_ = () => {};
+  ctx.bookingRecordRead_ = (active,scope) => {
+    assert.equal(active,store);
+    assert.deepEqual(plain(scope),{records:['bookings','operations'],care:[]});
+    return {result:'success',source:'sheets',verified:true};
+  };
+  assert.equal(read().verified,true);
+  assert.deepEqual(calls,[]);
+});
 
 test('Today cache hits PostgreSQL and falls back when disabled or unavailable', () => {
   const hit = makeBackend();
