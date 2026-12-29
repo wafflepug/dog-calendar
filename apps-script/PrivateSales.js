@@ -80,9 +80,17 @@ function palzPrivateWorkbook_() {
 function privateSalesLedger_(request) {
   var spreadsheet = palzPrivateWorkbook_();
   var sheet = spreadsheet.getSheetByName('Palz_Private_Sales');
+  var active = PropertiesService.getScriptProperties().getProperty('PALZ_PRIVATE_SALES_STORAGE');
+  if (active) return salesPgLedger_(request, spreadsheet, sheet);
+  var rows = sheet && sheet.getLastRow() ? sheet.getDataRange().getValues() : [];
+  return privateSalesApply_(request, rows, function(pending) {
+    privateSalesAppend_(spreadsheet, sheet, pending);
+  });
+}
+
+function privateSalesApply_(request, rows, append) {
   var records = {}, changes = {};
-  if (sheet && sheet.getLastRow()) {
-    var rows = sheet.getDataRange().getValues();
+  if (rows.length) {
     if (JSON.stringify(rows[0]) !== JSON.stringify(PRIVATE_SALES_HEADERS_)) throw new Error('Sales ledger needs review.');
     rows.slice(1).forEach(function(row) {
       if (!careRoutineLogUuidValid_(row[0]) || !careRoutineLogUuidValid_(row[1]) || !careRoutineLogUuidValid_(row[2]) || changes[row[0] + ':' + row[2]]) throw new Error('Sales ledger needs review.');
@@ -122,16 +130,18 @@ function privateSalesLedger_(request) {
     pending.push([id, revision, request.changeId, new Date(), JSON.stringify(sale)]);
     records[id] = Object.assign({revision:revision}, sale);
   });
-  if (pending.length) {
-    if (!sheet) sheet = spreadsheet.insertSheet('Palz_Private_Sales');
-    if (!sheet.getLastRow()) sheet.appendRow(PRIVATE_SALES_HEADERS_);
-    var firstRow = sheet.getLastRow() + 1;
-    var requiredRows = firstRow + pending.length - 1;
-    if (requiredRows > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), requiredRows - sheet.getMaxRows());
-    sheet.getRange(firstRow, 1, pending.length, PRIVATE_SALES_HEADERS_.length).setValues(pending);
-    SpreadsheetApp.flush();
-  }
+  if (pending.length) append(pending);
   return {records:records};
+}
+
+function privateSalesAppend_(spreadsheet, sheet, pending) {
+  if (!sheet) sheet = spreadsheet.insertSheet('Palz_Private_Sales');
+  if (!sheet.getLastRow()) sheet.appendRow(PRIVATE_SALES_HEADERS_);
+  var firstRow = sheet.getLastRow() + 1;
+  var requiredRows = firstRow + pending.length - 1;
+  if (requiredRows > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), requiredRows - sheet.getMaxRows());
+  sheet.getRange(firstRow, 1, pending.length, PRIVATE_SALES_HEADERS_.length).setValues(pending);
+  SpreadsheetApp.flush();
 }
 
 function privateSalesResponse_(json) {
