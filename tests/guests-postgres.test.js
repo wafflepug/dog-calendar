@@ -126,6 +126,10 @@ test('Guests rejects unverified backups and stale responses without fetching raw
     response = {...snapshot,source,verified:true};
     assert.equal((await read()).source,source);
   }
+  response = {...snapshot,source:'sheets-review',bookingVerified:true,careVerified:false};
+  assert.equal((await read()).source,'sheets-review');
+  response.summaries = [{riskFlags:{}}];
+  await assert.rejects(read(),/could not be verified/);
   context.showBookingReadSource('Guests','sheets');
   assert.match(notice.textContent,/Verified Google Sheets backup/);
   context.showBookingReadSource('Guests','cached');

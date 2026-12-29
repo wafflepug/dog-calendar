@@ -1932,7 +1932,7 @@ function getGuestProfileDetail_(request) {
     resolution: { status: "resolved", method: method },
     dogName: record.dogName,
     updatedAt: record.updatedAt,
-    intakeAttributes: enrichGuestProfileFromIntake_(bookingSheet.getParent(), properties, identity, record.intakeAttributes || {}),
+    intakeAttributes: typeof bookingRecordView_ !== "undefined" && bookingRecordView_ && bookingRecordView_.limitedCare ? {} : enrichGuestProfileFromIntake_(bookingSheet.getParent(), properties, identity, record.intakeAttributes || {}),
     intakeAttributesSource: record.intakeAttributesSource || "",
     dogPhoto: record.dogPhoto || null,
     dogPhotoGallery: record.dogPhotoGallery || [],
@@ -2246,14 +2246,15 @@ function getGuestDirectoryPayload_(includeLaterArrivals) {
    * Full intake attributes, belongings descriptions and photo galleries
    * are fetched only when the user opens that dog's section.
    */
-  var summaries =
+  var limited = typeof bookingRecordView_ !== "undefined" && bookingRecordView_ && bookingRecordView_.limitedCare;
+  var summaries = limited ? [] :
     readBelongingsSummaryRecords_(
       getBelongingsSheetReadOnly_(),
       stayKeys,
       rows
     );
 
-  var digitalIntakes =
+  var digitalIntakes = limited ? [] :
     getIntakeStatusRecords_(
       stayKeys,
       summaries,
@@ -2261,7 +2262,7 @@ function getGuestDirectoryPayload_(includeLaterArrivals) {
       bookings.map(function(booking) { return booking.stayId; })
     );
 
-  var legacyIntakes =
+  var legacyIntakes = limited ? [] :
     getLegacyIntakeStatusRecords_(
       stayKeys,
       rows
@@ -2671,7 +2672,7 @@ function getPastGuestDirectoryPayload_(data) {
       }
     );
 
-  var summaries =
+  var summaries = typeof bookingRecordView_ !== "undefined" && bookingRecordView_ && bookingRecordView_.limitedCare ? [] :
     readBelongingsSummaryRecords_(
       getBelongingsSheetReadOnly_(),
       stayKeys,
