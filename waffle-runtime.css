@@ -3994,6 +3994,26 @@ html body #customBookingModal #saveModalBtn {
   outline-offset: 2px;
 }
 
+/* Reserve space for the footer so keyboard focus stays inside the scrollable body. */
+body[data-waffle-page="directory"] #v11113StayDatesModal > .v11113-stay-dates-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+body[data-waffle-page="directory"] #v11113StayDatesModal .care-stay-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scroll-padding-block: 8px;
+}
+body[data-waffle-page="directory"] #v11113StayDatesModal .care-stay-dialog-body input {
+  scroll-margin-block: 8px;
+}
+body[data-waffle-page="directory"] #v11113StayDatesModal .v11113-stay-dates-actions {
+  position: static;
+  flex: none;
+}
+
 /* Keep stay actions outside the scrolling content when the phone viewport shrinks. */
 @media (max-width:820px) {
   #v11113StayDatesModal > .v11113-stay-dates-card,

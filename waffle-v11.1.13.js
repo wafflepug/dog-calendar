@@ -62,15 +62,15 @@
     modal.hidden = true;
     modal.innerHTML = `
       <div class="v108-modal-card v11113-stay-dates-card" role="dialog" aria-modal="true" aria-labelledby="v11113StayDatesTitle">
-        <div class="v108-modal-head v11113-sticky-head">
-          <div>
-            <small>STAY DATES</small>
-            <h3 id="v11113StayDatesTitle">📅 Edit Stay Dates</h3>
-            <p data-v11113-stay-dates-copy>Update this boarding stay.</p>
-          </div>
-          <button type="button" data-v11113-stay-dates-close aria-label="Close">×</button>
-        </div>
         <div class="care-stay-dialog-body">
+          <div class="v108-modal-head v11113-sticky-head">
+            <div>
+              <small>STAY DATES</small>
+              <h3 id="v11113StayDatesTitle">📅 Edit Stay Dates</h3>
+              <p data-v11113-stay-dates-copy>Update this boarding stay.</p>
+            </div>
+            <button type="button" data-v11113-stay-dates-close aria-label="Close">×</button>
+          </div>
           <div class="palz-booking-original" data-original-booking>
             <strong>Original booking</strong>
             <span data-original-booking-details></span>
@@ -117,6 +117,15 @@
     });
     modal.querySelector('[data-v11113-stay-dates-save]')?.addEventListener('click', saveStayDates);
     modal.querySelector('[data-v11113-extra-days]').addEventListener('input', () => updateExtensionPreview(modal));
+    // WebKit may leave the bottom of a focused date field under the footer.
+    const body = modal.querySelector('.care-stay-dialog-body');
+    body.addEventListener('focusin', event => {
+      const field = event.target;
+      if (!field.matches('input')) return;
+      const bottom = body.getBoundingClientRect().bottom;
+      const overlap = field.getBoundingClientRect().bottom - bottom;
+      if (overlap > 0) body.scrollTop += overlap + 8;
+    });
     modal.addEventListener('input', event => {
       if (event.target.matches('[data-v11113-start-date], [data-v11113-end-date], [data-v11113-extra-days]')) updateOriginalBookingChanges(modal);
     });
