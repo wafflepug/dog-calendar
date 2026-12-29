@@ -13,14 +13,14 @@ const slice = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app
 const constant = name => slice(`const ${name}`, '];') + '];';
 const safetyFlags = constant('CARE_SAFETY_FLAGS');
 const intakeGroups = constant('INTAKE_ATTRIBUTE_UI_GROUPS');
-const profileTabs = constant('DIRECTORY_PROFILE_SECONDARY_TABS');
+const profileTabs = slice('const DIRECTORY_PROFILE_SECONDARY_TABS', 'const DIRECTORY_PROFILE_OPTIONAL_FIELDS');
 const optionalEditorFields = slice('const DIRECTORY_PROFILE_OPTIONAL_FIELDS', 'let careRiskRecordsCache');
 const categorySummary = slice('function directoryCareCategorySummary', 'function renderDirectoryIntakeAttributes');
 const intakeControls = slice('function intakeAttributeControlHtml', 'function renderDirectoryIntakeAttributes');
 const intakeRenderer = slice('function renderDirectoryIntakeAttributes', 'function renderDirectoryCareProfile');
 const sectionState = slice('const directoryCareSectionChoices = new Map();', 'async function openDirectoryGuestProfile');
 const editRuntime = slice('function directoryProfileEditKey(card)', 'function setDirectoryProfileEditMode(');
-const phoneNormalizer = app.slice(app.indexOf('function normalizeDirectoryPhoneForTel('), app.indexOf('function getDirectoryCareBriefFreshness('));
+const phoneNormalizer = app.slice(0, app.indexOf('const WAFFLE_PAGE =')) + app.slice(app.indexOf('function normalizeDirectoryPhoneForTel('), app.indexOf('function getDirectoryCareBriefFreshness('));
 const production = `${phoneNormalizer}\n${safetyFlags}\n${intakeGroups}\n${profileTabs}\n${optionalEditorFields}\nconst directoryProfileEditDrafts = new Map();\nconst careRiskRecordsCache = {};\nconst directorySafetyReadFailures = new Set();\nconst directorySummaryRecordsCache = {};\nconst belongingsRecordsCache = {};\nfunction escapeDashboardHtml(value){return String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[ch]));}\n${editRuntime}\n${sectionState}\n${categorySummary}\n${intakeControls}\n${intakeRenderer}\nfunction renderDirectoryCareProfile(){}\nwindow.renderDirectoryIntakeAttributes = renderDirectoryIntakeAttributes;\nwindow.seedDraft = card => { const initial = collectDirectoryProfileEditValues(card); directoryProfileEditDrafts.set(directoryProfileEditKey(card), { initial, values: { ...initial }, identity: getDirectoryProfileEditIdentity(card), initialized: true, conflict: false, failed: false, saving: false }); };\nwindow.captureDraft = control => handleDirectoryProfileEditInput({ target: control });`;
 
 function fixture(theme, width) {

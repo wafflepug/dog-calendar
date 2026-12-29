@@ -99,7 +99,7 @@ async function installContinuityFixture(page) {
 
 test('background refresh keeps visible guest cards until replacement data arrives', async ({ page, baseURL }) => {
   const fixture = await installContinuityFixture(page);
-  await page.goto(`${baseURL}/directory.html`);
+  await page.goto(`${baseURL}/directory.html`, {waitUntil:'domcontentloaded'});
   const dashboard = page.locator('.directory-dashboard-fused');
   const guest = page.locator('#directory-grid [data-open-directory-profile]');
   await expect(dashboard).toHaveAttribute('data-directory-roster-load-state', 'success');

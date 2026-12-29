@@ -185,15 +185,15 @@ test.describe('Care mobile spatial tab navigation', () => {
       const cardMarkup = await card.evaluate(element => element.innerHTML.slice(0, 2400));
       expect(await identity.count(), `Active past card markup: ${cardMarkup}`).toBe(1);
       await expect(identity).toBeVisible();
-      await expect(card.locator('.v1082-past-dog-id')).toHaveText('Dog ID #00017');
-      await expect(card.locator('.directory-card-identity')).toContainText('2 Oct – 6 Oct');
+      await expect(identity.locator('.directory-dog-id')).toHaveText('Dog ID #00017');
+      await expect(identity.locator('.directory-profile-stay-dates span')).toHaveText(['Check-in 2 Oct','Check-out 6 Oct']);
       await expect(card.locator('.v1082-past-checkout-date')).toContainText('Checked out 4 Oct');
       await expect(card.locator('.v1082-past-status')).toHaveText('Checked out');
       await expect(card.locator('.directory-card-identity .directory-dog-name-btn')).toHaveText('Milo Longtail');
 
-      const nav = card.locator('.v11160-desktop-tabs');
-      const overview = nav.locator('[data-v11160-tab="profile"]');
-      const history = nav.locator('[data-v11160-tab="history"]');
+      const nav = card.locator('[data-care-profile-segments]');
+      const overview = nav.getByRole('button', {name:'Overview'});
+      const activity = nav.getByRole('button', {name:'Activity'});
       // Startup diagnostics can settle during focus changes. Count the lazy
       // destination panel reads; the isolated navigation fixture above also
       // verifies every read and draft while exercising activation.
@@ -201,16 +201,12 @@ test.describe('Care mobile spatial tab navigation', () => {
       const readsBefore = panelReads().length;
       await overview.focus();
       await page.keyboard.press('ArrowDown');
-      if (width <= 768) {
-        await expect(history).toBeFocused();
-        await expect(history).toHaveAttribute('aria-selected', 'false');
-        await page.keyboard.press('ArrowUp');
-        await expect(overview).toBeFocused();
-      } else {
-        await expect(overview).toBeFocused();
-      }
+      await expect(activity).toBeFocused();
+      await expect(activity).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('ArrowUp');
+      await expect(overview).toBeFocused();
       expect(panelReads()).toHaveLength(readsBefore);
-      await expect(overview).toHaveAttribute('aria-selected', 'true');
+      await expect(overview).toHaveAttribute('aria-pressed', 'true');
 
       if (browserName === 'chromium' && process.env.WAFFLE_CAPTURE_UI_EVIDENCE === '1' && width === 390) {
         await card.screenshot({ path: path.join(evidenceDir, 'care-past-identity-phone-390.png') });
@@ -219,10 +215,10 @@ test.describe('Care mobile spatial tab navigation', () => {
         await card.screenshot({ path: path.join(evidenceDir, 'care-past-identity-desktop-1440.png') });
       }
 
-      await nav.locator('[data-v11160-tab="belongings"]').click();
+      await nav.getByRole('button', {name:'Belongings'}).click();
       await expect(card.locator('.belongings-summary-empty')).toHaveText('No items were saved for this visit.');
       await expect(card.locator('.belongings-photo-empty')).toContainText('No belongings photos were saved for this visit.');
-      await expect(card.locator('[data-save-belongings]')).toBeHidden();
+      await expect(card.locator('[data-save-belongings]:visible')).toHaveCount(0);
       expect(await card.locator('[data-belongings-item-description]').evaluateAll(inputs => inputs.every(input => input.disabled))).toBeTruthy();
 
       await page.locator('#directoryBackToGuestsBtn').click();

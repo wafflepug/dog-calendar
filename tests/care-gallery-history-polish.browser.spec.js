@@ -33,7 +33,7 @@ const history = {
 
 async function installReadOnlyFixture(page) {
   const actionReads = [];
-  await page.clock.install({ time: new Date('2026-10-14T12:00:00Z') });
+  await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') });
   await page.route('**/*', async route => {
     const request = route.request();
     const url = request.url();
@@ -65,7 +65,7 @@ async function installReadOnlyFixture(page) {
       } };
       if (action === 'get_dog_history') response = { result: 'success', history };
       if (callback) return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` });
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await fixtureRosterResponse(page, url, response)) });
     }
     if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') {
       const type = request.resourceType();
@@ -82,15 +82,16 @@ test('selected Care keeps gallery group state and organizes history by visit sta
   const actionReads = await installReadOnlyFixture(page);
   await page.goto(`${baseURL}/directory.html?galleryHistoryPolish=1`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
-  await page.locator('[data-v1082-stay-tab="past"]').click();
-  const card = page.locator('.directory-card[data-directory-stay-key]');
+  const card = page.locator('#directory-grid .directory-card[data-directory-stay-key]');
   await expect(card).toHaveCount(1);
   await expect.poll(() => actionReads.filter(item => ['get_guest_belongings', 'get_dog_history'].includes(item.action)).length).toBe(0);
+  await expect(card.locator('[data-open-directory-profile]')).toBeVisible();
+  await expect.poll(() => actionReads.some(item => item.action === 'get_guest_directory')).toBe(true);
   await openGuestProfile(card.locator('[data-open-directory-profile]'));
   const profile = page.locator('.directory-card.is-profile-active');
-  const nav = profile.locator('.v11160-desktop-tabs');
-  const mediaTab = nav.locator('[data-v11160-tab="media"]');
-  await mediaTab.click();
+  const nav = profile.locator('[data-care-profile-segments]');
+  await profile.locator('[data-care-photo-options] > summary').click();
+  await profile.locator('[data-care-view-stay-photos]').click();
   const media = profile.locator('[data-v110-media-host]');
   await expect(media.locator('.v110-media-section')).toHaveCount(3);
   await expect(media.locator('.v110-media-heading h4')).toHaveText('Photos');
@@ -154,7 +155,7 @@ test('selected Care keeps gallery group state and organizes history by visit sta
   await expect(groupButtons.nth(0)).toBeFocused();
   await expect(groupButtons.nth(2)).toHaveAttribute('aria-expanded', 'true');
   await expect(media.locator('.v110-media-count')).toHaveText(['1', '1', '0']);
-  const historyTab = nav.locator('[data-v11160-tab="history"]');
+  const historyTab = nav.locator('[data-care-profile-segment-button="records"]');
   await historyTab.focus();
   await page.evaluate(() => window.v110RenderMedia(document.querySelector('.directory-card.is-profile-active'), { dogPhotoGallery: [{ id: 'profile-1', label: 'Profile portrait', previewUrl: 'https://photos.test/profile.jpg' }], stayPhotos: [{ id: 'stay-1', label: 'Playtime', previewUrl: 'https://photos.test/stay.jpg' }], photos: [] }));
   await expect(historyTab).toBeFocused();

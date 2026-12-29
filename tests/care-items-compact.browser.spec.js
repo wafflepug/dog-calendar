@@ -96,9 +96,7 @@ async function openBelongings(page, baseURL, fixture, width = 390, theme = 'ligh
   const card = page.locator('.directory-card[data-directory-dog-name="Milo"]');
   await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
-  const belongingsTab = card.locator('[data-v11160-tab="belongings"]');
-  if (await belongingsTab.count()) await belongingsTab.click();
-  else await card.locator('[data-directory-main-tab="belongings"]').click();
+  await card.getByRole('button',{name:'Belongings', exact:true}).click();
   await expect(card.locator('[data-directory-detail="belongings"]')).toHaveAttribute('data-detail-loaded', 'true');
   await expect(card.locator('[data-belongings-summary]')).toBeVisible();
   return { card, host: card.locator('[data-directory-belongings]') };

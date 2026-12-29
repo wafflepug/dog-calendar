@@ -241,6 +241,9 @@ function bookingRecordRecoverPending_(props,store) {
     throw new Error('The pending booking revision has an unexpected predecessor.');
   }
   bookingRecordCompare_(store,tables);
+  var verified = {};
+  Object.keys(latest).forEach(function(kind){verified[kind] = latest[kind].grid;});
+  bookingRecordPublishProofs_(props,BOOKING_RECORDS_KEY_,bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch),verified);
   touchWaffleDataVersion_('directory');
   touchWaffleDataVersion_('calendar');
   // Keep the parent save recoverable even if the process stops between the
@@ -386,10 +389,16 @@ function bookingRecordWrite_(kind,sheet,row,changes,fromForm,mutationId) {
   }
   bookingRecordValidate_(kind,grid);
   if (JSON.stringify(grid) === JSON.stringify(current)) return;
+  var proofState = bookingRecordSeedProofs_(props,store);
+  var care = carePgSettings_('records');
+  if (care.mode === 'postgres') bookingRecordSeedProofs_(props,store,care);
   var plan = bookingRecordCommit_(store,kind,grid,{type:type,row:row,
     before:canonicalStayMutationPayloadV11225_(current),prior:prior.id,mutationId:String(mutationId || '')},props,
     canDelta ? (prior.depth || 0)+1 : 0);
   bookingRecordProject_(sheet,plan);
+  var verified = {};
+  verified[kind] = grid;
+  bookingRecordPublishProofs_(props,BOOKING_RECORDS_KEY_,proofState,verified);
   props.deleteProperty(pendingKey);
 }
 
@@ -451,6 +460,7 @@ function cutoverLiveBookingRecordsPostgres() {
     touchWaffleDataVersion_("directory");
     touchWaffleDataVersion_("calendar");
     props.setProperty(BOOKING_RECORDS_KEY_,JSON.stringify(store));
+    bookingRecordPublishProofs_(props,BOOKING_RECORDS_KEY_,bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch),grids);
     var result = {mode:'postgres',source:baseline,readers:readers,rollbackReady:true};
     console.log(JSON.stringify(result));
     return result;
@@ -492,7 +502,7 @@ function bookingRecordScope_(scope) {
 
 function bookingRecordSnapshot_(store,scope,backup) {
   var grids = {}, targets = {};
-  var latest = backup ? null : bookingRecordLatest_(store,scope.records);
+  var latest = backup || !scope.records.length ? null : bookingRecordLatest_(store,scope.records);
   var tables = backup ? bookingRecordTables_() : null;
   scope.records.forEach(function(kind) {
     if (backup) {
@@ -584,6 +594,38 @@ function bookingRecordViewFor_(store,includeCare,snapshot) {
   return book;
 }
 
+// Store only hashes. A proof belongs to one storage epoch and committed generation.
+// Reads can seed missing proofs, but a verified write publishes its own proof
+// before releasing the pending fence, even when no client has read the result.
+function bookingRecordProofState_(props,key,epoch) {
+  var revision = props.getProperty(key+'_REVISION');
+  var raw = props.getProperty(key+'_TABLE_PROOFS');
+  var state = raw && JSON.parse(raw);
+  if (state && state.epoch === epoch && state.revision === revision) return state;
+  return {epoch:epoch,revision:revision,hashes:{}};
+}
+
+function bookingRecordPublishProofs_(props,key,state,grids) {
+  state.revision = props.getProperty(key+'_REVISION');
+  Object.keys(grids).forEach(function(kind) {
+    state.hashes[kind] = canonicalStayMutationPayloadV11225_(grids[kind]);
+  });
+  var proof = JSON.stringify(state);
+  if (props.getProperty(key+'_TABLE_PROOFS') !== proof) props.setProperty(key+'_TABLE_PROOFS',proof);
+}
+
+function bookingRecordSeedProofs_(props,store,care) {
+  var key = care ? care.key : BOOKING_RECORDS_KEY_;
+  var state = bookingRecordProofState_(props,key,(care || store).epoch);
+  var kinds = care ? ['care','intake','legacy'] : Object.keys(store.targets);
+  if (kinds.some(function(kind){return !state.hashes[kind];})) {
+    var scope = care ? {records:[],care:kinds} : {records:kinds,care:[]};
+    var snapshot = bookingRecordSnapshot_(store,scope,false);
+    bookingRecordPublishProofs_(props,key,state,snapshot.grids);
+  }
+  return state;
+}
+
 function bookingRecordRead_(store,includeCare,build) {
   var props = PropertiesService.getScriptProperties(), scope = bookingRecordScope_(includeCare);
   function version() {
@@ -596,22 +638,46 @@ function bookingRecordRead_(store,includeCare,build) {
       scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE_REVISION'),todayPostgresVersions_(props)]);
   }
   var baseline = version(), previous = bookingRecordView_, backup = false;
-  var proofKey = BOOKING_RECORDS_KEY_+'_PROOF_'+scope.records.concat(scope.care).join('_');
+  var records = bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch);
+  var care = scope.care.length ? carePgSettings_('records') : null;
+  var details = care && bookingRecordProofState_(props,care.key,care.epoch);
   var snapshot;
   try { snapshot = bookingRecordSnapshot_(store,scope,false); }
   catch (error) {
-    // Only the exact generation previously read from PostgreSQL is eligible.
-    if (!error.backupEligible || !props.getProperty(proofKey)) throw error;
+    // Only the exact generation verified against PostgreSQL is eligible.
+    if (!error.backupEligible) throw error;
     snapshot = bookingRecordSnapshot_(store,scope,true);
     backup = true;
   }
-  var proof = canonicalStayMutationPayloadV11225_([baseline,snapshot]);
-  if (backup && props.getProperty(proofKey) !== proof) throw new Error('The Sheets backup could not be verified.');
+  var recordGrids = {}, careGrids = {};
+  Object.keys(snapshot.grids).forEach(function(kind) {
+    var isCare = scope.care.includes(kind);
+    var state = isCare ? details : records;
+    var grid = snapshot.grids[kind];
+    if (backup && state.hashes[kind] !== canonicalStayMutationPayloadV11225_(grid)) {
+      throw new Error('The Sheets backup could not be verified.');
+    }
+    (isCare ? careGrids : recordGrids)[kind] = grid;
+  });
   try {
     bookingRecordView_ = bookingRecordViewFor_(store,scope,snapshot);
     var result = build();
     if (baseline !== version()) throw new Error('Records changed during the read.');
-    if (!backup && props.getProperty(proofKey) !== proof) props.setProperty(proofKey,proof);
+    // Never let a slow reader replace a newer save's proof. Once seeded,
+    // only the writer advances the hashes for a committed generation.
+    var missingProof = Object.keys(snapshot.grids).some(function(kind) {
+      return !(scope.care.includes(kind) ? details : records).hashes[kind];
+    });
+    if (!backup && missingProof) {
+      var lock = LockService.getScriptLock();
+      if (lock.tryLock(1)) {
+        try {
+          if (baseline !== version()) throw new Error('Records changed during the read.');
+          bookingRecordPublishProofs_(props,BOOKING_RECORDS_KEY_,records,recordGrids);
+          if (care) bookingRecordPublishProofs_(props,care.key,details,careGrids);
+        } finally {lock.releaseLock();}
+      }
+    }
     if (result && result.result === 'success') {
       result.source = backup ? 'sheets' : 'postgres';
       result.verified = true;

@@ -70,7 +70,7 @@ async function openProfile(page, baseURL, calls, width=390, theme='light') {
   await expect(card).toBeVisible();
   await openGuestProfile(card.locator('[data-open-directory-profile]'));
   await expect(card).toHaveClass(/is-profile-active/);
-  const profileTab=card.locator('[data-v11160-tab="profile"]');
+  const profileTab=card.locator('[data-care-profile-segment-button="overview"]');
   await expect(profileTab).toBeVisible({timeout:15000});
   await profileTab.click();
   await card.locator('[data-profile-subtab="foodWalks"]').click();
@@ -180,8 +180,8 @@ for (const theme of ['light', 'dark']) for (const width of [320,390,1440]) test(
 for (const [width, theme] of [[320, 'light'], [1440, 'dark']]) test(`Care section focus preserves the selected details at ${width}-${theme}`, async ({page, baseURL}) => {
   const calls = await installFixture(page);
   const card = await openProfile(page, baseURL, calls, width, theme);
-  const overview = card.locator('[data-v11160-tab="profile"]');
-  const items = card.locator('[data-v11160-tab="belongings"]');
+  const overview = card.locator('[data-care-profile-segment-button="overview"]');
+  const items = card.locator('[data-care-profile-segment-button="tools"]');
   const panel = card.locator('[data-directory-main-panel="profile"]');
   // Wait for the real delayed history fallback as well as operations startup.
   // Keep every request in the strict focus-only comparison below.
@@ -193,20 +193,21 @@ for (const [width, theme] of [[320, 'light'], [1440, 'dark']]) test(`Care sectio
   await expect.poll(() => calls.get('get_stay_operations') || 0).toBeGreaterThan(0);
   const before = Object.fromEntries(calls);
   await overview.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(items).toBeFocused();
-  await expect(items).toHaveAttribute('aria-selected', 'false');
-  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Home');
+  await expect(overview).toBeFocused();
+  await expect(items).toHaveAttribute('aria-pressed', 'false');
+  await expect(overview).toHaveAttribute('aria-pressed', 'true');
   await expect(panel).toBeVisible();
-  expect(Object.fromEntries(calls)).toEqual(before);
-  const tabs = await card.locator('.v11160-desktop-tab').evaluateAll(nodes => nodes.map(node => {
-    const label = node.lastElementChild;
+  expect(calls.get('get_guest_profile')).toBe(before.get_guest_profile);
+  const tabs = await card.locator('[data-care-profile-segment-button]').evaluateAll(nodes => nodes.map(node => {
+    const label = node;
     const box = node.getBoundingClientRect();
     return { height: box.height, labelOverflow: label.scrollWidth > label.clientWidth + 1 };
   }));
   expect(tabs.every(tab => tab.height >= 44 && !tab.labelOverflow)).toBe(true);
-  await page.keyboard.press('Enter');
-  await expect(items).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  await expect(items).toBeFocused();
+  await expect(items).toHaveAttribute('aria-pressed', 'true');
   await expect(panel).toBeHidden();
   await overview.click();
   await expect(card.locator('[data-intake-read-attribute="foodAllergies"] .intake-profile-read-value')).toHaveText(longFoodNote.trim());

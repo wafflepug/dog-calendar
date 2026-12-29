@@ -12,8 +12,7 @@ test('same-name roster operations expose the exact public guest context without 
   const second=page.locator(`#directory-grid [data-directory-stay-id="${bookings[1].stayId}"]`);
   await expect(first.locator('[data-v11217-roster-checkin]')).toHaveAccessibleName('Check-in Milo, Dog ID #00017, owner Alex, booked 18 Oct 2026 to 20 Oct 2026');
   await expect(second.locator('[data-v11217-roster-checkin]')).toHaveAccessibleName('Check-in Milo, Dog ID #00018, owner Bea, booked 18 Oct 2026 to 18 Oct 2026');
-  await first.locator('.v11217-roster-more-actions summary').click();
-  await expect(first.locator('.v11217-roster-more-actions [data-v11217-early-checkout]')).toHaveAccessibleName('Record early checkout for Milo, Dog ID #00017, owner Alex, booked 18 Oct 2026 to 20 Oct 2026');
+  await expect(second.locator('[data-v11217-roster-checkout]')).toHaveAccessibleName('Check-out Milo, Dog ID #00018, owner Bea, booked 18 Oct 2026 to 18 Oct 2026');
   expect(fixture.reads.filter(action=>action==='get_guest_profile')).toHaveLength(0);
 });
 
@@ -87,14 +86,11 @@ test('Care owner contact, filtered counts and verified check-in preserve the nex
   await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true'&&window.WAFFLE_CARE_ROSTER_FOCUS);
   const first=page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
   const second=page.locator(`#directory-grid [data-directory-stay-id="${bookings[1].stayId}"]`);
-  const more=first.locator('.v11217-roster-more-actions');
-  await more.locator('summary').click();
-  const call=more.locator('[data-v11217-roster-owner-call]');
+  const call=first.locator('[data-v11217-roster-owner-call]');
   await expect(call).toHaveAttribute('href','tel:+61400123456');
-  await expect(call).toContainText('Call owner');
-  await expect(call).toHaveAccessibleName(/#00017/);
+  await expect(call).toContainText('Call Owner');
+  await expect(call).toHaveAccessibleName(/Alex.*Milo/);
   expect(await call.evaluate(node=>node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
-  await more.locator('summary').click();
   const focus=page.locator('[data-care-roster-focus]');
   await focus.locator('summary').click();
   await focus.locator('[data-focus-mode="arriving"]').click();
@@ -176,7 +172,7 @@ test('Care long handover previews and inline discard choices remain readable abo
   await sameDay.locator('[data-v11217-roster-checkout]').click();await expect(saved).toBeHidden();await expect(note).toHaveValue('');
   await modal.locator('[data-v11217-guided-close]').last().click();
   const ongoing=page.locator(`#directory-grid [data-directory-stay-id="${bookings[0].stayId}"]`);
-  await ongoing.locator('.v11217-roster-more-actions summary').click();await ongoing.locator('.v11217-roster-more-actions [data-v11217-early-checkout]').click();
+  await ongoing.locator('[data-v11217-early-checkout]').click();
   const early=page.locator('#v11217EarlyCheckoutModal');await early.locator('[data-v11217-note]').fill('Keep this early pickup draft.');
   await early.locator('[data-v11217-close]').last().click();
   const earlyKeep=early.locator('[data-v11217-discard-keep]');await expect(earlyKeep).toBeVisible();

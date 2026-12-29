@@ -520,7 +520,7 @@ test('Care quick actions stay compact, truthful and bound to the selected stay',
 test('compact freshness preserves every source state, exact details and stable disclosure DOM',async({page})=>{
   const source=fs.readFileSync(path.join(__dirname,'../waffle-app.js'),'utf8');
   const getter=source.slice(source.indexOf('    function getDirectoryCareBriefFreshness('),source.indexOf('    function mergeDirectoryCareRecordWithServerTimestamp('));
-  const setters=source.slice(source.indexOf('    const directorySummaryHtmlState ='),source.indexOf('    function renderDirectoryCareBrief('));
+  const setters=source.slice(0, source.indexOf('const WAFFLE_PAGE =')) + source.slice(source.indexOf('    const directorySummaryHtmlState ='),source.indexOf('    function renderDirectoryCareBrief('));
   const renderStart=source.indexOf('    function renderDirectoryCareBrief(');
   const block=source.slice(source.indexOf('        if (freshnessHost) {',renderStart),source.indexOf('        if (callActionHost) {',renderStart));
   expect(block).toContain('compactFreshness');

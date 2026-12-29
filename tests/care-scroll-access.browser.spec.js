@@ -25,12 +25,11 @@ async function installReadOnlyFixture(page, options = {}) {
     }
     if (url.includes('cdn.jsdelivr.net') && url.includes('fullcalendar')) return route.fulfill({ status: 200, contentType: 'application/javascript', body: fullCalendar });
     if (new URL(url).pathname.endsWith('/waffle-app.js')) {
-      const response = await route.fetch();
-      const source = await response.text();
+      const source = fs.readFileSync(path.join(__dirname, '..', 'waffle-app.js'), 'utf8');
       const marker = 'function renderDirectoryIntakeAttributes(card, record) {';
       if (!source.includes(marker)) throw new Error('Could not instrument renderDirectoryIntakeAttributes in fixture source');
       const instrumented = source.replace(marker, `${marker}\n        window.__careCategoryRenderCalls?.push({ time: performance.now(), stack: new Error().stack });`);
-      return route.fulfill({ response, body: instrumented });
+      return route.fulfill({ status: 200, contentType: 'application/javascript', body: instrumented });
     }
     if (url.includes('script.google')) {
       const resolved = resolveFixtureAction({ method: request.method(), url });
@@ -54,7 +53,7 @@ async function installReadOnlyFixture(page, options = {}) {
           : { result: 'success', history: { dogId: payload.dogId, dogNumber: '17', stayCount: 1, owners: [{ ownerName: 'Alexandria Peterson-Smith', phone: '0400123456' }], previousStays: [{ startDate: '2026-08-01', endDate: '2026-08-05', breed: 'Border Collie', bookingType: 'Boarding', ownerName: 'Alexandria Peterson-Smith', phone: '0400123456', notes: 'Older care notes for this exact dog.' }] } };
       }
       if (callback) return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` });
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await fixtureRosterResponse(page, url, response)) });
     }
     if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#ddd"/></svg>' });
     return route.continue();
@@ -187,10 +186,10 @@ for (const [name, viewport, colorScheme, reducedMotion] of [
     await expect(profile).toHaveAttribute('data-directory-stay-key', /a very long dog name that wraps cleanly\|2026-09-17\|2026-09-22/);
     await expect(profile.locator('[data-care-brief-freshness]')).toHaveAttribute('data-state', 'fresh');
     const careBrief = profile.locator('[data-directory-care-brief]');
-    const sectionNav = profile.locator('.v11160-desktop-tabs');
-    const handover = careBrief.getByRole('button', { name: 'Update handover' });
+    const sectionNav = profile.locator('[data-care-profile-segments]');
+    const handover = careBrief.getByRole('button', { name: 'Edit pet notes' });
 
-    await expect(careBrief.locator('.directory-care-more-actions-list')).toBeVisible();
+    await expect(sectionNav).toBeVisible();
     await expect(handover).toBeVisible();
     await handover.click();
     const expectedScrollBehavior = viewport.width <= 768 || reducedMotion === 'reduce' ? 'auto' : 'smooth';
@@ -198,13 +197,13 @@ for (const [name, viewport, colorScheme, reducedMotion] of [
     await expect(page.locator('#guestDetailEditTextarea')).toHaveValue(booking.notes);
     await page.locator('#cancelGuestDetailEdit').click();
 
-    const historyTab = sectionNav.locator('[data-v11160-tab="history"]');
+    const historyTab = sectionNav.locator('[data-care-profile-segment-button="records"]');
     await settlePointerTargetAfterScroll(page, historyTab);
     await historyTab.click();
     const historyHost = profile.locator('[data-v108-history]');
     await expect(historyHost.locator('.v108-stay-history')).toContainText('Aug');
     await expect(historyHost).toContainText('Dog ID #00017');
-    await sectionNav.locator('[data-v11160-tab="profile"]').click();
+    await sectionNav.locator('[data-care-profile-segment-button="overview"]').click();
     const healthHome = profile.locator('[data-profile-subtab="healthHome"]');
     await settlePointerTargetAfterScroll(page, healthHome);
     if (await healthHome.getAttribute('aria-expanded') === 'true') {
@@ -236,8 +235,7 @@ for (const [name, viewport, colorScheme, reducedMotion] of [
     const detailReadActions = ['get_guest_profile', 'get_guest_belongings', 'get_dog_history', 'get_dog_master_profile'];
     const detailReadsBeforeLateHandover = actionReads.filter(action => detailReadActions.includes(action));
 
-    const moreTools = careBrief.locator('.directory-care-more-actions');
-    if (!await moreTools.evaluate(element => element.open)) await moreTools.locator(':scope > summary').click();
+    await settlePointerTargetAfterScroll(page, handover);
     await handover.click();
     await expect(page.locator('#guestDetailEditModal')).toHaveClass(/open/);
     await expect(page.locator('#guestDetailEditTitle')).toContainText('Edit Handover note');

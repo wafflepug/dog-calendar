@@ -86,7 +86,7 @@ test('Care guest cards show identity, dates, status and urgent flags without ove
       for (const label of ['Medication', 'Food allergy', 'Escape risk', 'Intake missing']) await expect(tile.locator('.v1118-care-signal', { hasText: label })).toBeVisible();
       const primary = card.locator('[data-v11217-roster-checkin]');
       await expect(primary).toBeVisible();
-      await expect(card.locator('.care-roster-primary-action > button')).toHaveCount(1);
+      await expect(card.locator('.care-roster-primary-action > button:visible')).toHaveCount(1);
       await expect(card.locator('.care-roster-handover-actions [data-v11217-early-checkout]')).toHaveCount(0);
       const actionBounds = await primary.boundingBox();
       expect(actionBounds.height).toBeGreaterThanOrEqual(44);

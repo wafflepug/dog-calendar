@@ -11138,41 +11138,58 @@ registerWaffleServiceWorker();
         window.WAFFLE_CARE_SITTER_SUMMARY?.syncCard?.(card);
     }
 
-    const arrivalIntakeFocus = new WeakMap();
+    const arrivalTargetFocus = new WeakMap();
 
     function focusArrivalIntake(card, section) {
         const intake = section?.querySelector('[data-directory-intake]');
         if (!intake) return null;
-        const root = document.documentElement;
-        const identity = getDirectoryProfileReadIdentity(card).cacheKey;
+
         const action = () => card.querySelector('[data-care-owner-link-group]:not([hidden]) [data-p4-dir="owner"]:not(:disabled)');
         const fallback = () => intake.querySelector(
             '[data-create-intake-link]:not(:disabled), [data-care-intake-pdf-link], [data-care-record-retry="intake"]:not(:disabled)'
         );
+        intake.tabIndex = -1;
+        return focusArrivalTarget(card, 'records', () => action() || fallback() || intake);
+    }
+
+    // The handover fields can mount after the profile or become enabled
+    // after its data arrives. Keep the exact stay in view during hydration.
+    function arrivalHandoverTarget(card) {
+        const handover = card.querySelector('[data-sitter-handover]');
+        if (!handover) return null;
+        const fields = [...handover.querySelectorAll('input[type="time"]')].filter(field => !field.closest('[hidden]') && !field.disabled);
+        const field = fields.find(field => !field.value) || fields[0];
+        const touchControl = field?.closest('.sitter-time-field')?.querySelector('.sitter-touch-time');
+        if (!field) handover.tabIndex = -1;
+        return touchControl?.getClientRects().length ? touchControl : field || handover;
+    }
+
+    function focusArrivalTarget(card, segment, resolveTarget) {
+        const root = document.documentElement;
+        const identity = getDirectoryProfileReadIdentity(card).cacheKey;
         const visible = node => node?.getClientRects().length && getComputedStyle(node).visibility === 'visible';
 
-        arrivalIntakeFocus.get(card)?.abort();
+        arrivalTargetFocus.get(card)?.abort();
         const focusScope = new AbortController();
-        arrivalIntakeFocus.set(card, focusScope);
-        intake.tabIndex = -1;
+        arrivalTargetFocus.set(card, focusScope);
         let frame = 0;
         let placed = document.activeElement;
         const schedule = () => {
             if (frame) return;
             frame = requestAnimationFrame(() => {
                 frame = 0;
-                if (!card.classList.contains('is-profile-active') || !intake.isConnected ||
+                if (!card.classList.contains('is-profile-active') || !card.isConnected ||
                     getDirectoryProfileReadIdentity(card).cacheKey !== identity) {
                     focusScope.abort();
                     return;
                 }
-                const recordsTab = card.querySelector('[data-care-profile-segment-button="records"]');
-                if (recordsTab && recordsTab.getAttribute('aria-pressed') !== 'true') return;
+                const tab = card.querySelector('[data-care-profile-segment-button="' + segment + '"]');
+                if (tab && tab.getAttribute('aria-pressed') !== 'true') return;
                 const active = document.activeElement;
                 if (active !== document.body && active !== placed) return;
-                const primary = action();
-                const target = visible(primary) ? primary : fallback() || intake;
-                if (target === active || !visible(target)) return;
+                const target = resolveTarget();
+                if (!visible(target)) return;
+                if (target === active && target.getBoundingClientRect().top >= 0 && target.getBoundingClientRect().bottom <= innerHeight) return;
                 target.focus({ preventScroll: true });
                 if (document.activeElement === target) {
                     placed = target;
@@ -11183,7 +11200,7 @@ registerWaffleServiceWorker();
         // Startup can move or temporarily hide the link during roster and
         // profile hydration. Restore focus only while the user has not acted.
         const observer = new MutationObserver(schedule);
-        observer.observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'hidden'] });
+        observer.observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'hidden', 'disabled'] });
         observer.observe(root, { attributes: true, attributeFilter: ['data-palz-loading'] });
         const interaction = { capture: true, once: true, signal: focusScope.signal };
         const stop = () => focusScope.abort();
@@ -11195,10 +11212,10 @@ registerWaffleServiceWorker();
             observer.disconnect();
             cancelAnimationFrame(frame);
             clearTimeout(timeout);
-            arrivalIntakeFocus.delete(card);
+            arrivalTargetFocus.delete(card);
         }, { once: true });
         schedule();
-        return action() || fallback() || intake;
+        return resolveTarget();
     }
 
     function openCareReadinessTarget(card, action) {
@@ -11213,12 +11230,8 @@ registerWaffleServiceWorker();
             if (disclosure) disclosure.open = true;
             return focusArrivalIntake(card, disclosure);
         } else if (action === 'arrival-handover-times') {
-            const handover = card.querySelector('[data-sitter-handover]');
-            const fields = [...(handover?.querySelectorAll('input[type="time"]') || [])].filter(field => !field.closest('[hidden]') && !field.disabled);
-            const field = fields.find(field => !field.value) || fields[0];
-            const touchControl = field?.closest('.sitter-time-field')?.querySelector('.sitter-touch-time');
-            target = touchControl?.getClientRects().length ? touchControl : field || handover;
-            if (target && target === handover) target.tabIndex = -1;
+            card.querySelector('[data-care-profile-segment-button="overview"]')?.click();
+            return focusArrivalTarget(card, 'overview', () => arrivalHandoverTarget(card));
         } else if (action === 'arrival-vaccination') {
             card.querySelector('[data-care-profile-segment-button="overview"]')?.click();
             const healthHome = card.querySelector('[data-profile-subtab="healthHome"]');
@@ -18593,6 +18606,9 @@ registerWaffleServiceWorker();
         if (websiteLink) websiteLink.hash = new URLSearchParams({ token: record.token }).toString();
         const websiteAction = websiteLink ? `<a class="directory-intake-action" href="${escapeDashboardHtml(websiteLink.href)}" target="_blank" rel="noopener noreferrer">Open website intake</a>` : '';
 
+        // Render the final icon markup once so a refresh preserves existing
+        // controls and focus after the icon decorator has run.
+        const icon = name => window.PALZ_ICONS?.svg(name) || '';
         if (!record) {
             setDirectorySummaryHtml(strip, `
                 <div class="directory-intake-state">
@@ -18605,7 +18621,7 @@ registerWaffleServiceWorker();
                     class="directory-intake-action is-primary"
                     data-create-intake-link
                     aria-label="Create ${escapeDashboardHtml(dogName)} intake link">
-                    📝 Create Link
+                    ${icon('document')} Create Link
                 </button>
             `, 'digitalIntakeGeneratedHtml');
 
@@ -18662,11 +18678,11 @@ registerWaffleServiceWorker();
                             class="directory-intake-action${record.pdfUrl ? '' : ' is-primary'}"
                             data-create-intake-link
                             aria-label="Copy ${escapeDashboardHtml(dogName)} intake link">
-                            🔗 Copy Link
+                            ${icon('link')} Copy Link
                         </button>
                     ` : `
                         <span class="directory-intake-action is-pdf">
-                            ✓ Saved
+                            ${icon('check')} Saved
                         </span>
                     `}
                     ${websiteAction}
@@ -18689,7 +18705,7 @@ registerWaffleServiceWorker();
                 class="directory-intake-action is-primary"
                 data-create-intake-link
                 aria-label="Copy ${escapeDashboardHtml(dogName)} intake link">
-                🔗 Copy Link
+                ${icon('link')} Copy Link
             </button>
             ${websiteAction}
         `, 'digitalIntakeGeneratedHtml');

@@ -111,7 +111,7 @@ async function loadIdentities(page) {
 
 test('identity browser loads only on request, pages results, and searches beyond the rendered page by exact identity fields', async ({ page }) => {
   await setup(page);
-  await expect(page.locator('#p4IdentityBrowser > summary')).toHaveText('Choose a dog identity');
+  await expect(page.locator('#p4IdentityBrowser > summary')).toHaveText('Choose a pet identity');
   await expect(page.locator('#p4IdentityBrowser')).toHaveAttribute('open', '');
   await page.locator('#p4IdentityBrowser > summary').focus();
   await page.locator('#p4IdentityBrowser > summary').press('Enter');

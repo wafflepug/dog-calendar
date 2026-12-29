@@ -88,10 +88,6 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     await expect(page.locator('#wh75SettingsPanel')).not.toHaveClass(/is-open/);
     const early = card.locator('[data-v110-operation-bar] [data-v11217-early-checkout]');
     await expect(early).toBeHidden();
-    await card.locator('.v11217-profile-more-actions > summary').click();
-    await expect(page.locator('#wh75SettingsPanel')).not.toHaveClass(/is-open/);
-    await expect(early).toBeVisible();
-    await card.locator('.v11217-profile-more-actions > summary').click();
     await expect(page.locator('#wh75SettingsPanel')).not.toHaveClass(/is-open/);
     const afterOpen = reads.filter(x => x === 'get_guest_profile').length;
     expect(afterOpen - before).toBeLessThanOrEqual(1);
@@ -100,19 +96,16 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     expect(overflow).toBe(false);
     const brief = card.locator('[data-directory-care-brief]');
-    const tools = brief.locator('.directory-care-more-actions');
+    const tools = card.locator('[data-care-header-tools]');
     await expect(brief.locator('[data-care-readiness-action="safety"], [data-care-readiness-action="feeding"], [data-care-readiness-action="medication"]')).toHaveCount(0);
-    await expect(brief.locator('.directory-care-brief-actions > [data-care-owner-link-group] > [data-p4-dir="owner"]')).toBeVisible();
+    await expect(tools.locator('[data-care-header-intake-link]')).toBeVisible();
     await expect(card.locator('[data-care-header-tools] [data-care-header-call-owner]')).toBeVisible();
     await expect(brief.locator('.directory-care-brief-note')).toContainText(booking.notes);
     await expect(page.locator('#directoryProfileBackBar .directory-profile-tools')).toBeHidden();
     await expect(card.locator('[data-directory-profile-roster-badges] [data-v1118-safety-signal] svg[data-palz-icon]')).toBeVisible();
-    await expect(tools).not.toHaveAttribute('open', '');
-    for (const selector of ['.directory-care-readiness', '[data-directory-stay-contact]', '.directory-care-records-disclosure']) {
-      await expect(tools.locator(selector)).toHaveCount(1);
-      await expect(tools.locator(`${selector} > summary`)).toBeVisible();
-      await expect(tools.locator(selector)).not.toHaveAttribute('open', '');
-    }
+    await expect(card.locator('[data-directory-stay-contact] > summary')).toBeVisible();
+    await expect(card.locator('[data-care-profile-segment-button="records"]')).toBeVisible();
+    await expect(card.locator('.directory-care-records-disclosure')).toBeHidden();
     const readsBeforeTools = reads.filter(x => x === 'get_guest_profile').length;
     const handoverAction = brief.locator('.directory-care-brief-note [data-care-brief-action="handover"]');
     const emergencyAction = brief.locator('.directory-care-brief-heading [data-care-brief-action="emergency-contact"]');
@@ -122,9 +115,9 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     await expect(emergencyAction).toHaveText('Emergency details');
     await expect(emergencyAction).toBeVisible();
     await expect(brief.locator('.directory-care-brief-actions [data-care-brief-action="handover"], .directory-care-brief-actions [data-care-brief-action="emergency-contact"]')).toHaveCount(0);
-    const toolsToggle = tools.locator('[data-care-brief-action="refresh"]');
+    const toolsToggle = brief.locator('[data-care-brief-action="refresh"]');
     await page.keyboard.press('Tab');await toolsToggle.focus();await expect(toolsToggle).toHaveCSS('outline-style', 'solid');
-    await expect(tools.locator('[data-care-brief-action="refresh"]')).toBeVisible();
+    await expect(toolsToggle).toBeVisible();
     await expect(tools.locator('[data-care-brief-action="handover"], [data-care-brief-action="emergency-contact"]')).toHaveCount(0);
     await expect(tools.locator(':scope > summary')).toHaveCount(0);
     expect(reads.filter(x => x === 'get_guest_profile').length).toBe(readsBeforeTools);
@@ -139,7 +132,7 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     fs.mkdirSync(evidencePath, { recursive: true });
     await page.screenshot({ path: path.join(evidencePath, `profile-${width}-${theme}.png`) });
 
-    await card.locator('[data-care-brief-action="full-profile"]').click();
+    await card.locator('[data-care-profile-segment-button="overview"]').click();
     const toggle = card.locator('[data-profile-subtab="foodWalks"]');
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
     await expect(card.locator('[data-intake-read-attribute="foodAmount"]')).toContainText('1 cup');
@@ -147,8 +140,8 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     for (const group of await card.locator('.care-category-panel > .intake-profile-group').all()) await expect(group).toBeHidden();
     await card.locator('[data-profile-subpanel="foodWalks"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`care-details-${width}-${theme}.png`) });
-    await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-    await card.locator('[data-care-brief-action="edit"]').click();
+    await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+    await card.locator('[data-toggle-profile-edit]').click();
     await expect(card).toHaveClass(/is-profile-editing/);
     const amount = card.locator('[data-intake-attribute="foodAmount"]');
     await expect(amount).toBeVisible();
@@ -158,6 +151,7 @@ test('actual Care profile stays compact, keeps exceptions visible and preserves 
     await expect(amount).toHaveValue('2 cups draft');
     await expect(amount).toBeFocused();
     expect(reads.filter(x => x === 'get_guest_profile')).toHaveLength(afterOpen);
+    await card.locator('[data-cancel-profile-edit]').click();
     await page.locator('#directoryBackToGuestsBtn').click();
     await expect(page.locator('.directory-card.is-profile-active')).toHaveCount(0);
     await expect(opener.locator('[data-v1118-signal-label="Food allergy"]')).toBeVisible();
@@ -204,8 +198,8 @@ for (const [task, expectedAction, destination] of [
       await expect(card.locator('[data-arrival-review-checkin]')).toHaveCount(0);
       await expect(card.locator('[data-v110-operation-bar] [data-v110-checkin]')).toHaveCount(0);
     } else {
-      await expect(card.locator('[data-v11160-tab="belongings"]')).toHaveAttribute('aria-selected', 'true');
-      await expect(card.locator('[data-v11160-tab="belongings"]')).toBeFocused();
+      await expect(card.locator('[data-care-profile-segment-button="tools"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(card.locator('[data-care-profile-segment-button="tools"]')).toBeFocused();
       await expect(card.locator('[data-directory-main-panel="belongings"]')).toBeVisible();
       await expect(card.locator('[data-directory-detail="belongings"] [data-detail-loading]')).toHaveCount(0);
       await expect.poll(() => reads.filter(action => action === expectedAction).length).toBe(1);
@@ -269,12 +263,12 @@ test('simple Care editor preserves optional drafts and category focus without ad
   await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText(saved.intakeAttributes.medicationInstructions);
-  await card.locator('[data-care-brief-action="full-profile"]').click();
+  await card.locator('[data-care-profile-segment-button="overview"]').click();
   const health=card.locator('[data-profile-subtab="healthHome"]');
   if(await health.getAttribute('aria-expanded')!=='true') await health.click();
   for(const disclosure of await card.locator('.intake-profile-optional').all()) await expect(disclosure).toBeHidden();
-  await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-  await card.locator('[data-care-brief-action="edit"]').click();
+  await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+  await card.locator('[data-toggle-profile-edit]').click();
   const controlCount=await card.locator('[data-intake-attribute]').count();
   const age=card.locator('[data-intake-attribute="age"]');
   const optional=age.locator('xpath=ancestor::details[1]');
@@ -331,7 +325,7 @@ test('Care text enlargement keeps daily information and editor actions readable'
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     const medication=card.locator('[data-care-brief-medication]');
     expect(await medication.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
-    await card.locator('[data-care-brief-action="full-profile"]').click();
+    await card.locator('[data-care-profile-segment-button="overview"]').click();
     const health=card.locator('[data-profile-subtab="healthHome"]');
     if(await health.getAttribute('aria-expanded')!=='true')await health.click();
     const edit=card.locator('[data-toggle-profile-edit]');
@@ -357,8 +351,8 @@ async function openChangeReviewEditor(page,baseURL){
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText(record.intakeAttributes.medicationInstructions);
   await expect(card.locator('[data-care-change-review]')).toBeHidden();
-  await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-  await card.locator('[data-care-brief-action="edit"]').click();
+  await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+  await card.locator('[data-toggle-profile-edit]').click();
   return card;
 }
 

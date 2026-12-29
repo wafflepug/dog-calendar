@@ -238,10 +238,33 @@ function carePgWrite_(kind,sheet,row,changes) {
   if (store.epoch !== currentStore.epoch || currentStore.mode !== 'postgres') {
     throw new Error('Care storage changed during this save.');
   }
+  var proofState = null, verified = {};
+  if (scope === 'records' && ['care','intake','legacy'].includes(kind) &&
+      typeof bookingRecordsStore_ === 'function') {
+    var bookingStore = bookingRecordsStore_();
+    if (bookingStore && bookingStore.mode === 'postgres') {
+      bookingRecordSeedProofs_(props,bookingStore);
+      proofState = bookingRecordSeedProofs_(props,bookingStore,store);
+      var grid = bookingRecordGrid_(sheet);
+      if (canonicalStayMutationPayloadV11225_(grid) !== proofState.hashes[kind]) {
+        throw new Error('The care worksheet differs from the verified PostgreSQL revision.');
+      }
+      grid[row-1] = plan.cells;
+      verified[kind] = grid;
+    }
+  }
   props.setProperty(pendingKey,plan.id);
-  props.setProperty(store.key+'_REVISION',plan.id);
+  if (scope !== 'records' || ['care','intake','legacy'].includes(kind)) {
+    props.setProperty(store.key+'_REVISION',plan.id);
+  }
   carePgInsert_(store,[plan]);
   carePgProjection_(sheet,plan);
+  if (proofState) {
+    if (JSON.stringify(bookingRecordGrid_(sheet)) !== JSON.stringify(verified[kind])) {
+      throw new Error('The care backup changed during projection.');
+    }
+    bookingRecordPublishProofs_(props,store.key,proofState,verified);
+  }
   props.deleteProperty(pendingKey);
 }
 

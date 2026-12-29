@@ -9,8 +9,8 @@ async function openEditor(page,baseURL){
   const card=page.locator('.directory-card.is-profile-active');
   await expect(card.locator('[data-care-brief-medication]')).toHaveText('Give with dinner.');
   await page.waitForFunction(()=>window.__polishPendingProfileReads?.()===0);
-  await expect(card.locator('.directory-care-more-actions-list')).toBeVisible();
-  await card.locator('[data-care-brief-action="edit"]').click();
+  await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
+  await card.locator('[data-toggle-profile-edit]').click();
   const toggle=card.locator('[data-profile-subtab="foodWalks"]');
   if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
   await card.locator('[data-intake-attribute="foodAmount"]').fill('2 cups');
@@ -87,7 +87,9 @@ test('the real offline queue retains one exact profile intent and blocks a secon
   await expect(card).toHaveClass(/is-profile-editing/);
   await expect(card.locator('[data-intake-attribute="foodAmount"]')).toHaveValue('2 cups');
   await expect(save).toBeDisabled();
-  await expect(card.locator('[data-cancel-profile-edit]')).toBeDisabled();
+  const close = card.locator('[data-cancel-profile-edit]');
+  await expect(close).toHaveText('Close');
+  await expect(close).toBeEnabled();
   const queue=await page.evaluate(()=>window.v108QueueAll());
   expect(queue).toHaveLength(1);
   expect(queue[0]).toMatchObject({id:queue[0].payload.clientMutationId,status:'queued',payload:{action:'save_belongings',stayKey:'milo|2026-10-17|2026-10-20',dogName:'Milo',intakeAttributes:{foodAmount:'2 cups'}}});
@@ -96,8 +98,10 @@ test('the real offline queue retains one exact profile intent and blocks a secon
   expect(queue[0].payload).toMatchObject({stayIdentityVersion:1,clientMutationId:mutationId});
   await expect(card).toHaveAttribute('data-directory-dog-id','11111111-1111-4111-8111-111111111111');
   await expect(card).toHaveAttribute('data-directory-stay-id','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  await close.click();
   await page.locator('#directoryBackToGuestsBtn').click();
   await openGuestProfile(page.locator('#directory-grid [data-open-directory-profile]'));
+  await card.locator('[data-toggle-profile-edit]').click();
   await expect(card).toHaveClass(/is-profile-editing/);
   await expect(card.locator('[data-intake-attribute="foodAmount"]')).toHaveValue('2 cups');
   await expect(save).toBeDisabled();

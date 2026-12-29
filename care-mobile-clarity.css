@@ -2017,7 +2017,8 @@ body[data-waffle-page="directory"] .directory-card.is-profile-active .care-profi
   font-weight: 700;
   line-height: 1.15;
   text-align: center;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 body[data-waffle-page="directory"] .directory-card.is-profile-active .care-profile-segment-button[aria-pressed="true"] {
