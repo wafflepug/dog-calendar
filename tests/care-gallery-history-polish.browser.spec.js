@@ -33,7 +33,7 @@ const history = {
 
 async function installReadOnlyFixture(page) {
   const actionReads = [];
-  await page.clock.install({ time: new Date('2026-10-14T12:00:00Z') });
+  await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') });
   await page.route('**/*', async route => {
     const request = route.request();
     const url = request.url();
@@ -55,7 +55,7 @@ async function installReadOnlyFixture(page) {
       actionReads.push({ action, payload });
       const stayKey = `${booking.dogName.toLowerCase()}|2026-10-02|2026-10-06`;
       let response = { result: 'success', records: [] };
-      if (action === 'get_past_guest_directory') response = { result: 'success', bookings: [booking], summaries: [{ stayKey }] };
+      if (action === 'get_guest_directory') response = { result: 'success', bookings: [booking], summaries: [{ stayKey }] };
       if (action === 'get_guest_profile') response = { result: 'success', record: { stayKey: payload.stayKey || stayKey, identity: { stayKey: payload.stayKey || stayKey, stayId, dogId }, resolution: { status: 'resolved', method: 'fixture' }, intakeAttributes: {} } };
       if (action === 'get_guest_belongings') response = { result: 'success', record: {
         stayKey: payload.stayKey || stayKey,
@@ -82,16 +82,16 @@ test('selected Care keeps gallery group state and organizes history by visit sta
   const actionReads = await installReadOnlyFixture(page);
   await page.goto(`${baseURL}/directory.html?galleryHistoryPolish=1`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
-  await page.locator('[data-v1082-stay-tab="past"]').click();
-  const card = page.locator('#past-directory-grid .directory-card[data-v1082-past-stay="true"]');
+  const card = page.locator('#directory-grid .directory-card[data-directory-stay-key]');
   await expect(card).toHaveCount(1);
   await expect.poll(() => actionReads.filter(item => ['get_guest_belongings', 'get_dog_history'].includes(item.action)).length).toBe(0);
   await expect(card.locator('[data-open-directory-profile]')).toBeVisible();
+  await expect.poll(() => actionReads.some(item => item.action === 'get_guest_directory')).toBe(true);
   await openGuestProfile(card.locator('[data-open-directory-profile]'));
   const profile = page.locator('.directory-card.is-profile-active');
   const nav = profile.locator('[data-care-profile-segments]');
-  await profile.getByRole('button', {name:'Photo options'}).click();
-  await profile.locator('[data-care-view-photos]').click();
+  await profile.locator('[data-care-photo-options] > summary').click();
+  await profile.locator('[data-care-view-stay-photos]').click();
   const media = profile.locator('[data-v110-media-host]');
   await expect(media.locator('.v110-media-section')).toHaveCount(3);
   await expect(media.locator('.v110-media-heading h4')).toHaveText('Photos');

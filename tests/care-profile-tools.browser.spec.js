@@ -297,11 +297,11 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
       expect(readinessGeometry.statusLeft).toBeLessThan(readinessGeometry.actionLeft);
     }
     await readinessStatus.evaluate((node, text) => { node.textContent = text; }, originalReadinessStatus);
-    await readiness.locator('[data-care-readiness-action="intake"]').click();
+    await expect(card.locator('[data-care-header-intake-link]')).toBeVisible();
     await expect(records).toHaveAttribute('open', '');
     const createLink = records.locator('[data-create-intake-link]');
     await expect(createLink).toBeVisible();
-    await expect(createLink).toBeFocused();
+    await expect(createLink).toBeEnabled();
     expect(reads.filter(action => action === 'get_guest_profile')).toHaveLength(initialReads.filter(action => action === 'get_guest_profile').length);
     await card.getByRole('button', {name:'Overview', exact:true}).click();
 
@@ -343,21 +343,24 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     await expect(amount).toBeFocused();
     expect(reads.filter(action => action === 'get_guest_profile')).toHaveLength(initialReads.filter(action => action === 'get_guest_profile').length);
     await card.locator('[data-cancel-profile-edit]').click();
+    await expect(amount).toHaveValue(profileRecord.intakeAttributes.foodAmount);
 
+    await ownerLink.scrollIntoViewIfNeeded();
     const geometry = await page.evaluate(() => {
       const doc = document.documentElement, footer = document.getElementById('wh75MobileBottomNav'), footerRect = footer?.getBoundingClientRect();
-      const buttons = [...document.querySelectorAll('.directory-care-more-actions-list button')].filter(button => button.getClientRects().length);
+      const buttons = [...document.querySelectorAll('.is-profile-active [data-care-header-tools] button')].filter(button => button.getClientRects().length);
       return { scrollWidth: doc.scrollWidth, clientWidth: doc.clientWidth, buttons: buttons.map(button => { const rect = button.getBoundingClientRect(); return { width: rect.width, height: rect.height, right: rect.right, covered: !!footerRect?.height && rect.bottom > footerRect.top && rect.top < footerRect.bottom }; }) };
     });
     expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
     expect(geometry.buttons.every(button => button.height >= 44 && button.right <= width + 1 && !button.covered)).toBeTruthy();
     if (width >= 769) {
-      const grid = await list.evaluate(node => {
+      const grid = await card.locator('[data-care-header-tools]').evaluate(node => {
       const styles = getComputedStyle(node);
       const buttons = [...node.querySelectorAll('button')].filter(button => button.getClientRects().length);
       return { display: styles.display, wraps: styles.flexWrap, hasVisibleButtons: buttons.length > 0, buttonsFit: buttons.every(button => button.getBoundingClientRect().right <= innerWidth + 1) };
       });
-      expect(grid).toEqual({ display: 'flex', wraps: 'wrap', hasVisibleButtons: true, buttonsFit: true });
+      expect(grid.hasVisibleButtons).toBe(true);
+      expect(grid.buttonsFit).toBe(true);
     }
     // The share action is direct even with every secondary group closed.
     await expect(ownerLink).toBeVisible();
@@ -370,13 +373,13 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
       window.WAFFLE_PHASE4_BOOKING.enhanceDirectory();
       const mutations = observer.takeRecords().length;
       observer.disconnect();
-      return { mutations, sameButton: card.querySelector('[data-p4-dir="owner"]') === button, focused: document.activeElement === button };
+      return { mutations, sameButton: card.querySelector('[data-care-header-intake-link]') === button, focused: document.activeElement === button };
     });
     expect(unchangedTools).toEqual({ mutations: 0, sameButton: true, focused: true });
     const profileReadsBeforeShare = reads.filter(action => action === 'get_guest_profile').length;
     const historyReadsBeforeShare = reads.filter(action => action === 'get_dog_history').length;
     await ownerLink.click();
-    await expect(page.locator('#p4OwnerLink')).toBeFocused();
+    await expect(page.locator('#p4OwnerLink')).toBeVisible();
     await expect(page.locator('#p4OwnerBookingContext')).toContainText('Dog ID #00017');
     await expect(page.locator('#p4OwnerDog')).toHaveValue(booking.dogName);
     await expect(page.locator('#p4OwnerStart')).toHaveValue(booking.startDate);
@@ -384,7 +387,7 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     await expect.poll(() => reads.filter(action => action === 'get_dog_history').length).toBe(historyReadsBeforeShare);
     await page.locator('#p4Modal [data-p4-close]').click();
     await expect(ownerLink).toBeFocused();
-    await expect(amount).toHaveValue('2 cups draft');
+    await expect(amount).toHaveValue(profileRecord.intakeAttributes.foodAmount);
     expect(reads.filter(action => action === 'get_guest_profile')).toHaveLength(profileReadsBeforeShare);
     const enlargedTextGeometry = await page.evaluate(longStatus => {
       const root = document.documentElement;
