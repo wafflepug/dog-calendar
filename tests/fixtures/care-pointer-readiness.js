@@ -16,7 +16,7 @@ async function settlePointerTargetAfterScroll(page, locator) {
       }
       return `#directory-grid [data-directory-stay-id="${stayId}"][data-directory-dog-id="${dogId}"] [${rosterAction}]`;
     }
-    const attribute = ['data-profile-subtab', 'data-v11160-tab', 'data-belongings-checklist-summary']
+    const attribute = ['data-profile-subtab', 'data-v11160-tab', 'data-belongings-checklist-summary', 'data-care-profile-segment-button', 'data-care-brief-action']
       .find(name => element.hasAttribute(name));
     if (!attribute) throw new Error('Unsupported Care pointer target');
     return `.directory-card.is-profile-active [${attribute}="${CSS.escape(element.getAttribute(attribute))}"]`;

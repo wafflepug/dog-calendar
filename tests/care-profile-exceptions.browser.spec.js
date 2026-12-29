@@ -9,7 +9,7 @@ const css = runtimeCss.replace(/@import url\("([^"]+)"\);/g, (_match, source) =>
 );
 const appSource = fs.readFileSync(path.join(root, 'waffle-app.js'), 'utf8');
 const careFlags = appSource.slice(appSource.indexOf('    const CARE_SAFETY_FLAGS ='), appSource.indexOf('    ];', appSource.indexOf('    const CARE_SAFETY_FLAGS =')) + 6);
-const summaryHelpers = appSource.slice(appSource.indexOf('    const directorySummaryHtmlState ='), appSource.indexOf('    function renderDirectoryCareBrief('));
+const summaryHelpers = appSource.slice(0, appSource.indexOf('const WAFFLE_PAGE =')) + appSource.slice(appSource.indexOf('    const directorySummaryHtmlState ='), appSource.indexOf('    function renderDirectoryCareBrief('));
 const renderer = appSource.slice(appSource.indexOf('    function renderDirectoryCareBrief(card)'), appSource.indexOf('    function openCareReadinessTarget'));
 for (const productionMarker of ['data-care-brief-walks', 'directory-care-brief-feeding-walks', 'directory-care-owner-inline', 'Feeding &amp; walks']) {
   if (!appSource.includes(productionMarker)) throw new Error(`Care brief fixture no longer matches production template: ${productionMarker}`);
@@ -205,7 +205,7 @@ test('owner contact uses quiet missing text and restores the real phone action w
     expect(await host.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   }
   await page.locator('.directory-card').evaluate(card => { card.dataset.v1088Phone = '+61 400 123 456'; window.renderBrief(card); });
-  await expect(host.locator('[data-care-header-call-owner]')).toHaveAttribute('href', 'tel:+61400123456');
+  await expect(page.locator('.directory-card-header [data-care-header-call-owner]')).toHaveAttribute('href', 'tel:+61400123456');
   await page.locator('.directory-card').evaluate(card => { card.dataset.v1088Phone = ''; window.renderBrief(card); });
   await expect(host).toHaveText('Phone unavailable');
   await expect(host.getByRole('link')).toHaveCount(0);

@@ -90,7 +90,7 @@ test.describe('compact past contact and records', () => {
       v1086BackgroundLoadPastStays();
     });
     const sections = card.locator('[data-care-profile-segments]');
-    await expect(sections.getByRole('button')).toHaveText(['Overview', 'Activity', 'Records', 'Tools']);
+    await expect(sections.getByRole('button')).toHaveText(['Overview', 'Activity', 'Records', 'Belongings']);
     await expect(card.locator('[data-care-brief-owner-name]')).toHaveText('Alex Owner');
     await expect(card.locator('a[href="tel:+61400111222"]').first()).toBeVisible();
     await expect(card.locator('[data-care-brief-handover-note]')).toContainText('First line of handover');
@@ -112,9 +112,9 @@ test.describe('compact past contact and records', () => {
     await expect(records.locator('[data-directory-legacy]')).toBeVisible();
     await expect(records.locator('[data-create-intake-link]')).toBeHidden();
 
-    await sections.getByRole('button', { name: 'Tools' }).click();
-    await expect(card.locator('[data-v11160-tab="history"]')).toBeVisible();
-    await expect(card.locator('[data-directory-detail="profile"]')).toBeVisible();
+    await expect(records.locator('[data-care-dog-records]')).toBeVisible();
+    await sections.getByRole('button', { name: 'Belongings' }).click();
+    await expect(card.locator('[data-directory-detail="belongings"]')).toBeVisible();
     await expect(card.locator('[data-save-belongings]').first()).toBeHidden();
     await sections.getByRole('button', { name: 'Activity' }).click();
     await expect(card.locator('[data-care-routine-log]')).toBeVisible();

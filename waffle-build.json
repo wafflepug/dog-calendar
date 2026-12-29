@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.28.03",
-  "releaseName": "Verified Booking Reads",
+  "assetRevision": "2026.12.29.01",
+  "releaseName": "Verified Save Recovery",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

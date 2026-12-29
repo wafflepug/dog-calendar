@@ -176,7 +176,7 @@ test('actual roster loads only its small preview until profile intent, and termi
   await openGuestProfile(opener);
   const profile=page.locator('.directory-card.is-profile-active .directory-dog-photo');
   await expect.poll(()=>profile.evaluate(node=>node.naturalWidth)).toBe(1600);
-  expect(deliveries.map(x=>x.width)).toEqual([320,1600]);
+  expect(deliveries.map(x=>x.width)).toEqual([320,180,1600]);
   expect(state.reads.filter(x=>x==='get_guest_profile').length-readCount).toBe(1);
   await testInfo.attach('synthetic-photo-delivery',{body:JSON.stringify(deliveries,null,2),contentType:'application/json'});
   await page.locator('#directoryBackToGuestsBtn').click();

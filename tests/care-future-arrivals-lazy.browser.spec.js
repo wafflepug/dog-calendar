@@ -148,7 +148,7 @@ test('Care defers later arrivals until requested, keeps total count, and leaves 
   await expect(page.getByRole('button', { name: /View 5 later arrivals/ })).toBeVisible();
   expect(await page.evaluate(() => window.WAFFLE_V11196_FUTURE_RANGE.totalFutureCount())).toBe(6);
   await page.getByRole('button', { name: /View 5 later arrivals/ }).click();
-  const twinButtons = page.locator('[data-v11196-synthetic-future="true"] [data-open-directory-profile][aria-label^="Open Twin Pup"]');
+  const twinButtons = page.locator('[data-v11196-synthetic-future="true"] [data-open-directory-profile][aria-label^="Preview Twin Pup"]');
   await expect(twinButtons).toHaveCount(2);
   const twinLabels = await twinButtons.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
   expect(twinLabels[0]).toContain('Ada Owner');
@@ -160,7 +160,7 @@ test('Care defers later arrivals until requested, keeps total count, and leaves 
     await expect(button.locator('.directory-roster-owner')).toHaveText('Owner: Ada Owner');
     await expect(button.locator('.directory-roster-owner')).toHaveCount(1);
   }
-  const invalidNumberLabel = await page.locator('[data-open-directory-profile][aria-label^="Open Invalid Number Pup"]').getAttribute('aria-label');
+  const invalidNumberLabel = await page.locator('[data-open-directory-profile][aria-label^="Preview Invalid Number Pup"]').getAttribute('aria-label');
   expect(invalidNumberLabel).not.toContain('Dog Number Other');
   const lazyDetails = await page.locator('[data-v11196-synthetic-future="true"] [data-directory-detail="profile"]').evaluateAll(details => details.every(detail => detail.dataset.detailLoaded === 'false'));
   expect(lazyDetails).toBe(true);
@@ -177,8 +177,8 @@ test('later same-day arrivals show one full date and an explicit service label w
   await expect(page.getByRole('button', { name: /Arrival date \d{1,2} \w{3} \d{4}/ })).toBeVisible();
   await page.getByRole('button', { name: /View 1 later arrivals/ }).click();
   const card = page.locator('[data-v11196-synthetic-future="true"]');
-  await expect(card.locator('.directory-roster-context')).toContainText('Same-day care');
-  await expect(card.locator('.directory-roster-owner')).toHaveText('Owner: Ada Owner');
+  await expect(card.locator('.directory-roster-owner').first()).toHaveText('Same-day care');
+  await expect(card.locator('.directory-roster-owner').last()).toHaveText('Owner: Ada Owner');
   await expect(card.locator('[data-directory-detail="profile"]')).toHaveAttribute('data-detail-loaded', 'false');
 });
 
@@ -190,12 +190,12 @@ test('Care search stays lazy until requested and reports identity matches across
   await expect(page.locator('#directory-grid [data-v11196-synthetic-future="true"]')).toHaveCount(0);
   await expect(page.locator('.directory-dashboard-fused')).toHaveAttribute('data-v11195-stay-view', 'current');
   await page.locator('[data-v1082-stay-tab="future"]').click();
-  await expect(page.getByRole('button', { name: /View 1 later arrivals/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search later arrivals' })).toBeVisible();
   await expect(page.locator('#directory-search-status')).toContainText('No loaded arrivals match');
   await page.getByLabel('Find dog or owner').fill('Near Pup');
   await expect(page.locator('#directory-search-status')).toContainText('1 match in Arriving · next 7 days');
   await page.getByLabel('Find dog or owner').fill('Distant Pup');
-  await page.getByRole('button', { name: /View 1 later arrivals/ }).click();
+  await page.locator('[data-v11196-expand-later]').click();
   await expect(page.locator('#directory-grid [data-v11196-synthetic-future="true"]')).toHaveCount(1);
   await page.getByLabel('Find dog or owner').fill('Ada Owner');
   await expect(page.locator('#directory-search-status')).toContainText('1 match in Arriving');

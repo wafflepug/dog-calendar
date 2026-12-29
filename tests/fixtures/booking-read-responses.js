@@ -15,11 +15,12 @@ async function fixtureRosterResponse(page, url, result) {
   const payload = JSON.parse(params.get('payload') || '{}');
   if (payload.action !== 'get_guest_roster_postgres' || result.result !== 'success') return result;
   const past = payload.roster === 'past';
-  if (page.isClosed()) return result;
-  const capturedAt = await page.evaluate(() => Date.now()).catch(error => {
+  // The request clock matches the page's simulated date, including on reload.
+  // Avoid evaluating in a page that may be closing when the response arrives.
+  const capturedAt = Number(params.get('_ts')) || (page.isClosed() ? 0 : await page.evaluate(() => Date.now()).catch(error => {
     if (!page.isClosed()) throw error;
     return 0;
-  });
+  }));
   return {
     ...result, source: 'postgres', verified: true, capturedAt,
     bookings: result.bookings || [], rosterOnly: past, laterArrivals: result.laterArrivals || []

@@ -34,6 +34,10 @@ async function installVisualRuntime(page, baseURL, card) {
   await page.addScriptTag({ content: mobileCheckout });
   await page.addScriptTag({ content: touchScroll });
   await page.evaluate(cardElement => {
+    const header = document.createElement('header');
+    header.className = 'directory-card-header';
+    header.innerHTML = '<div class="directory-profile-name-line"></div><div data-care-header-tools></div>';
+    cardElement.prepend(header);
     const strip = document.createElement('section');
     strip.dataset.directoryIntake = cardElement.dataset.directoryStayKey;
     strip.setAttribute('aria-busy', 'false');
@@ -67,14 +71,14 @@ test('Care arrival and guided checkout remain reachable at the configured viewpo
   const { selected, other } = await setup(page);
   await installVisualRuntime(page, baseURL, await selected.elementHandle());
 
-  const owner = selected.locator('.directory-care-brief-actions [data-p4-dir="owner"]');
-  const compactIntake = selected.locator('.directory-care-brief-actions [data-compact-intake-status]');
-  await expect(owner).toBeVisible();
-  await expect(compactIntake).toHaveText('Form received');
-  await expect(compactIntake).toHaveAttribute('data-state', 'complete');
-  await expect(compactIntake).toHaveAttribute('aria-description', /Owner form received .*2026/);
+  const owner = selected.locator('[data-care-owner-link-group]');
+  const compactIntake = selected.locator('[data-care-intake-received]');
+  await expect(owner).toBeHidden();
+  await expect(compactIntake).toBeVisible();
+  await expect(compactIntake).toHaveAccessibleName('Form received');
+  await expect(compactIntake).toHaveAttribute('title', /Owner form received .*2026/);
   await measureNoOverflow(page);
-  await owner.scrollIntoViewIfNeeded();
+  await compactIntake.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('care-receipt-context.png') });
 
   const next = page.locator('[data-waffle-arrival-next]');
@@ -91,7 +95,8 @@ test('Care arrival and guided checkout remain reachable at the configured viewpo
     window.WAFFLE_INTAKE_STATUS.refresh(card);
     window.WAFFLE_ARRIVAL_READY.refresh();
   }, await selected.elementHandle());
-  await expect(compactIntake).toHaveText('Not prepared');
+  await expect(compactIntake).toHaveCount(0);
+  await expect(selected.locator('[data-compact-intake-status]')).toHaveText('Not prepared');
   const arrivalStatus = selected.locator('[data-waffle-arrival-ready]');
   await expect(arrivalStatus).toBeVisible();
   await expect(arrivalStatus.locator('[data-arrival-label]')).toHaveText('Not prepared');

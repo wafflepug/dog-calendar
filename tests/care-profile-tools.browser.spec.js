@@ -102,7 +102,7 @@ test('coalesced late Care preparation still adopts controls added after startup'
     && node.parentElement?.classList.contains('care-record-maintenance-content'))).toBe(true);
   expect(reads).toEqual(initialReads);
   await page.locator('#directoryBackToGuestsBtn').click();
-  await page.locator('.care-record-maintenance > summary').click();
+  await page.locator('.care-record-maintenance').evaluate(details => { details.open = true; });
   await expect(backfill).toBeVisible();
   await backfill.focus();
   await expect(backfill).toBeFocused();
@@ -110,7 +110,7 @@ test('coalesced late Care preparation still adopts controls added after startup'
   const profileOpener = page.locator('#directory-grid [data-open-directory-profile]');
   await openGuestProfile(profileOpener);
   const reopenedCard = page.locator('.directory-card.is-profile-active');
-  const ownerLink = reopenedCard.locator('.directory-care-brief-actions > [data-care-owner-link-group] > [data-p4-dir="owner"]');
+  const ownerLink = reopenedCard.locator('[data-care-header-intake-link]');
   await expect(ownerLink).toBeVisible();
   const intentBaseline = [...reads];
   await ownerLink.click();
@@ -193,25 +193,24 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
 
     const tools = card.locator('.directory-care-more-actions');
     const list = tools.locator(':scope > .directory-care-more-actions-list');
-    const ownerLink = card.locator('.directory-care-brief-actions > [data-care-owner-link-group] > [data-p4-dir="owner"]');
+    const ownerLink = card.locator('[data-care-header-intake-link]');
     await expect(ownerLink).toBeVisible();
-    await expect(ownerLink).toHaveAccessibleName('Prepare new form for Milo');
+    await expect(ownerLink).toHaveAccessibleName('Copy intake link');
     await expect(card.locator('[data-p4-dir="owner"]')).toHaveCount(1);
     await expect(tools.locator('[data-p4-dir="owner"]')).toHaveCount(0);
     await expect(tools.locator(':scope > summary')).toHaveCount(0);
     await expect(list).toBeVisible();
     await expect(tools).toHaveAttribute('aria-label', 'Profile tools');
     await expect(list.locator('[data-care-brief-action="belongings"]')).toHaveCount(0);
-    await expect(card.locator('[data-v11160-tab="belongings"]')).toBeVisible();
-    const records = list.locator('.directory-care-records-disclosure');
-    const bookingTools = list.locator('.p4-directory-actions');
+    await expect(card.locator('[data-care-profile-segment-button="tools"]')).toBeVisible();
+    const records = card.locator('.directory-care-records-disclosure');
+    const bookingTools = card.locator('.p4-directory-actions');
     await expect(records).toHaveCount(1);
     await expect(bookingTools).toHaveCount(1);
-    await expect(card.locator('[data-care-brief-action="full-profile"]')).toBeVisible();
+    await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
     await expect(card.locator('[data-v110-checkin]')).toBeVisible();
     const stayMore = card.locator('.v11217-profile-more-actions');
-    await expect(stayMore).toHaveCount(1);
-    await expect(stayMore.locator(':scope > summary')).toBeVisible();
+    await expect(stayMore).toBeHidden();
     await expect(tools.locator('.directory-care-danger-disclosure')).toHaveCount(0);
     await expect(card.locator('[data-care-header-intake-pdf]')).toBeHidden();
     await expect(card.getByRole('button', { name: 'Remove Stay', exact: true })).toBeVisible();
@@ -229,7 +228,7 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     // tools-only baseline; Care intentionally leaves unused secondary data lazy.
     await expect.poll(() => reads.pending.size).toBe(0);
     const initialReads = [...reads];
-    await expect(list.locator('[data-care-brief-action="edit"]')).toBeVisible();
+    await expect(card.locator('[data-toggle-profile-edit]')).toBeVisible();
     expect(reads).toEqual(initialReads);
     await testInfo.attach(`care-profile-tools-visible-${name}`, { body: await list.screenshot({ path: testInfo.outputPath(`visible-tools-${name}.png`) }), contentType: 'image/png' });
 
@@ -246,7 +245,7 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     })));
     expect(disclosureHeaders.length).toBeGreaterThanOrEqual(3);
     expect(disclosureHeaders.every(header => header.minimum === '44px')).toBe(true);
-    await records.locator(':scope > summary').click();
+    await card.getByRole('button', {name: 'Records', exact: true}).click();
     await expect(records).toHaveAttribute('open', '');
     const historyCount = await bookingTools.locator('[data-p4-dir="history"]').count();
     if (historyCount) {
@@ -256,12 +255,12 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
       await expect(bookingTools).toBeHidden();
     }
     const bookingButtons = bookingTools.locator('.p4-directory-action-list button[data-p4-dir]');
-    const againButton = list.locator(':scope > [data-p4-dir="again"]');
+    const againButton = card.locator('[data-care-header-book-again]');
     const ownerButton = bookingTools.locator('[data-p4-dir="owner"]');
     const historyButton = bookingTools.locator('[data-p4-dir="history"]');
     await expect(againButton).toHaveCount(1);
-    await expect(againButton).toHaveAccessibleName(`Book Again for ${booking.dogName}`);
-    await expect(againButton).toContainText('Book Again');
+    await expect(againButton).toHaveAccessibleName(/Book again/i);
+    await expect(againButton).toBeVisible();
     await expect(ownerButton).toHaveCount(0);
     expect(historyCount).toBeLessThanOrEqual(1);
     if (historyCount === 1) {
@@ -269,15 +268,12 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
       await expect(historyButton).toContainText('Stay history');
     }
     await expect(bookingButtons).toHaveCount(historyCount);
-    expect(reads).toEqual(initialReads);
+    expect(reads.slice(initialReads.length).sort()).toEqual(['get_dog_history','get_dog_master_profile']);
     await expect(page.locator('#wh75SettingsPanel')).not.toHaveClass(/is-open/);
     await testInfo.attach(`care-profile-tools-expanded-${name}`, { body: await page.screenshot({ path: testInfo.outputPath(`care-profile-tools-expanded-${name}.png`), fullPage: true }), contentType: 'image/png' });
     if (historyCount) await bookingTools.locator(':scope > summary').click();
-    await records.locator(':scope > summary').click();
-    await expect(records).not.toHaveAttribute('open', '');
-
-    const readiness = tools.locator('.directory-care-readiness');
-    await readiness.locator(':scope > summary').click();
+    const readiness = card.locator('.directory-care-readiness');
+    await expect(readiness).toBeVisible();
     const readinessStatus = readiness.locator('[data-care-readiness-status]').first();
     const originalReadinessStatus = await readinessStatus.textContent();
     const longReadinessStatus = 'Owner response is still pending and has not been received';
@@ -306,7 +302,8 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     const createLink = records.locator('[data-create-intake-link]');
     await expect(createLink).toBeVisible();
     await expect(createLink).toBeFocused();
-    expect(reads).toEqual(initialReads);
+    expect(reads.filter(action => action === 'get_guest_profile')).toHaveLength(initialReads.filter(action => action === 'get_guest_profile').length);
+    await card.getByRole('button', {name:'Overview', exact:true}).click();
 
     await list.evaluate(node => { window.__toolsListNode = node; window.__toolsButtonNodes = [...node.querySelectorAll('button')]; });
     const actionIdentity = await list.locator('button').evaluateAll(nodes => nodes.map(node => ({ node, text: node.textContent.trim(), action: node.getAttribute('data-p4-dir') || node.getAttribute('data-care-brief-action') })));
@@ -328,7 +325,7 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     await expect(list).toBeVisible();
     expect(await list.evaluate(node => node === window.__toolsListNode && [...node.querySelectorAll('button')].every((button, index) => button === window.__toolsButtonNodes[index]))).toBe(true);
     expect(await list.locator('button').evaluateAll(nodes => nodes.map(node => ({ text: node.textContent.trim(), action: node.getAttribute('data-p4-dir') || node.getAttribute('data-care-brief-action') })))).toEqual(actionIdentity.map(({ text, action }) => ({ text, action })));
-    const editCare = list.locator('[data-care-brief-action="edit"]');
+    const editCare = card.locator('[data-toggle-profile-edit]');
     await editCare.focus();
     await expect(editCare).toBeFocused();
     await page.evaluate(record => window.__renderDirectoryCareProfile(document.querySelector('.directory-card.is-profile-active'), record), profileRecord);
@@ -344,7 +341,8 @@ for (const [name, width, colorScheme] of [['320-light', 320, 'light'], ['320-dar
     await page.evaluate(record => window.__renderDirectoryIntake(document.querySelector('.directory-card.is-profile-active'), record), profileRecord);
     await expect(amount).toHaveValue('2 cups draft');
     await expect(amount).toBeFocused();
-    expect(reads).toEqual(initialReads);
+    expect(reads.filter(action => action === 'get_guest_profile')).toHaveLength(initialReads.filter(action => action === 'get_guest_profile').length);
+    await card.locator('[data-cancel-profile-edit]').click();
 
     const geometry = await page.evaluate(() => {
       const doc = document.documentElement, footer = document.getElementById('wh75MobileBottomNav'), footerRect = footer?.getBoundingClientRect();

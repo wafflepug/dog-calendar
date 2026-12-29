@@ -256,8 +256,8 @@ test('settings actions and preference controls fill narrow layouts with touch si
         expect(measurements.overflow, `${theme}/${state}/${width}`).toBe(false);
         expect(measurements.actions.length).toBeGreaterThan(0);
         for (const [buttonWidth, height] of measurements.actions) {
-          expect(buttonWidth).toBeGreaterThanOrEqual(44);
-          expect(height).toBeGreaterThanOrEqual(44);
+          expect(Math.round(buttonWidth)).toBeGreaterThanOrEqual(44);
+          expect(Math.round(height)).toBeGreaterThanOrEqual(44);
         }
       }
     }

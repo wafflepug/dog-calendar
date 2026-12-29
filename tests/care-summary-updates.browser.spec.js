@@ -316,7 +316,8 @@ async function installSameNameRefreshFixture(page, bookings) {
         dogId: item.dogId
       }));
       const response = policy.action === 'get_guest_directory'
-        ? { result: 'success', bookings, summaries: records.map(record => ({ ...record, riskFlags: {} })) }
+        ? { result: 'success', bookings, summaries: records.map(record => ({ ...record, riskFlags: {} })),
+            digitalIntakes: records.map((record,index) => ({ ...bookings[index], ...record, status: 'Awaiting Owner', token: 'token-'+bookings[index].dogNumber })) }
         : policy.action === 'get_past_guest_directory'
           ? { result: 'success', bookings: [], summaries: [] }
           : policy.action === 'get_guest_profile'
@@ -358,7 +359,7 @@ for (const width of [390, 1440]) {
       legacyIntakes: []
     };
     await page.evaluate(response => window.__applyCareSummaryResponse(response), baseResponse);
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator('.directory-card.is-profile-active [data-directory-intake] [data-create-intake-link]')).toHaveCount(1);
     await page.evaluate(() => {
       const card = document.querySelector('.directory-card.is-profile-active');
       const profile = card.querySelector('[data-directory-detail="profile"]');

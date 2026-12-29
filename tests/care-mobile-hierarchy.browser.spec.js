@@ -54,7 +54,7 @@ async function installReadOnlyFixture(page, options = {}) {
           : { result: 'success', history: { dogId: payload.dogId, dogNumber: '17', stayCount: 1, owners: [{ ownerName: 'Alexandria Peterson-Smith', phone: '0400123456' }], previousStays: [{ startDate: '2026-08-01', endDate: '2026-08-05', breed: 'Border Collie', bookingType: 'Boarding', ownerName: 'Alexandria Peterson-Smith', phone: '0400123456', notes: 'Older care notes for this exact dog.' }] } };
       }
       if (callback) return route.fulfill({ status: 200, contentType: 'application/javascript', body: `${callback}(${JSON.stringify(await fixtureRosterResponse(page, url, response))});` });
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await fixtureRosterResponse(page, url, response)) });
     }
     if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#ddd"/></svg>' });
     return route.continue();
@@ -74,7 +74,7 @@ for (const [width, colorScheme] of [[320, 'light'], [320, 'dark'], [390, 'light'
     await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
     const card = page.locator('.directory-card[data-directory-stay-key]');
     await expect(card).toHaveCount(1);
-    await card.locator('[data-open-directory-profile]').evaluate(button => button.click());
+    await openGuestProfile(card.locator('[data-open-directory-profile]'));
     const profile = page.locator('.directory-card.is-profile-active');
     await expect(profile).toHaveCount(1);
     await expect(profile.locator('.directory-photo-shell')).toBeVisible();
@@ -149,19 +149,19 @@ for (const [width, colorScheme] of [[320, 'light'], [320, 'dark'], [390, 'light'
     await discardProfileEdits.focus();
     await discardProfileEdits.press('Enter');
     await expect(profile).not.toHaveClass(/is-profile-editing/);
-    const tools = brief.locator('[data-care-brief-action="edit"]');
+    const tools = profile.locator('[data-toggle-profile-edit]');
     await tools.focus();
     await expect(tools).toHaveCSS('outline-style', 'solid');
-    await expect(brief.locator('.directory-care-more-actions-list')).toBeVisible();
-    await expect(profile.locator('[data-v11160-tab="belongings"]')).toBeVisible();
+    await expect(profile.locator('[data-care-header-tools]')).toBeVisible();
+    await expect(profile.locator('[data-care-profile-segment-button="tools"]')).toBeVisible();
     await expect(brief.locator('[data-care-brief-action="belongings"]')).toHaveCount(0);
-    await expect(brief.getByRole('button', { name: 'Edit care details' })).toBeVisible();
+    await expect(profile.getByRole('button', { name: /Edit detailed care/ })).toBeVisible();
     await expect(brief.getByRole('button', { name: 'Delete this confirmed stay' })).toBeHidden();
     const bookingTools = profile.locator('.p4-directory-actions');
     await expect(bookingTools).toBeHidden();
-    await expect(profile.locator('.directory-care-brief-actions > [data-care-owner-link-group] > [data-p4-dir="owner"]')).toBeVisible();
+    await expect(profile.locator('[data-care-header-intake-link]')).toBeVisible();
     await expect(bookingTools.locator('[data-p4-dir="owner"]')).toHaveCount(0);
-    await expect(profile.locator('.directory-care-more-actions-list > [data-p4-dir="again"]')).toBeVisible();
+    await expect(profile.locator('[data-care-header-book-again]')).toBeVisible();
     expect(actionReads).not.toContain('get_guest_belongings');
     expect(actionReads).not.toContain('get_dog_history');
     expect(actionReads).not.toContain('get_dog_master_profile');

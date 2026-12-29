@@ -51,6 +51,8 @@ test('leaving a profile with a draft names its unfinished section and keeps the 
   await medication.fill('Draft medication instruction');
   await expect(card.locator('[data-care-change-category-count="healthHome"]')).toContainText('1 changed field');
 
+  await expect(card.locator('[data-care-edit-dialog]')).toBeVisible();
+  await page.evaluate(() => document.querySelector('[data-care-edit-dialog]').close());
   await page.locator('#directoryBackToGuestsBtn').click();
   await expect(page.locator('.directory-dashboard-fused.is-profile-mode')).toHaveCount(0);
   await expect(page.locator('#v1118Toast')).toContainText('Health & Home');
