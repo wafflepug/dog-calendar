@@ -834,6 +834,21 @@ function postgresBookingHarness(options = {}) {
   for (const read of readers) assert.equal(read().source,'sheets');
   const profile = () => ctx.bookingRecordRoute_({action:'get_guest_profile'},()=>({result:'success'}));
   assert.equal(profile().source,'sheets');
+  const originalCare = care.rows[1][30];
+  care.rows[1][30] = '{"feedingTimes":"Unverified"}';
+  const limitedRead = readers[1]();
+  assert.equal(limitedRead.source,'sheets-review');
+  assert.equal(limitedRead.bookingVerified,true);
+  assert.equal(limitedRead.verified,false);
+  const oldProfile = ctx.getGuestProfileDetail_;
+  ctx.getGuestProfileDetail_ = () => ({identity:{stayId:stayA,dogId},resolution:{status:'resolved'},
+    dogPhoto:{url:'https://example.test/photo'},intakeAttributes:{feedingTimes:'Unverified'}});
+  const limitedProfile = profile();
+  assert.equal(limitedProfile.record.dogPhoto.url,'https://example.test/photo');
+  assert.equal(limitedProfile.record.intakeAttributes.feedingTimes,undefined);
+  assert.equal(limitedProfile.careVerified,false);
+  ctx.getGuestProfileDetail_ = oldProfile;
+  care.rows[1][30] = originalCare;
   props.set('PALZ_BOOKING_RECORDS_STORAGE_PENDING','sample');
   assert.equal(readers[2]().source,'unavailable');
   props.delete('PALZ_BOOKING_RECORDS_STORAGE_PENDING');

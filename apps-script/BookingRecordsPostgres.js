@@ -626,7 +626,7 @@ function bookingRecordSeedProofs_(props,store,care) {
   return state;
 }
 
-function bookingRecordRead_(store,includeCare,build) {
+function bookingRecordRead_(store,includeCare,build,request) {
   var props = PropertiesService.getScriptProperties(), scope = bookingRecordScope_(includeCare);
   function version() {
     if (props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') || props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING') ||
@@ -658,16 +658,23 @@ function bookingRecordRead_(store,includeCare,build) {
     var legacyProof = props.getProperty(legacyKey);
     legacyVerified = !!legacyProof && legacyProof === canonicalStayMutationPayloadV11225_([baseline,snapshot]);
   }
+  var limited = false;
   Object.keys(snapshot.grids).forEach(function(kind) {
     var isCare = scope.care.includes(kind);
     var state = isCare ? details : records;
     var grid = snapshot.grids[kind];
     if (backup && !(legacyVerified && !state.hashes[kind]) &&
         state.hashes[kind] !== canonicalStayMutationPayloadV11225_(grid)) {
-      throw new Error('The Sheets backup could not be verified.');
+      if (!request || !scope.care.length || !legacyProof) throw new Error('The Sheets backup could not be verified.');
+      limited = true;
     }
     (isCare ? careGrids : recordGrids)[kind] = grid;
   });
+  if (limited) {
+    var partial = bookingRecordLimitedRead_(store,scope,snapshot,props,baseline,request);
+    if (baseline !== version()) throw new Error('Records changed during the read.');
+    return partial;
+  }
   try {
     bookingRecordView_ = bookingRecordViewFor_(store,scope,snapshot);
     var result = build();
@@ -751,6 +758,64 @@ function bookingRecordRoute_(data,build) {
     var store = bookingRecordsStore_();
     if (!store) return build();
     if (store.mode !== 'postgres') return bookingRecordUnavailable_();
-    return bookingRecordRead_(store,scope,build);
+    return bookingRecordRead_(store,scope,build,data);
   } catch (_) { return bookingRecordUnavailable_(); }
+}
+// A legacy installation may have a verified booking snapshot but no current
+// care proof. Keep the booking-only view usable, quarantine care answers and
+// expose only portraits matched to a unique stay in that verified snapshot.
+function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
+  var roster = request.action === 'get_guest_roster_postgres' && request.roster;
+  var profile = request.action === 'get_guest_profile';
+  var photos = request.action === 'get_belongings';
+  if (!roster && !profile && !photos) throw Error('Care verification required.');
+  if (props.getProperty(BOOKING_RECORDS_KEY_+'_TABLE_PROOFS') ||
+      props.getProperty('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS')) throw Error('Care verification required.');
+  var records = {grids:{},targets:{}};
+  scope.records.forEach(function(kind) {
+    records.grids[kind] = snapshot.grids[kind];
+    records.targets[kind] = snapshot.targets[kind];
+  });
+  var key = BOOKING_RECORDS_KEY_+'_PROOF_'+scope.records.join('_');
+  var versionParts = JSON.parse(version);
+  versionParts[2] = versionParts[3] = 0;
+  if (props.getProperty(key) !== canonicalStayMutationPayloadV11225_([JSON.stringify(versionParts),records])) {
+    throw Error('The booking backup could not be verified.');
+  }
+  var care = snapshot.grids.care;
+  var headers = getBelongingsHeaders_();
+  if (JSON.stringify(care[0].slice(0,headers.length)) !== JSON.stringify(headers) ||
+      care.some(function(row){return row.some(function(cell){return cell && cell.formula;});})) {
+    throw Error('Invalid profile photo sheet.');
+  }
+  if (!roster) {
+    var backup = carePgTables_('records').care.sheet;
+    if (JSON.stringify(bookingRecordGrid_(backup)) !== JSON.stringify(care)) throw Error('Care changed during the read.');
+  }
+  var previous = bookingRecordView_;
+  try {
+    bookingRecordView_ = bookingRecordViewFor_(store,scope,snapshot);
+    bookingRecordView_.limitedCare = true;
+    var result;
+    if (roster) {
+      result = bookingRecordGuests_(roster);
+
+    } else if (profile) {
+      var item = getGuestProfileDetail_(request);
+      if (!item.identity || !item.identity.stayId || !item.identity.dogId ||
+          item.resolution.status === 'unresolved') throw Error('Profile identity could not be verified.');
+      result = {record:{identity:item.identity,stayKey:item.stayKey,requestSource:item.requestSource,
+        resolution:item.resolution,dogPhoto:item.dogPhoto || null,dogPhotoGallery:[],
+        intakeAttributes:{},intakeAttributesSource:'',stayPhotos:[],limitedCare:true}};
+    } else {
+      if (!Array.isArray(request.stayKeys) || !request.stayKeys.length) throw Error('Stay keys required.');
+      var rows = getTargetSheet_().getDataRange().getValues();
+      var summaries = readBelongingsSummaryRecords_(getBelongingsSheetReadOnly_(),request.stayKeys,rows);
+      result = {records:summaries.filter(function(item){return item.identity.stayId && item.identity.dogId;})
+        .map(function(item){return {stayKey:item.stayKey,stayId:item.identity.stayId,dogId:item.identity.dogId,
+          dogPhoto:item.dogPhoto || null};})};
+    }
+    return Object.assign(result,{result:'success',source:'sheets-review',verified:false,
+      bookingVerified:true,careVerified:false,capturedAt:Date.now()});
+  } finally {bookingRecordView_ = previous;}
 }

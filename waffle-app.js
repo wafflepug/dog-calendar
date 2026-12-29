@@ -376,10 +376,12 @@ function waffleReadRequestKey(payload) {
 async function readGuestRosterWithFallback(payload) {
     const roster = payload.action === 'get_past_guest_directory' ? 'past' : 'active';
     const data = await queryAppsScript({ action: 'get_guest_roster_postgres', roster }, {
-        maxAttempts: 1, timeoutMs: 8000, dedupe: true
+        maxAttempts: 1, timeoutMs: 15000, dedupe: true
     });
     const age = Date.now() - data?.capturedAt;
-    if (data?.result === 'success' && (data.source === 'postgres' || (data.source === 'sheets' && data.verified === true)) &&
+    const limited = data?.source === 'sheets-review' && data.bookingVerified === true && data.careVerified === false &&
+        ['summaries','digitalIntakes','legacyIntakes'].every(key => !data[key] || (Array.isArray(data[key]) && !data[key].length));
+    if (data?.result === 'success' && (limited || data.source === 'postgres' || (data.source === 'sheets' && data.verified === true)) &&
         age >= 0 && age < 60_000 && Array.isArray(data.bookings) &&
         (roster === 'past' ? data.rosterOnly === true : Array.isArray(data.laterArrivals))) return data;
     throw new Error('Guest data could not be verified. Refresh to retry.');
@@ -390,6 +392,7 @@ function showBookingReadSource(scope, source) {
     const notice = document.getElementById('booking-source-notice');
     if (!notice) return;
     const message = source === 'sheets' ? 'Verified Google Sheets backup' :
+        source === 'sheets-review' ? 'Bookings verified. Photos are from Sheets. Care details and intake status could not be verified.' :
         source === 'cached' ? 'Saved data may be out of date. Refresh to retry.' :
         source === 'unavailable' ? 'Latest data could not be verified. Refresh to retry.' : '';
     if (message) bookingReadNotices.set(scope, scope + ' · ' + message);
@@ -1491,7 +1494,7 @@ function readTodayPostgres() {
     if (WAFFLE_PAGE !== 'calendar' || document.hidden || !document.getElementById('v10TodayAgenda') ||
         todayPostgres.pending || Date.now() < todayPostgres.nextRead) return;
     todayPostgres.nextRead = Date.now() + 30_000;
-    todayPostgres.pending = queryAppsScript({ action: 'get_today_postgres', includeMeetDone: true }, {maxAttempts:1, timeoutMs:6000, dedupe:false})
+    todayPostgres.pending = queryAppsScript({ action: 'get_today_postgres', includeMeetDone: true }, {maxAttempts:1, timeoutMs:15000, dedupe:false})
         .then(response => {
             const value = response?.payload;
             const status = response?.meetDone;
@@ -8570,7 +8573,7 @@ registerWaffleServiceWorker();
     }
 
     async function readCalendarSnapshot() {
-        const result = await queryAppsScript({ action: 'get_calendar_postgres' }, { maxAttempts: 1, timeoutMs: 8000, dedupe: true });
+        const result = await queryAppsScript({ action: 'get_calendar_postgres' }, { maxAttempts: 1, timeoutMs: 15000, dedupe: true });
         const age = Date.now() - result?.capturedAt;
         if (result?.result === 'success' && (result.source === 'postgres' || (result.source === 'sheets' && result.verified === true)) &&
             age >= 0 && age < 90_000 && typeof result.csv === 'string' && Array.isArray(result.potentialStays)) {

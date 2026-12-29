@@ -11,7 +11,7 @@ function getGuestsPostgres_(data) {
 
   try {
     var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
-    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings','operations'],care:roster === 'past' ? ['care'] : ['care','intake','legacy']},function(){return bookingRecordGuests_(roster);}) : bookingRecordUnavailable_();
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings','operations'],care:roster === 'past' ? ['care'] : ['care','intake','legacy']},function(){return bookingRecordGuests_(roster);},{action:"get_guest_roster_postgres",roster:roster}) : bookingRecordUnavailable_();
     var day = todayPostgresToday_();
     var version = todayPostgresVersions_(properties);
     var current = function() {
