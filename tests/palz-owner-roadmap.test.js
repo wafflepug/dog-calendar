@@ -354,3 +354,102 @@ test('owner update reads only shareable photos in the verified stay gallery', ()
   record.identity.dogId = 'another-dog';
   assert.throws(()=>ctx.ownerUpdateStayPhotos_(booking),/no longer matches/);
 });
+
+function salesMigrationFixture() {
+  const {ctx} = fixture();
+  vm.runInContext(source('PrivateSalesPostgres.js'),ctx);
+  const props = new Map([
+    ['PALZ_SALES_SPREADSHEET_ID','private'],
+    ['PALZ_PRIVATE_SALES_PASSWORD','a'.repeat(64)],
+    ['PALZ_PRIVATE_SALES_KEY','b'.repeat(64)]
+  ]);
+  const properties = {
+    getProperty:name=>props.get(name) || null,
+    setProperty:(name,value)=>props.set(name,value),
+    deleteProperty:name=>props.delete(name)
+  };
+  ctx.PropertiesService.getScriptProperties = () => properties;
+  ctx.bookingPgOwnerLock_ = work => work(properties);
+  const book = ctx.SpreadsheetApp.openById();
+  book.getId = () => 'private';
+  const sheet = book.insertSheet('Palz_Private_Sales');
+  sheet.getSheetId = () => 123;
+  sheet.appendRow(ctx.PRIVATE_SALES_HEADERS_);
+  const dataRange = sheet.getDataRange;
+  sheet.getDataRange = () => ({...dataRange(),getFormulas:()=>[[]]});
+  const history = [];
+  ctx.waffleNeonQuery_ = (role,password,sql,params) => {
+    assert.equal(role,'palz_private_sales_app');
+    assert.equal(password,'a'.repeat(64));
+    assert.equal(params.at(-1),'b'.repeat(64));
+    if (sql.includes('has_table_privilege')) return [{proof:'sales',allowed:'t'}];
+    if (sql.startsWith('SELECT position')) return history.slice();
+    assert.match(sql,/INSERT INTO palz_private_sales.revisions/);
+    assert.equal(params[1],history.length);
+    const records = JSON.parse(params[2]).map((row,i)=>({position:params[1]+i+1,row_data:JSON.stringify(row)}));
+    history.push(...records);
+    return records;
+  };
+  const commit = (expectedRevision,payments) => ({
+    operation:'commit',changeId:crypto.randomUUID(),entries:[{stayId,expectedRevision,record:{...sale,payments}}]
+  });
+  const pay = {cents:10000,method:'Cash',date:'2026-11-22'};
+  const refund = {...pay,kind:'refund',cents:2500};
+  const initial = ctx.privateSalesLedger_(commit('',[pay])).records[stayId];
+  return {ctx,props,history,sheet,commit,pay,refund,initial};
+}
+
+test('private Sales verifies each historical payment and refund, recovers an interrupted save and rolls back once', () => {
+  const {ctx,props,history,sheet,commit,pay,refund,initial} = salesMigrationFixture();
+  assert.equal(ctx.verifyLivePrivateSalesPostgres().storage,'sheets');
+  assert.equal(ctx.cutoverLivePrivateSalesPostgres().payments,1);
+  assert.equal(ctx.verifyLivePrivateSalesPostgres().storage,'postgres');
+  const request = commit(initial.revision,[pay,refund]);
+  const flush = ctx.SpreadsheetApp.flush;
+  ctx.SpreadsheetApp.flush = () => { throw Error('interrupted'); };
+  assert.throws(()=>ctx.privateSalesLedger_(request),/interrupted/);
+  ctx.SpreadsheetApp.flush = flush;
+  const saved = ctx.privateSalesLedger_(request).records[stayId];
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.payments)),[pay,refund]);
+  assert.throws(()=>ctx.privateSalesLedger_(commit(initial.revision,[pay])),/another device/);
+  assert.equal(history.length,2);
+  assert.equal(sheet.getLastRow(),3);
+  const summary = ctx.rollbackLivePrivateSalesToSheets();
+  assert.equal(ctx.verifyLivePrivateSalesPostgres().storage,'sheets');
+  assert.equal(summary.revisions,2);
+  assert.equal(summary.refunds,1);
+  assert.equal(summary.payments,2);
+  assert.equal(props.has(ctx.SALES_PG_STORE_),false);
+  assert.equal(ctx.privateSalesLedger_({operation:'read'}).records[stayId].revision,saved.revision);
+});
+
+test('private Sales refuses a changed historical row and keeps rollback paused', () => {
+  const {ctx,props,sheet,history,commit,pay,initial} = salesMigrationFixture();
+  ctx.cutoverLivePrivateSalesPostgres();
+  ctx.privateSalesLedger_(commit(initial.revision,[pay]));
+  const rows = sheet.getDataRange().getValues();
+  rows[1][4] = rows[1][4].replace('10000','5000');
+  assert.throws(()=>ctx.rollbackLivePrivateSalesToSheets(),/Competing/);
+  assert.equal(JSON.parse(props.get(ctx.SALES_PG_STORE_)).mode,'rollback');
+  assert.throws(()=>ctx.privateSalesLedger_({operation:'read'}),/rollback/);
+  assert.equal(history.length,2);
+  assert.match(rows[1][4],/5000/);
+});
+
+test('private Sales does not activate on an incomplete import or clear an ambiguous write', () => {
+  const {ctx,props,history,commit,pay,initial} = salesMigrationFixture();
+  const query = ctx.waffleNeonQuery_;
+  ctx.waffleNeonQuery_ = (...args) => args[2].startsWith('SELECT position') ? [] : query(...args);
+  assert.throws(()=>ctx.cutoverLivePrivateSalesPostgres(),/import mismatch/);
+  assert.equal(props.has(ctx.SALES_PG_STORE_),false);
+  history.length = 0;
+  ctx.waffleNeonQuery_ = query;
+  ctx.cutoverLivePrivateSalesPostgres();
+  ctx.waffleNeonQuery_ = (...args) => {
+    if (args[2].startsWith('INSERT')) throw Error('timeout');
+    return query(...args);
+  };
+  assert.throws(()=>ctx.privateSalesLedger_(commit(initial.revision,[pay])),/unavailable/);
+  assert.throws(()=>ctx.rollbackLivePrivateSalesToSheets(),/unconfirmed/);
+  assert.equal(JSON.parse(props.get(ctx.SALES_PG_STORE_)).mode,'rollback');
+});

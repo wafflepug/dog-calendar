@@ -24,6 +24,7 @@ function ledger(grid, inventory, request) {
     Date,
     Utilities: { getUuid: randomUUID, formatDate: date => date.toISOString().slice(0, 10) },
     Session: { getScriptTimeZone: () => 'UTC' },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
     SpreadsheetApp: { flush() {} }
   };
   runInNewContext(source, context);
