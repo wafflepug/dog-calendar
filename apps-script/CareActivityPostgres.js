@@ -34,8 +34,20 @@ function careActivityReadSheetRows_(verifyHeaders) {
   return sheet.getLastRow() > 1 ? sheet.getRange(2,1,sheet.getLastRow()-1,width).getValues() : [];
 }
 
-function careActivityRowsForSchedule_(store,stayIds) {
-  return store.mode === 'sheets' ? careActivityReadSheetRows_(false) : readCareActivityPgRows_(store,stayIds);
+function careActivityRowsForSchedule_(store,stayIds,eventIds) {
+  if (store.mode === 'sheets') return careActivityReadSheetRows_(false);
+  if (!stayIds.length || !eventIds.length) return [];
+  var read = function(){
+    var records = careActivityQuery_(
+      "WITH relevant AS (SELECT seq,event_id,public.pgp_sym_decrypt(payload,$4)::json AS doc "+
+      "FROM palz_care_activity.events WHERE epoch=$1 AND stay_id=ANY(ARRAY(SELECT jsonb_array_elements_text($2::jsonb)::uuid))), "+
+      "ranked AS (SELECT *,row_number() OVER (PARTITION BY doc->>1,doc->>2,doc->>4 ORDER BY (doc->>6)::timestamptz DESC,seq DESC) AS position FROM relevant) "+
+      "SELECT doc::text AS row FROM ranked WHERE position=1 OR event_id=ANY(ARRAY(SELECT jsonb_array_elements_text($3::jsonb)::uuid)) ORDER BY seq",
+      [store.epoch,JSON.stringify(stayIds),JSON.stringify(eventIds)]);
+    return {rows:records.map(function(item){return JSON.parse(item.row);})};
+  };
+  var state = typeof outageRead_ === 'function' && store.mode === 'postgres' ? outageRead_('activity',read) : read();
+  return state.rows.filter(function(row){return stayIds.includes(row[1]);}).map(decodeCareActivityRow_);
 }
 
 function encodeCareActivityRow_(row) {

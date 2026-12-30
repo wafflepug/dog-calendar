@@ -210,12 +210,10 @@ function outageRead_(kind, read) {
   var mirror = outageMirror_(kind);
   if (!mirror) return read();
   if (mirror.data.uncertain) throw Error('A previous save is awaiting verification.');
-  if (!mirror.data.queue.length) {
-    try { return read(); }
-    catch (error) {
-      if (!error.outage && error.code !== 'REMINDERS_UNAVAILABLE') throw error;
-    }
-  }
+  // All writers publish a verified generation under the script lock before
+  // committing to Neon. A pending, ambiguous write stays fenced above.
+  // Read only the requested records from this generation, not a second copy
+  // of the entire journal on every user refresh.
   return mirror.data.state;
 }
 

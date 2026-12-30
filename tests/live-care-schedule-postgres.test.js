@@ -78,7 +78,7 @@ function fixture(cells = [headers,seed]) {
     if (sql.includes(' AS proof FROM')) return [{proof:state.proof}];
     if (sql.includes('baseline::int')) return state.revisions;
     if (sql.includes('DISTINCT ON')) return [...new Map(state.revisions.map(entry=>[entry.stay_id,entry])).values()]
-      .filter(entry=>!params[1]||params[1]===entry.stay_id).sort((a,b)=>a.stay_id.localeCompare(b.stay_id));
+      .filter(entry=>!params[1]||params[1]===entry.stay_id||sql.includes('stay_id=ANY')&&JSON.parse(params[1]).includes(entry.stay_id)).sort((a,b)=>a.stay_id.localeCompare(b.stay_id));
     if (sql.startsWith('INSERT INTO')) {
       const prior=state.revisions.filter(entry=>entry.stay_id===params[1]).at(-1);
       if ((prior?.revision||'')!==params[3]) return [];

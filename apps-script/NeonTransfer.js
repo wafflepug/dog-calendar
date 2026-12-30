@@ -2,6 +2,28 @@
 // credentials or arbitrary labels supplied by a client.
 var neonTransferWorkflow_ = '';
 var neonTransferBatch_ = null;
+var neonBackgroundRead_ = false;
+var NEON_PAUSE_KEY_ = 'PALZ_NEON_BACKGROUND_PAUSE';
+
+function neonPauseActive_() {
+  if (!neonBackgroundRead_) return false;
+  try { return !!CacheService.getScriptCache().get(NEON_PAUSE_KEY_); }
+  catch (_) { return false; }
+}
+
+function neonUpdatePause_(status) {
+  try {
+    var cache = CacheService.getScriptCache();
+    if (status === 200) {
+      if (cache.get(NEON_PAUSE_KEY_)) cache.remove(NEON_PAUSE_KEY_);
+    } else if (status === 402 || status === 429 || status >= 500 || status === 0) {
+      var now = new Date();
+      var next = Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1);
+      var seconds = status === 402 ? Math.min(21600, Math.ceil((next-now)/1000)) : 300;
+      cache.put(NEON_PAUSE_KEY_,'paused',Math.max(1,seconds));
+    }
+  } catch (_) { /* A cache outage must not affect a foreground request. */ }
+}
 var neonTransferGroups_ = {
   today: ['get_today_postgres'],
   guests: ['get_guest_directory','get_guest_roster_postgres','get_past_guest_directory'],
@@ -18,7 +40,8 @@ var neonTransferGroups_ = {
   activity: ['get_care_routine_log','record_care_routine_event','complete_scheduled_care'],
   reminders: ['get_reminders_notes','save_reminder_note','set_reminder_note_done','delete_reminder_note'],
   organiser: ['get_organiser','save_organiser_item','delete_organiser_item'],
-  notifications: ['get_notification_centre','get_prearrival_checks'],
+  notifications: ['get_notification_centre'],
+  prearrival: ['get_prearrival_checks'],
   audit: ['get_audit_log'],
   recovery: ['outage_maintenance']
 };
@@ -48,15 +71,17 @@ function neonTransferRecord_(role, response, success) {
   if (!neonTransferBatch_) neonTransferFlush_(totals);
 }
 
-function neonTransferMeasure_(action, run) {
+function neonTransferMeasure_(action, run, background) {
   if (neonTransferBatch_) return run();
   neonTransferWorkflow_ = action;
+  neonBackgroundRead_ = background === true;
   neonTransferBatch_ = {};
   try { return run(); }
   finally {
     var batch = neonTransferBatch_;
     neonTransferBatch_ = null;
     neonTransferWorkflow_ = '';
+    neonBackgroundRead_ = false;
     try { neonTransferFlush_(batch); } catch (_) { /* Metrics must never prevent a save. */ }
   }
 }

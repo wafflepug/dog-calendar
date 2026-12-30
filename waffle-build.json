@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.30.04",
-  "releaseName": "Faster Guests and Calendar Refresh",
+  "assetRevision": "2026.12.30.05",
+  "releaseName": "Lighter Care and Notification Reads",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,

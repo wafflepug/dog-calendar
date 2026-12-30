@@ -520,6 +520,68 @@ function bookingRecordHeads_(store,scope,care) {
   return scope.records.concat(scope.care).map(function(kind){return heads[kind] || null;});
 }
 
+// Check current grid fingerprints against the local booking context before
+// using its identity index. Only matching latest care rows leave PostgreSQL.
+function scopedProfileSnapshot_(store,scope,request) {
+  if (!request || scope.care.length !== 1 || scope.care[0] !== 'care') return null;
+  var history = ['get_dog_history','get_dog_master_profile'].includes(request.action);
+  var profile = ['get_guest_profile','get_guest_belongings'].includes(request.action);
+  var photos = request.action === 'get_belongings';
+  var dog = String(request.dogId || '').trim().toLowerCase();
+  var stay = String(request.stayId || '').trim().toLowerCase();
+  if (history && !validStayIdV11225_(dog)) return null;
+  if (profile && (!request.stayKey || (stay && !validStayIdV11225_(stay)) ||
+      (dog && !validStayIdV11225_(dog)))) return null;
+  if (photos && (!Array.isArray(request.stayKeys) || !request.stayKeys.length || request.stayKeys.length > 100)) return null;
+  if (!history && !profile && !photos) return null;
+  var snapshot;
+  try { snapshot = bookingRecordSnapshot_(store,{records:scope.records,care:[]},true); }
+  catch (_) { return null; } // A missing backup must not prevent a verified PostgreSQL read.
+  var heads = bookingRecordQuery_(
+    "SELECT DISTINCT ON (split_part(mutation_id,'_',2)) split_part(mutation_id,'_',2) AS kind,"+
+    "public.pgp_sym_decrypt(payload,$3)::json->>'fingerprint' AS fingerprint FROM palz_booking_writes.revisions "+
+    "WHERE epoch=$1 AND split_part(mutation_id,'_',2)=ANY(string_to_array($2,',')) "+
+    "ORDER BY split_part(mutation_id,'_',2),seq DESC",[store.epoch,scope.records.join(',')]);
+  if (heads.length !== scope.records.length || !scope.records.every(function(kind){
+    return heads.some(function(head){return head.kind === kind &&
+      head.fingerprint === canonicalStayMutationPayloadV11225_(snapshot.grids[kind]);});
+  })) return null;
+  var keys = photos ? request.stayKeys.map(String) : [String(request.stayKey || '').trim()];
+  if (history) {
+    var rows = snapshot.grids.bookings.map(bookingRecordRestoreCells_);
+    var identity = resolveV108DogRows_(rows,{dogId:dog},'viewing history');
+    keys = identity.rows.map(function(i){
+      return makeGuestStayKey_(String(rows[i][1] || ''),rows[i][3],rows[i][4] || rows[i][3]);
+    });
+  }
+  var care = carePgSettings_('records'), target = care.targets.care;
+  if (care.mode !== 'postgres') throw Error('Care records unavailable.');
+  var records = bookingRecordQuery_(
+    "WITH latest AS (SELECT DISTINCT ON (split_part(mutation_id,'_',3)) mutation_id,"+
+    "public.pgp_sym_decrypt(payload,$5)::json AS doc FROM palz_booking_writes.revisions "+
+    "WHERE epoch=$1 AND split_part(mutation_id,'_',2)='care' ORDER BY split_part(mutation_id,'_',3),seq DESC) "+
+    "SELECT mutation_id,doc::text AS plan FROM latest WHERE doc->'cells'->>1 IN (SELECT jsonb_array_elements_text($2::jsonb)) "+
+    "OR ($3<>'' AND lower(doc->'cells'->>34)=$3) OR ($4<>'' AND lower(doc->'cells'->>35)=$4)",
+    [care.epoch,JSON.stringify(keys),profile ? stay : '',history ? dog : '']);
+  var headers = getBelongingsHeaders_(), grid = [headers], seen = {};
+  records.forEach(function(record){
+    var plan = JSON.parse(record.plan);
+    if (plan.kind !== 'care' || plan.id !== record.mutation_id || !Number.isInteger(plan.row) || plan.row < 2 ||
+        seen[plan.row] || !plan.id.startsWith(carePgPrefix_('care',plan.row))) throw Error('Care record identity conflict.');
+    seen[plan.row] = true;
+    if (!Array.isArray(plan.cells) || (!keys.includes(String(plan.cells[1])) &&
+        !(profile && stay && String(plan.cells[34]).toLowerCase() === stay) &&
+        !(history && String(plan.cells[35]).toLowerCase() === dog))) throw Error('Unrelated care row.');
+    if (plan.cells.length === headers.length+2) grid[0] = headers.concat([CARE_RECORD_STAY_ID_HEADER_,CARE_RECORD_DOG_ID_HEADER_]);
+    grid.push(plan.cells);
+  });
+  if (grid.some(function(row){return row.length !== grid[0].length;})) throw Error('Inconsistent care record layout.');
+  snapshot.grids.care = grid;
+  snapshot.targets.care = {name:target[1],sheetId:target[2]};
+  snapshot.scoped = true;
+  return snapshot;
+}
+
 function bookingRecordSnapshot_(store,scope,backup,includeHeads) {
   var grids = {}, targets = {}, careHeads = {};
   var latest = backup || !scope.records.length ? null : bookingRecordLatest_(store,scope.records);
@@ -703,7 +765,7 @@ function bookingRecordRead_(store,includeCare,build,request) {
         return unchanged;
       }
     }
-    snapshot = bookingRecordSnapshot_(store,scope,false,conditional);
+    snapshot = scopedProfileSnapshot_(store,scope,request) || bookingRecordSnapshot_(store,scope,false,conditional);
   }
   catch (error) {
     // Only the exact generation verified against PostgreSQL is eligible.
@@ -747,7 +809,7 @@ function bookingRecordRead_(store,includeCare,build,request) {
     var missingProof = Object.keys(snapshot.grids).some(function(kind) {
       return !(scope.care.includes(kind) ? details : records).hashes[kind];
     });
-    if (!backup && missingProof) {
+    if (!backup && !snapshot.scoped && missingProof) {
       var lock = LockService.getScriptLock();
       if (lock.tryLock(1)) {
         try {
@@ -811,6 +873,7 @@ function bookingRecordRoute_(data,build) {
   var roster = ['get_guest_directory','get_past_guest_directory'].includes(action);
   var details = ['get_guest_profile','get_guest_belongings','get_dog_history','get_dog_master_profile',
     'get_belongings','get_intake_statuses','get_legacy_intake_statuses','get_returning_guest_prefill'];
+  if (action === 'get_notification_centre' && data.badgeOnly === true) return build();
   if ((!roster && !details.includes(action) && !['get_stay_operations','list_dog_identities','get_potential_stays','get_notification_centre'].includes(action)) ||
       data.verifySavedStatus === true) return build();
   var scope = {records:['bookings'],care:[]};
