@@ -395,6 +395,25 @@ test('Detailed Care fills only missing enhanced answers from the exact signed in
   assert.deepEqual(enrich(dogIdA, {}), {});
 });
 
+test('An offline owner intake creates no pending receipt or PDF and the same submission can retry',()=>{
+  const {h,token,counts}=setupIntakeSubmissionHarness();
+  const ctx=h.context;
+  const payload=intakeSubmissionPayload(token,'submission-offline-01');
+  const before=JSON.stringify(h.bookings.rows);
+  const original=ctx.bookingRecordsStore_;
+  ctx.bookingRecordsStore_=()=>({mode:'postgres'});
+  ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+  assert.throws(()=>ctx.processIntakeSubmission_(payload),/could not start.*retry/);
+  assert.equal(JSON.stringify(h.bookings.rows),before);
+  assert.equal(h.receiptSheet.getLastRow(),1);
+  assert.equal(counts.pdf,0);
+  assert.equal(counts.profiles,0);
+  ctx.bookingRecordsStore_=original;
+  assert.equal(ctx.processIntakeSubmission_(payload).result,'success');
+  assert.equal(ctx.processIntakeSubmission_(payload).result,'success');
+  assert.equal(counts.pdf,1);
+});
+
 test('prefill and local submission resolve an already-migrated token to current confirmed dates', () => {
   const { h, intake, token, counts } = setupIntakeSubmissionHarness();
   h.context.getIntakeSheet_ = () => intake;

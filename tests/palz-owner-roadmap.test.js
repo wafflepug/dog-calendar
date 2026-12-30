@@ -399,6 +399,25 @@ function salesMigrationFixture() {
   return {ctx,props,history,sheet,commit,pay,refund,initial};
 }
 
+test('Private Sales rejects an offline refund and a retry after recovery commits once',()=>{
+  const {ctx,props,history,sheet,commit,pay,refund,initial}=salesMigrationFixture();
+  ctx.cutoverLivePrivateSalesPostgres();
+  const request=commit(initial.revision,[pay,refund]);
+  const query=ctx.waffleNeonQuery_;
+  const previous=props.get(ctx.SALES_PG_STORE_);
+  ctx.waffleNeonQuery_=()=>{throw Error('Sample offline');};
+  assert.throws(()=>ctx.privateSalesLedger_(request),/Retry the same change after recovery/);
+  assert.equal(history.length,1);
+  assert.equal(sheet.getLastRow(),2);
+  assert.equal(props.get(ctx.SALES_PG_STORE_),previous);
+  ctx.waffleNeonQuery_=query;
+  const saved=ctx.privateSalesLedger_(request).records[stayId];
+  assert.equal(ctx.privateSalesLedger_(request).records[stayId].revision,saved.revision);
+  assert.equal(history.length,2);
+  assert.equal(sheet.getLastRow(),3);
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.payments)),[pay,refund]);
+});
+
 test('private Sales verifies each historical payment and refund, recovers an interrupted save and rolls back once', () => {
   const {ctx,props,history,sheet,commit,pay,refund,initial} = salesMigrationFixture();
   assert.equal(ctx.verifyLivePrivateSalesPostgres().storage,'sheets');

@@ -34,6 +34,26 @@ function carePgTables_(scope) {
   };
 }
 
+// Check availability before creating a Drive file or a signed submission
+// receipt. The journal still fences any interruption after this probe.
+function carePgCheckSubmission_(isIntake) {
+  var props = PropertiesService.getScriptProperties();
+  var store = carePgSettings_('records');
+  var booking = isIntake && typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
+  if (props.getProperty(store.key+'_PENDING') || store.mode === 'rollback' ||
+      (booking && (booking.mode !== 'postgres' || props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') ||
+        props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING') || props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE')))) {
+    throw Error('A previous save needs verification. Check its status before trying again.');
+  }
+  if (store.mode !== 'postgres' && !booking) return;
+  try {
+    var result = bookingPgQuery_('SELECT 1 AS ready',[],true);
+    if (result.length === 1 && Number(result[0].ready) === 1) return;
+  } catch (_) { /* No submission has been started. */ }
+  throw Error((isIntake ? 'Intake submission' : 'Photo upload') +
+    ' could not start. Keep your details and retry the same request when the connection returns.');
+}
+
 function carePgScope_(kind) {
   return kind === 'times' || kind === 'requests' ? 'handover' : 'records';
 }

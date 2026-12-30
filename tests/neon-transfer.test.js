@@ -90,6 +90,10 @@ test('Today measures UTF-8 response bytes and requests only heads on an unchange
   const totals=ctx.getNeonTransferReport().workflows.today;
   assert.equal(totals.bytes,fullBytes+markerBytes);
   assert.equal(totals.calls,2);
+  assert.equal(totals.skippedDownloads,1);
+  assert.equal(totals.matchedChecks,1);
+  assert.equal(totals.estimatedSavedBytes,fullBytes-markerBytes);
+  assert.equal(ctx.getNeonTransferReport().estimatedSavedBytes,fullBytes-markerBytes);
   assert.ok(markerBytes<fullBytes);
   console.log('Sample Today bytes', {fullBytes,markerBytes});
   props.set('PALZ_BOOKING_RECORDS_STORAGE_PENDING','sample');
@@ -117,8 +121,26 @@ test('Compare sample Calendar and guest roster downloads with their unchanged pr
     assert.equal(unchanged.csv,undefined);
     const markerBytes = ctx.getNeonTransferReport().bytes - fullBytes;
     assert.ok(markerBytes > 0 && markerBytes < fullBytes);
+    const usage = ctx.getNeonTransferReport().workflows[roster ? 'guests' : 'calendar'];
+    assert.equal(usage.skippedDownloads,1);
+    assert.equal(usage.matchedChecks,1);
+    assert.equal(usage.estimatedSavedBytes,fullBytes-markerBytes);
     console.log(label,{fullBytes,markerBytes,savedPercent:((1-markerBytes/fullBytes)*100).toFixed(2)});
   }
+});
+
+test('Unmatched checks count without estimating bytes or reusing a different roster',()=>{
+  const {context:ctx,cache}=sample();
+  const read = (roster,knownRecordVersion)=>ctx.neonTransferMeasure_('get_guest_roster_postgres',
+    ()=>ctx.getGuestsPostgres_({roster,knownRecordVersion}));
+  const active = read('active');
+  cache.clear();
+  read('past');
+  assert.equal(read('active',active.recordVersion).unchanged,true);
+  const usage=ctx.getNeonTransferReport().workflows.guests;
+  assert.equal(usage.skippedDownloads,1);
+  assert.equal(usage.matchedChecks,0);
+  assert.equal(usage.estimatedSavedBytes,0);
 });
 
 test('Measurements distinguish workflows and count failed responses without leaking details',()=>{

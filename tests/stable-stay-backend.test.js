@@ -966,6 +966,10 @@ function postgresBookingHarness(options = {}) {
   ctx.bookingRecordWrite_('operations',operations,2,{2:'Checked In'});
   const current={knownTodayVersion:ctx.getTodayPostgres_().todayVersion};
   ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+  const beforeOfflineEdit=JSON.stringify(sheet.rows);
+  assert.throws(()=>ctx.bookingRecordWrite_('bookings',sheet,2,{5:'2027-01-05'}),/offline|unavailable/);
+  assert.equal(JSON.stringify(sheet.rows),beforeOfflineEdit);
+  assert.equal(props.has('PALZ_BOOKING_RECORDS_STORAGE_PENDING'),false);
   const fallbackToday=ctx.getTodayPostgres_(current);
   assert.equal(fallbackToday.source,'sheets');
   assert.equal(fallbackToday.verified,true);
@@ -1257,10 +1261,19 @@ function postgresBookingHarness(options = {}) {
   const first = ctx.processSheetActionWithV108Receipt_(request('pg-test-create',stayA));
   assert.equal(first.booking.stayId,stayA);
   assert.equal(ctx.processSheetActionWithV108Receipt_(request('pg-test-create',stayA)).duplicate,true);
-  const updated = ctx.processSheetActionWithV108Receipt_({
+  const dateEdit = {
     action:'update_boarding_dates',clientMutationId:'pg-test-update',stayId:stayA,dogId:first.dogId,
     startDate:'2027-01-10',endDate:'2027-01-12'
-  });
+  };
+  const before = JSON.stringify(bookings.rows);
+  const online = ctx.waffleNeonQuery_;
+  ctx.waffleNeonQuery_ = ()=>{throw Error('Sample offline');};
+  assert.throws(()=>ctx.processSheetActionWithV108Receipt_(dateEdit),/unavailable|pending/);
+  assert.equal(JSON.stringify(bookings.rows),before);
+  assert.equal(journal.length,1);
+  ctx.waffleNeonQuery_ = online;
+  const updated = ctx.processSheetActionWithV108Receipt_(dateEdit);
+  assert.equal(ctx.processSheetActionWithV108Receipt_(dateEdit).duplicate,true);
   assert.equal(updated.booking.startDate,'2027-01-10');
   assert.equal(journal.length,2);
   assert.equal(ctx.verifyLiveBookingWritesPostgres().pending,0);
