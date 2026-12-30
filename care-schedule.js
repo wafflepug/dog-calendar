@@ -231,6 +231,7 @@
       const result = await request('get_today_care_schedule', {}, false, {maxAttempts:1, timeoutMs:15000, dedupe:false});
       if (!Array.isArray(result.tasks)) throw Error('Scheduled care is unavailable.');
       scheduleUnavailable = false;
+      delete todayCare.dataset.palzCareUnavailable;
       tasks = result.tasks;
       scheduleDate = result.date || '';
       scheduleTime = result.time || '';
@@ -247,7 +248,8 @@
     } catch (error) {
       scheduleUnavailable = true;
       todayCare.hidden = false;
-      todayCare.dataset.palzTodayWork = '1';
+      todayCare.dataset.palzTodayWork = '0';
+      todayCare.dataset.palzCareUnavailable = 'true';
       summary.textContent = 'Care rounds unavailable';
       launch.disabled = true;
       status.textContent = 'The latest care schedule could not be verified. Refresh before recording care.';

@@ -22,6 +22,8 @@ test('A failed care schedule read cannot look like an empty round', async ({ pag
   await page.addScriptTag({ path: 'care-schedule.js' });
   const care = page.locator('.palz-care-schedule:not(.palz-before-arrival)');
   await expect(care.locator('summary')).toHaveText('Care rounds unavailable');
+  await expect(care).toHaveAttribute('data-palz-today-work', '0');
+  await expect(care).toHaveAttribute('data-palz-care-unavailable', 'true');
   await care.locator('summary').click();
   await expect(care.getByRole('status')).toContainText('could not be verified');
   await expect(care.getByRole('button')).toBeDisabled();
