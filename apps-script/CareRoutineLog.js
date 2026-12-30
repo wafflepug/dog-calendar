@@ -131,7 +131,9 @@ function recordCareRoutineEvent_(data) {
   var recordedAt = new Date().toISOString();
   var row = [eventId,identity.stayId,identity.dogId,identity.stayKey,type,JSON.stringify(note),recordedAt];
   if (store.mode === 'postgres') {
-    appendCareActivityPgEvent_(store,row);
+    if (typeof outageSaveCare_ !== 'function' || !outageSaveCare_('activity',row)) {
+      appendCareActivityPgEvent_(store,row);
+    }
   } else {
     careRoutineLogSheetForWrite_().appendRow(row);
   }

@@ -162,3 +162,20 @@ test('a failed readback keeps the write gate closed, and a verified interrupted 
   assert.equal(ctx.rollbackLiveCareActivityToSheets().verified,true);
   assert.equal(state.writeCount,1);
 });
+
+test('offline scheduled completions reconcile once by event ID',()=>{
+  const {ctx,state}=harness();
+  ctx.cutoverLiveCareActivityPostgres();
+  const control=require('./fixtures/outage-mirrors')(ctx,'activity');
+  control.offline=true;
+  const task=ctx.careScheduleToday_().tasks.find(item=>item.type==='medication');
+  assert.throws(()=>ctx.careScheduleComplete_(task),/Confirm/);
+  const done=ctx.careScheduleComplete_({...task,medicationConfirmed:true});
+  assert.equal(done.event.eventId,task.eventId);
+  assert.equal(ctx.careScheduleComplete_({...task,medicationConfirmed:true}).duplicate,true);
+  assert.equal(ctx.getCareRoutineLog_(task).events.length,2);
+  control.offline=false;
+  ctx.outageMaintenance_();
+  assert.equal(ctx.verifyLiveOutageMirrors().activity.verified,true);
+  assert.equal(state.events.length,2);
+});

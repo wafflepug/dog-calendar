@@ -15,7 +15,9 @@ function organiserTaskQuery_(sql,params) {
   try {
     return waffleNeonQuery_('palz_organiser_tasks_app',password,sql,params.concat([key]));
   } catch (_) {
-    throw new Error('Organiser task storage is temporarily unavailable. Refresh and retry the same task.');
+    var error = new Error('Organiser task storage is temporarily unavailable. Refresh and retry the same task.');
+    error.outage = true;
+    throw error;
   }
 }
 
@@ -97,7 +99,8 @@ function processOrganiserTaskPgMutation_(data,id,row) {
   var key = String(data.taskMutationId || ''), expected = data.taskRevision;
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(key) || typeof expected !== 'string') throw new Error('Refresh Organiser to get the current task revision.');
   if (row) checkOrganiserTaskRow_(row);
-  var db = readOrganiserTaskPg_(), state = db.state;
+  var db = typeof outageList_ === 'function' ? outageList_('tasks',readOrganiserTaskPg_) : readOrganiserTaskPg_();
+  var state = db.state;
   var fingerprint = JSON.stringify([id,expected,row ? row.slice(0,6) : null]);
   var duplicate = state.journal.find(function(entry) {return entry.key === key;});
   if (duplicate) {
@@ -115,6 +118,9 @@ function processOrganiserTaskPgMutation_(data,id,row) {
   state.journal.push({key:key,id:id,request:fingerprint,before:before,after:after});
   var payload = JSON.stringify(state);
   if (payload.length > 4*1024*1024) throw new Error('The Organiser task journal has reached its storage limit.');
+  if (typeof outageSaveList_ === 'function' && outageSaveList_('tasks',db,state)) {
+    return organiserTaskReceipt_(state.epoch,id,after,false);
+  }
   if (!organiserTaskQuery_('UPDATE palz_organiser_tasks.store_v1 SET revision=revision+1,' +
     "payload=public.pgp_sym_encrypt($2,$3,'cipher-algo=aes256,compress-algo=1') WHERE slot AND revision=$1 RETURNING revision",
     [db.revision,payload]).length) throw new Error('This task changed. Refresh before saving.');
@@ -283,6 +289,7 @@ function rollbackLiveOrganiserTasksToSheets() {
       console.log(JSON.stringify(already));
       return already;
     }
+    if (typeof outageRequireSynced_ === 'function' && mode === 'postgres') outageRequireSynced_('tasks');
     properties.setProperty(ORGANISER_TASK_MODE_,'rollback');
     var db = readOrganiserTaskPg_(), expected = verifyOrganiserTaskJournal_(db.state), sheet = organiserExistingSheet_();
     if (!sheet || sheet.getParent().getId() !== db.state.bookId || sheet.getSheetId() !== db.state.sheetId) {
@@ -309,6 +316,7 @@ function rollbackLiveOrganiserTasksToSheets() {
     properties.setProperty('PALZ_ORGANISER_TASKS_ROLLBACK_RECEIPT',JSON.stringify(proof));
     removeOrganiserTaskFences_(sheet);
     properties.deleteProperty(ORGANISER_TASK_MODE_);
+    if (typeof outageKey_ === 'function') properties.deleteProperty(outageKey_('tasks'));
     console.log(JSON.stringify(proof));
     return proof;
   });

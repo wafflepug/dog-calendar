@@ -14,7 +14,11 @@ function careScheduleRow_(cells, index) {
 
 function careScheduleRows_(store, stayId) {
   store = store || careScheduleStore_();
-  if (store.mode !== 'sheets') return readCurrentCareSchedulePg_(store,stayId).map(careScheduleRow_);
+  if (store.mode !== 'sheets') {
+    var read = function(){return {rows:readCurrentCareSchedulePg_(store,stayId)};};
+    var data = typeof outageRead_ === 'function' && store.mode === 'postgres' ? outageRead_('schedule',read) : read();
+    return data.rows.filter(function(row){return !stayId || row[0] === stayId;}).map(careScheduleRow_);
+  }
   var sheet = careScheduleSheet_(false);
   if (!sheet || !sheet.getLastRow()) return [];
   var rows = sheet.getRange(1,1,sheet.getLastRow(),4).getValues();
@@ -50,7 +54,9 @@ function careScheduleSave_(data) {
   });
   var revision = Utilities.getUuid(), cells = [id.stayId,id.dogId,revision,JSON.stringify(slots)];
   if (store.mode === 'postgres') {
-    appendCareSchedulePg_(store,cells,previous.revision);
+    if (typeof outageSaveCare_ !== 'function' || !outageSaveCare_('schedule',cells,previous.revision)) {
+      appendCareSchedulePg_(store,cells,previous.revision);
+    }
   } else {
     var sheet = careScheduleSheet_(true), row = previous.row || sheet.getLastRow()+1;
     if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(),1);

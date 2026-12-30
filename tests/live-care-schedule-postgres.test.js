@@ -154,3 +154,28 @@ test('an empty checkpoint can roll back and a verified interrupted restore does 
   assert.equal(ctx.rollbackLiveCareScheduleToSheets().receipt.rows,1);
   assert.equal(state.writes,0);
 });
+
+test('mirrored schedules survive failed probes, competing revisions and a lost reply',()=>{
+  const {ctx,state}=fixture();
+  ctx.cutoverLiveCareSchedulePostgres();
+  const control=require('./fixtures/outage-mirrors')(ctx,'schedule');
+  control.offline=true;
+  const change={...first,expectedRevision:revision,slots:[feed,medicine],medicationConfirmed:true};
+  const saved=ctx.careScheduleSave_(change).schedule;
+  assert.throws(()=>ctx.careScheduleSave_(change),/Reload/);
+  const read=ctx.careScheduleGet_(first).schedule;
+  assert.equal(read.revision,saved.revision);
+  assert.deepEqual(copy(read.slots),copy(saved.slots));
+  assert.throws(()=>ctx.rollbackLiveCareScheduleToSheets(),/Reconcile/);
+  assert.equal(state.revisions.length,1);
+  control.offline=false;
+  control.loseReply=true;
+  ctx.outageMaintenance_();
+  assert.equal(state.revisions.length,2);
+  ctx.outageMaintenance_();
+  assert.equal(ctx.verifyLiveOutageMirrors().schedule.verified,true);
+  assert.equal(state.revisions.length,2);
+  const proof=ctx.outageMirror_('schedule').proof;
+  control.cells[proof.slot][0]=control.cells[proof.slot][0].replace('18:00','19:00');
+  assert.throws(()=>ctx.careScheduleGet_(first),/checksum/);
+});

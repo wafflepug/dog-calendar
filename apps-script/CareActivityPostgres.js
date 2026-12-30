@@ -18,7 +18,9 @@ function careActivityQuery_(sql,params) {
   try {
     return waffleNeonQuery_('palz_care_activity_app',password,sql,params.concat([key]));
   } catch (_) {
-    throw new Error('Care Activity PostgreSQL is unavailable. Retry the same activity after refreshing.');
+    var error = new Error('Care Activity PostgreSQL is unavailable. Retry the same activity after refreshing.');
+    error.outage = true;
+    throw error;
   }
 }
 
@@ -48,12 +50,32 @@ function readCareActivityPgRows_(store,stayIds) {
   var ids = Array.from(new Set(stayIds.map(function(id){return String(id || '').trim().toLowerCase();})
     .filter(careRoutineLogUuidValid_)));
   if (!ids.length) return [];
+  if (typeof outageRead_ === 'function' && store.mode === 'postgres') {
+    return outageRead_('activity',function(){return {rows:readActivityRowsDirect_(store,ids)};}).rows
+      .filter(function(row){return ids.includes(row[1]);}).map(decodeCareActivityRow_);
+  }
+  return readActivityRowsDirect_(store,ids);
+}
+
+function readActivityRowsDirect_(store,ids) {
   return careActivityQuery_('SELECT public.pgp_sym_decrypt(payload,$3) AS row FROM palz_care_activity.events ' +
     'WHERE epoch=$1 AND stay_id=ANY(ARRAY(SELECT jsonb_array_elements_text($2::jsonb)::uuid)) ORDER BY seq',
     [store.epoch,JSON.stringify(ids)]).map(function(item) {return decodeCareActivityRow_(JSON.parse(item.row));});
 }
 
 function readCareActivityPgEvent_(store,eventId) {
+  if (typeof outageRead_ === 'function' && store.mode === 'postgres') {
+    var state = outageRead_('activity',function(){
+      var row = readActivityEventDirect_(store,eventId);
+      return {rows:row ? [row] : []};
+    });
+    var match = state.rows.find(function(row){return row[0] === eventId;});
+    return match ? decodeCareActivityRow_(match) : null;
+  }
+  return readActivityEventDirect_(store,eventId);
+}
+
+function readActivityEventDirect_(store,eventId) {
   var items = careActivityQuery_('SELECT public.pgp_sym_decrypt(payload,$3) AS row FROM palz_care_activity.events WHERE epoch=$1 AND event_id=$2',
     [store.epoch,eventId]);
   return items.length ? decodeCareActivityRow_(JSON.parse(items[0].row)) : null;
@@ -219,6 +241,7 @@ function rollbackLiveCareActivityToSheets() {
       console.log(JSON.stringify(result));
       return result;
     }
+    if (typeof outageRequireSynced_ === 'function' && store.mode === 'postgres') outageRequireSynced_('activity');
     store.mode = 'rollback';
     properties.setProperty(CARE_ACTIVITY_STORAGE_PROPERTY_,JSON.stringify(store));
     var snapshot = readCareActivityCheckpoint_(store);
@@ -251,6 +274,7 @@ function rollbackLiveCareActivityToSheets() {
     properties.setProperty('PALZ_CARE_ACTIVITY_ROLLBACK_RECEIPT',JSON.stringify(receipt));
     touchWaffleDataVersion_('careRoutineLog');
     properties.deleteProperty(CARE_ACTIVITY_STORAGE_PROPERTY_);
+    if (typeof outageKey_ === 'function') properties.deleteProperty(outageKey_('activity'));
     releaseCareActivityFence_(sheet);
     console.log(JSON.stringify(receipt));
     return receipt;
