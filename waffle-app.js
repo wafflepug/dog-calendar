@@ -423,6 +423,32 @@ async function readVersionedBookingView(request, maxAge, validate, message, dedu
     }
 }
 
+function showMirrorSyncStatus(status) {
+    const panel = document.getElementById('mirror-sync');
+    if (!panel) return;
+    const labels = {schedule:'Care schedules', activity:'Activity log', reminders:'Reminders & notes', tasks:'Organiser tasks'};
+    const issues = Array.isArray(status) ? status.filter(item => item && Object.hasOwn(labels,item.kind) && item.state !== 'ready') : [];
+    const summary = panel.querySelector('summary');
+    const list = panel.querySelector('ul');
+    const message = !Array.isArray(status) ? 'Sync status unavailable' :
+        issues.length ? 'Sync needs attention · ' + issues.length + (issues.length === 1 ? ' area' : ' areas') : '';
+    panel.hidden = !message;
+    if (summary.textContent !== message) summary.textContent = message;
+    if (!message) panel.querySelector('details').open = false;
+    const items = issues.map(item => {
+        const count = Number.isSafeInteger(item.pending) ? item.pending + (item.pending === 1 ? ' edit' : ' edits') + ' waiting' : 'Queue unknown';
+        const time = item.verifiedAt ? new Date(item.verifiedAt).toLocaleString('en-AU', {dateStyle:'medium',timeStyle:'short'}) : 'Unknown';
+        return labels[item.kind] + ' · ' + count + (item.state === 'pending' ? '' : ' · Verification needed') + ' · Last verified ' + time;
+    });
+    if (list.textContent !== items.join('')) {
+        list.replaceChildren(...items.map(text => {
+            const row = document.createElement('li');
+            row.textContent = text;
+            return row;
+        }));
+    }
+}
+
 const bookingReadNotices = new Map();
 function showBookingReadSource(scope, source) {
     const notice = document.getElementById('booking-source-notice');
@@ -1559,6 +1585,9 @@ function readTodayPostgres(force = false) {
     todayPostgres.pending = queryAppsScript(request, {maxAttempts:1, timeoutMs:15000, dedupe:false})
         .then(response => {
             const value = response?.payload;
+            if (response?.syncStatus || !document.getElementById('mirror-sync')?.hidden) {
+                showMirrorSyncStatus(response?.syncStatus);
+            }
             const status = response?.meetDone;
             if (status?.mode === 'local' || (['postgres','sheets','rollback'].includes(status?.mode) && Array.isArray(status.keys))) {
                 todayPostgres.meetDone = status;
@@ -1573,7 +1602,10 @@ function readTodayPostgres(force = false) {
             todayPostgres.snapshot = (response?.source === 'postgres' || (response?.source === 'sheets' && response.verified === true)) && value &&
                 Number.isFinite(value.capturedAt) && Array.isArray(value.bookings) && Array.isArray(value.operations) ? { ...value, source: response.source, todayVersion: response.todayVersion } : null;
         })
-        .catch(() => { todayPostgres.snapshot = null; })
+        .catch(() => {
+            todayPostgres.snapshot = null;
+            showMirrorSyncStatus(null);
+        })
         .finally(() => {
             todayPostgres.pending = null;
             renderV10OperationsHome(globalCalendar?.getEvents?.() || v110LatestCalendarEvents);

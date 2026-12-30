@@ -172,10 +172,13 @@ test('offline scheduled completions reconcile once by event ID',()=>{
   assert.throws(()=>ctx.careScheduleComplete_(task),/Confirm/);
   const done=ctx.careScheduleComplete_({...task,medicationConfirmed:true});
   assert.equal(done.event.eventId,task.eventId);
-  assert.equal(ctx.careScheduleComplete_({...task,medicationConfirmed:true}).duplicate,true);
+  assert.equal(ctx.careScheduleComplete_({...structuredClone(task),medicationConfirmed:true}).duplicate,true);
   assert.equal(ctx.getCareRoutineLog_(task).events.length,2);
   control.offline=false;
   ctx.outageMaintenance_();
+  ctx.outageMaintenance_();
+  assert.equal(ctx.outageSyncStatus_()[0].state,'ready');
+  assert.equal(ctx.careScheduleComplete_({...structuredClone(task),medicationConfirmed:true}).duplicate,true);
   assert.equal(ctx.verifyLiveOutageMirrors().activity.verified,true);
   assert.equal(state.events.length,2);
 });

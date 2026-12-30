@@ -81,7 +81,8 @@ function outagePublish_(mirror) {
   }
   var proof = {book:sheet.getParent().getId(),sheet:sheet.getSheetId(),epoch:mirror.data.epoch,
     slot:mirror.proof && mirror.proof.slot === 1 ? 2 : 1,count:rows.length,hash:outageHash_(mirror.data),
-    pending:mirror.data.queue.length};
+    pending:mirror.data.queue.length, uncertain:!!mirror.data.uncertain,
+    verifiedAt:mirror.data.queue.length ? (mirror.proof && mirror.proof.verifiedAt || null) : Date.now()};
   if (rows.length > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(),rows.length-sheet.getMaxRows());
   sheet.getRange(1,proof.slot,rows.length,1).setValues(rows);
   SpreadsheetApp.flush();
@@ -256,6 +257,26 @@ function outageRequireSynced_(kind) {
   if (mirror && mirror.data.queue.length) throw Error('Reconcile queued changes before rollback.');
 }
 
+// Today reads only the published metadata. Never expose row contents or make a
+// database request just to draw a status indicator.
+function outageSyncStatus_() {
+  var props = PropertiesService.getScriptProperties();
+  return OUTAGE_MIRRORS_.map(function(kind) {
+    var status = {kind:kind, pending:null, verifiedAt:null, state:'unverified'};
+    try {
+      var mode = outageStore_(kind).mode;
+      if (mode === 'sheets') return null;
+      if (mode !== 'postgres') return status;
+      var proof = JSON.parse(props.getProperty(outageKey_(kind)));
+      if (!proof || !Number.isSafeInteger(proof.pending) || proof.pending < 0) return status;
+      status.pending = proof.pending;
+      status.verifiedAt = Number.isSafeInteger(proof.verifiedAt) ? proof.verifiedAt : null;
+      status.state = proof.uncertain || !status.verifiedAt ? 'unverified' : proof.pending ? 'pending' : 'ready';
+    } catch (_) { return status; }
+    return status;
+  }).filter(Boolean);
+}
+
 function outageMaintenance_() {
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty(STAY_OP_OUTAGE_)) {
@@ -265,15 +286,19 @@ function outageMaintenance_() {
   OUTAGE_MIRRORS_.forEach(function(kind) {
     try {
       var raw = props.getProperty(outageKey_(kind));
-      if (raw && !JSON.parse(raw).pending) return;
+      var proof = JSON.parse(raw);
+      if (proof && !proof.pending && proof.verifiedAt) return;
       if (outageStore_(kind).mode !== 'postgres') return;
       reminderWithOwnerLock_(function() {
         var mirror = outageMirror_(kind);
         if (!mirror) {
           var data = outageRemote_(kind);
           outagePublish_({kind:kind,data:data,sheet:outageSheet_(kind,null),raw:null});
-        } else if (mirror.data.queue.length) {
-          outageRecover_(mirror);
+        } else {
+          if (mirror.data.queue.length) outageRecover_(mirror);
+          else if (outageVersion_(mirror.data) === outageVersion_(outageRemote_(kind))) {
+            outagePublish_(mirror);
+          }
         }
       });
     } catch (_) { console.warn('Sheets mirror maintenance deferred for '+kind+'.'); }
