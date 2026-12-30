@@ -163,3 +163,18 @@ test('a partially applied restore can resume and altered readback keeps task wri
   assert.throws(()=>corrupt.ctx.rollbackLiveOrganiserTasksToSheets(),/failed readback/);
   assert.equal(corrupt.ctx.organiserTaskStore_().mode,'rollback');
 });
+
+test('offline Organiser changes preserve non-task rows and reject stale edits',()=>{
+  const {ctx,h}=harness();
+  ctx.cutoverLiveOrganiserTasksPostgres();
+  const control=require('./fixtures/outage-mirrors')(ctx,'tasks');
+  control.offline=true;
+  const data=edit(ctx,'task-a',{done:true});
+  ctx.processOrganiserTaskPgMutation_(data,'task-a',row('task-a','task','Sample water bowls',{done:true}));
+  assert.throws(()=>ctx.processOrganiserTaskPgMutation_({...data,taskMutationId:randomUUID()},'task-a',null),/changed/);
+  assert.equal(ctx.getOrganiserV11115_().items.find(item=>item.id==='task-a').value.done,true);
+  control.offline=false;
+  ctx.outageMaintenance_();
+  assert.equal(ctx.verifyLiveOutageMirrors().tasks.verified,true);
+  assert.equal(h.otherWrites,0);
+});

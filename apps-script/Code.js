@@ -19446,6 +19446,10 @@ function readFutureCapacityAlerts_(
 
 
 function checkWaffleHousePushNotifications() {
+  if (typeof outageMaintenance_ === 'function') {
+    try { outageMaintenance_(); }
+    catch (_) { console.warn('Outage recovery will retry on the next scheduled check.'); }
+  }
   // Separate receipts let the checker retry advance reminders independently of today's digest.
   try {
     sendStayAdvancePushNotifications_();

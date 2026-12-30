@@ -34,7 +34,7 @@ function harness() {
     if(action==='INSERT'){h.db=JSON.parse(params[0]);return {revision:h.revision};}
     if(action==='UPDATE'){
       if(Number(params[0])!==h.revision)return undefined;
-      h.db=JSON.parse(params[1]);return {revision:++h.revision};
+      h.db=JSON.parse(params[1]);h.revision+=params[2] || 1;return {revision:h.revision};
     }
     return h.db ? {revision:h.revision,state:JSON.stringify(h.db)} : undefined;
   };
@@ -100,4 +100,20 @@ test('journal proof refuses a broken checkpoint chain',()=>{
   h.db.journal[0].before[7]='[Sample] Corrupt';
   assert.throws(()=>c.rollbackLiveRemindersToSheets(),/journal did not match/);
   assert.equal(h.writes,0);
+});
+
+test('reminder mirror keeps edits and receipts across an outage',()=>{
+  const {c,h}=harness();
+  c.cutoverLiveRemindersPostgres();
+  const control=require('./fixtures/outage-mirrors')(c,'reminders');
+  control.offline=true;
+  const created=c.processReminderPgMutation_(add);
+  assert.equal(c.processReminderPgMutation_(add).duplicate,true);
+  const remove={action:'delete_reminder_note',clientMutationId:'sample-delete-123',noteId:created.record.noteId};
+  c.processReminderPgMutation_(remove);
+  assert.equal(c.outageList_('reminders',c.reminderReadPg_).state.rows.length,1);
+  control.offline=false;
+  c.outageMaintenance_();
+  assert.equal(h.db.journal.length,2);
+  assert.equal(c.verifyLiveOutageMirrors().reminders.verified,true);
 });

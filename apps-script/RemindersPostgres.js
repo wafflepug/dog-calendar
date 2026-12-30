@@ -149,7 +149,8 @@ function reminderValidateJournal_(state) {
 }
 
 function reminderReadPgRecords_(limit) {
-  var rows = reminderReadPg_().state.rows;
+  var rows = typeof outageRead_ === 'function' && reminderStoreMode_() === 'postgres'
+    ? outageRead_('reminders',function(){return reminderReadPg_().state;}).rows : reminderReadPg_().state.rows;
   var requested = Math.min(Math.max(Number(limit || 500),1),1000);
   return sortReminderNoteRecords_(rows.slice(-requested).map(function(row,index) {
     return reminderNoteRowToObject_(row.map(reminderDecodeCell_),Math.max(0,rows.length-requested)+index+2);
@@ -195,26 +196,28 @@ function processReminderPgMutation_(data) {
   var mode = reminderStoreMode_();
   if (mode === 'sheets') return null;
   if (mode !== 'postgres') throw new Error('Reminder edits are paused during rollback. Try again when it finishes.');
-  var checked = reminderReadPg_();
+  var checked = typeof outageList_ === 'function' ? outageList_('reminders',reminderReadPg_) : reminderReadPg_();
   var operation = reminderMutation_(checked,data,new Date().toISOString(),function() {
     return 'note_' + Utilities.getUuid().replace(/-/g,'');
   });
   if (!operation.state) return operation.result;
   var body = JSON.stringify(operation.state);
   if (body.length > 4 * 1024 * 1024) throw new Error('Reminders storage has reached its configured limit.');
-  var saved = getReminderPg_('UPDATE palz_reminders.store_v1 SET revision=revision+1,' +
+  var saved = (typeof outageSaveList_ === 'function' && outageSaveList_('reminders',checked,operation.state)) ||
+    getReminderPg_('UPDATE palz_reminders.store_v1 SET revision=revision+1,' +
     "payload=public.pgp_sym_encrypt($2,$3,'cipher-algo=aes256,compress-algo=1') WHERE slot AND revision=$1 RETURNING revision",
     [checked.revision,body]);
   if (!saved) throw new Error('The reminders changed. Refresh and try again.');
   var result = operation.result;
   try { touchWaffleDataVersion_('reminders'); } catch (_) { /* Reminder reads bypass the old Sheets response cache. */ }
   var record = result.record;
-  logAuditEvent_({category:'Reminders & Notes',
+  try { logAuditEvent_({category:'Reminders & Notes',
     action:operation.creating ? 'Reminder Added' : data.action === 'save_reminder_note' ? 'Reminder Updated'
       : data.action === 'delete_reminder_note' ? 'Reminder Deleted' : record.status === 'Done' ? 'Reminder Completed' : 'Reminder Reopened',
     dogName:record.dogName || operation.before?.dogName || '',reference:record.noteId,
     before:operation.before ? reminderAuditSnapshot_(operation.before) : null,
     after:record.deleted ? null : reminderAuditSnapshot_(record),source:'Reminders & Notes'});
+  } catch (_) { result.warning = 'Reminder saved. Audit follow-up unavailable.'; }
   if (operation.creating) {
     safeSendPushToCategory_('reminders',{title:'📌 New Waffle House Note' + (record.dogName ? ' — '+record.dogName : ''),
       body:record.note.slice(0,180),link:'reminders.html',tag:'new-note-'+record.noteId,ttlSeconds:3600});
@@ -332,6 +335,7 @@ function rollbackLiveRemindersToSheets() {
       console.log(JSON.stringify(result));
       return result;
     }
+    if (typeof outageRequireSynced_ === 'function' && reminderStoreMode_() === 'postgres') outageRequireSynced_('reminders');
     properties.setProperty(REMINDER_MODE_,'rollback');
     var checked = reminderReadPg_();
     var state = checked.state;
@@ -357,6 +361,7 @@ function rollbackLiveRemindersToSheets() {
     properties.setProperty('PALZ_REMINDERS_ROLLBACK_RECEIPT',JSON.stringify(proof));
     touchWaffleDataVersion_('reminders');
     properties.setProperty(REMINDER_MODE_,'sheets');
+    if (typeof outageKey_ === 'function') properties.deleteProperty(outageKey_('reminders'));
     reminderReleaseFence_(sheet);
     console.log(JSON.stringify(proof));
     return proof;

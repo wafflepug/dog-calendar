@@ -113,10 +113,11 @@ function getOrganiserV11115_() {
     response.taskSource = "postgres";
     response.taskWritesPaused = store.mode === "rollback";
     try {
-      var pg = readOrganiserTaskPg_();
-      pg.state.rows.forEach(function(entry) {
+      var state = typeof outageRead_ === 'function' && store.mode === 'postgres'
+        ? outageRead_('tasks',function(){return readOrganiserTaskPg_().state;}) : readOrganiserTaskPg_().state;
+      state.rows.forEach(function(entry) {
         var task = v11115OrganiserItemFromRow_(decodeOrganiserTaskRow_(entry.row));
-        task.taskRevision = pg.state.epoch + ":" + entry.revision;
+        task.taskRevision = state.epoch + ":" + entry.revision;
         items.push(task);
       });
     } catch (_) {

@@ -20,7 +20,9 @@ function careScheduleQuery_(sql, params) {
   try {
     return waffleNeonQuery_('palz_care_schedule_app',password,sql,params.concat([key]));
   } catch (_) {
-    throw new Error('Care schedule storage is unavailable. Refresh before retrying.');
+    var error = new Error('Care schedule storage is unavailable. Refresh before retrying.');
+    error.outage = true;
+    throw error;
   }
 }
 
@@ -198,6 +200,7 @@ function rollbackLiveCareScheduleToSheets() {
       var previous = properties.getProperty(CARE_SCHEDULE_ROLLBACK_RECEIPT_);
       return {mode:'sheets',alreadyOnSheets:true,receipt:previous ? JSON.parse(previous) : null};
     }
+    if (typeof outageRequireSynced_ === 'function' && store.mode === 'postgres') outageRequireSynced_('schedule');
     store.mode = 'rollback';
     properties.setProperty(CARE_SCHEDULE_STORAGE_PROPERTY_,JSON.stringify(store));
     var plan = readCareScheduleRollbackPlan_(store), sheet = careScheduleSheet_(false);
@@ -227,6 +230,7 @@ function rollbackLiveCareScheduleToSheets() {
     // The router still holds the lock and the persisted pause until the fence is released.
     careScheduleFence_(sheet).remove();
     properties.setProperty(CARE_SCHEDULE_STORAGE_PROPERTY_,JSON.stringify({mode:'sheets'}));
+    if (typeof outageKey_ === 'function') properties.deleteProperty(outageKey_('schedule'));
     var result = {mode:'sheets',receipt:receipt};
     console.log(JSON.stringify(result));
     return result;
