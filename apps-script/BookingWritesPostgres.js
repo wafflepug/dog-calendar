@@ -46,12 +46,12 @@ function bookingPgStore_(action) {
   return store;
 }
 
-function bookingPgQuery_(sql, params) {
+function bookingPgQuery_(sql, params, metadataOnly) {
   var properties = PropertiesService.getScriptProperties();
   var password = properties.getProperty('PALZ_BOOKING_WRITES_PASSWORD') || '';
   var key = properties.getProperty('PALZ_BOOKING_WRITES_KEY') || '';
   if (!/^[a-f0-9]{64}$/.test(password) || !/^[a-f0-9]{64}$/.test(key)) throw new Error('Booking PostgreSQL is not configured.');
-  try { return waffleNeonQuery_('palz_booking_writes_app',password,sql,params.concat([key])); }
+  try { return waffleNeonQuery_('palz_booking_writes_app',password,sql,metadataOnly ? params : params.concat([key])); }
   catch (_) { throw new Error('Booking PostgreSQL is unavailable. Refresh before retrying the same booking.'); }
 }
 

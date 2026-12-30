@@ -50,6 +50,36 @@ function makeBackend({ enabled = true, mode = 'hit' } = {}) {
   return {ctx, calls, read: () => plain(ctx.getTodayPostgres_())};
 }
 
+test('Today reuses only the matching snapshot and still refreshes Meet & Greet status',async()=>{
+  const requests = [];
+  const payload = makeBackend({mode:'miss'}).read().payload;
+  const ctx = vm.createContext({
+    WAFFLE_PAGE:'calendar',document:{hidden:false,getElementById:()=>({}),addEventListener(){}},
+    setInterval(){},getLocalTodayDateString:()=>day,globalCalendar:{getEvents:()=>[]},
+    renderV10OperationsHome(){},queryAppsScript:async request=>{
+      requests.push(request);
+      const result = {result:'success',verified:true,source:'postgres',todayVersion:'sample-token',capturedAt:Date.now()};
+      if (requests.length===1) return {...result,payload};
+      if (requests.length===2) return {...result,unchanged:true,meetDone:{mode:'postgres',day,keys:['sample']}};
+      if (requests.length===3) return {...result,unchanged:true,todayVersion:'wrong-token'};
+      return {result:'success',source:'sheets',verified:true,payload};
+    }
+  });
+  vm.runInContext(frontend.slice(frontend.indexOf('const todayPostgres ='),frontend.indexOf('function todayActionPosition')),ctx);
+  const poll = async()=>vm.runInContext('todayPostgres.nextRead=0;readTodayPostgres();todayPostgres.pending',ctx);
+  await poll();
+  await poll();
+  assert.equal(requests[0].knownTodayVersion,undefined);
+  assert.equal(requests[1].knownTodayVersion,'sample-token');
+  assert.equal(vm.runInContext('todayPostgres.meetDone.keys[0]',ctx),'sample');
+  assert.equal(vm.runInContext('todayPostgres.snapshot.bookings.length',ctx),payload.bookings.length);
+  await poll();
+  assert.equal(vm.runInContext('todayPostgres.snapshot',ctx),null);
+  await poll();
+  assert.equal(requests[3].knownTodayVersion,undefined);
+  assert.equal(vm.runInContext('todayPostgres.snapshot.source',ctx),'sheets');
+});
+
 test('Today uses the full records store even when the old cache is disabled', () => {
   const {ctx,read,calls} = makeBackend({enabled:false});
   const store = {mode:'postgres'};

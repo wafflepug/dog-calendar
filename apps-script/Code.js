@@ -279,7 +279,9 @@ function doPost(e) {
     }
 
     if (data.action === "submit_intake") {
-      var intakeResult = processIntakeSubmission_(data);
+      var intakeResult = typeof neonTransferMeasure_ === 'function'
+        ? neonTransferMeasure_('intake_submission',function(){return processIntakeSubmission_(data);})
+        : processIntakeSubmission_(data);
       return intakeSubmissionHtmlResponse_(intakeResult, "");
     }
 
@@ -3684,7 +3686,7 @@ function processReadOnlySheetAction_(data) {
   if (action === "get_care_schedule") return careScheduleGet_(data);
   if (action === "get_today_care_schedule") return careScheduleToday_();
   if (action === "get_today_postgres") {
-    var today = getTodayPostgres_();
+    var today = getTodayPostgres_(data);
     if (data.includeMeetDone === true) {
       try { today.meetDone = readMeetDoneToday_(); }
       catch (_) { today.meetDone = {mode:'unavailable'}; }
@@ -4861,6 +4863,13 @@ function saveV108MutationReceipt_(id) {
   PropertiesService.getScriptProperties().setProperty("WAFFLE_V108_MUTATION_RECEIPTS",JSON.stringify(clean));
 }
 function processSheetActionWithV108Receipt_(data) {
+  if (typeof neonTransferMeasure_ === 'function') {
+    return neonTransferMeasure_(data && data.action,function(){return processSheetActionReceiptCore_(data);});
+  }
+  return processSheetActionReceiptCore_(data);
+}
+
+function processSheetActionReceiptCore_(data) {
   assertWaffleActionAllowedDuringMaintenance_(data && data.action);
   data=data&&typeof data==="object"?Object.assign({},data):{};
   var id=String(data.clientMutationId||"").trim();
@@ -19447,7 +19456,10 @@ function readFutureCapacityAlerts_(
 
 function checkWaffleHousePushNotifications() {
   if (typeof outageMaintenance_ === 'function') {
-    try { outageMaintenance_(); }
+    try {
+      if (typeof neonTransferMeasure_ === 'function') neonTransferMeasure_('outage_maintenance',outageMaintenance_);
+      else outageMaintenance_();
+    }
     catch (_) { console.warn('Outage recovery will retry on the next scheduled check.'); }
   }
   // Separate receipts let the checker retry advance reminders independently of today's digest.
