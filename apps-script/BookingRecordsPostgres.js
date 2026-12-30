@@ -335,6 +335,7 @@ function bookingRecordWrite_(kind,sheet,row,changes,fromForm,mutationId) {
     finally {carePgLockHeld_ = false;lock.releaseLock();}
   }
   var props = PropertiesService.getScriptProperties(), pendingKey = BOOKING_RECORDS_KEY_+'_PENDING';
+  if (props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE')) throw Error('Reconcile offline operations before changing bookings.');
   if (store.mode !== 'postgres') throw new Error('Booking records are paused for verification.');
   if (!bookingRecordFinishingReceipt_ && props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING')) {
     throw new Error('Booking records are paused until the original receipt verifies.');
@@ -635,14 +636,22 @@ function bookingRecordRead_(store,includeCare,build,request) {
     }
     return JSON.stringify([props.getProperty(BOOKING_RECORDS_KEY_),props.getProperty(BOOKING_RECORDS_KEY_+'_REVISION'),
       scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE'),
-      scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE_REVISION'),todayPostgresVersions_(props)]);
+      scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE_REVISION'),todayPostgresVersions_(props),
+      props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE') || null]);
   }
   var baseline = version(), previous = bookingRecordView_, backup = false;
+  var outage = props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE') && stayOpOutageState_(props);
+  if (outage && (outage.pending || outage.revision !== props.getProperty(BOOKING_RECORDS_KEY_+'_REVISION'))) {
+    throw Error('An offline operation is awaiting verification.');
+  }
   var records = bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch);
   var care = scope.care.length ? carePgSettings_('records') : null;
   var details = care && bookingRecordProofState_(props,care.key,care.epoch);
   var snapshot;
-  try { snapshot = bookingRecordSnapshot_(store,scope,false); }
+  if (outage) {
+    snapshot = bookingRecordSnapshot_(store,scope,true);
+    backup = true;
+  } else try { snapshot = bookingRecordSnapshot_(store,scope,false); }
   catch (error) {
     // Only the exact generation verified against PostgreSQL is eligible.
     if (!error.backupEligible) throw error;
@@ -650,13 +659,14 @@ function bookingRecordRead_(store,includeCare,build,request) {
     backup = true;
   }
   var recordGrids = {}, careGrids = {};
+  if (outage) {records.hashes.bookings = outage.bookings; records.hashes.operations = outage.operations;}
   var legacyVerified = false;
   if (backup) {
     // Older deployments sealed the entire requested snapshot, including its
     // targets and version. Accept only an exact match for that same scope.
     var legacyKey = BOOKING_RECORDS_KEY_+'_PROOF_'+scope.records.concat(scope.care).join('_');
     var legacyProof = props.getProperty(legacyKey);
-    legacyVerified = !!legacyProof && legacyProof === canonicalStayMutationPayloadV11225_([baseline,snapshot]);
+    legacyVerified = !!legacyProof && legacyProof === canonicalStayMutationPayloadV11225_([JSON.stringify(JSON.parse(baseline).slice(0,5)),snapshot]);
   }
   var limited = false;
   Object.keys(snapshot.grids).forEach(function(kind) {
@@ -665,7 +675,7 @@ function bookingRecordRead_(store,includeCare,build,request) {
     var grid = snapshot.grids[kind];
     if (backup && !(legacyVerified && !state.hashes[kind]) &&
         state.hashes[kind] !== canonicalStayMutationPayloadV11225_(grid)) {
-      if (!request || !scope.care.length || !legacyProof) throw new Error('The Sheets backup could not be verified.');
+      if (!request || !scope.care.length || (!legacyProof && !outage)) throw new Error('The Sheets backup could not be verified.');
       limited = true;
     }
     (isCare ? careGrids : recordGrids)[kind] = grid;
@@ -769,8 +779,9 @@ function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
   var profile = request.action === 'get_guest_profile';
   var photos = request.action === 'get_belongings';
   if (!roster && !profile && !photos) throw Error('Care verification required.');
-  if (props.getProperty(BOOKING_RECORDS_KEY_+'_TABLE_PROOFS') ||
-      props.getProperty('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS')) throw Error('Care verification required.');
+  var outage = props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE') && stayOpOutageState_(props);
+  if (!outage && (props.getProperty(BOOKING_RECORDS_KEY_+'_TABLE_PROOFS') ||
+      props.getProperty('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS'))) throw Error('Care verification required.');
   var records = {grids:{},targets:{}};
   scope.records.forEach(function(kind) {
     records.grids[kind] = snapshot.grids[kind];
@@ -779,7 +790,9 @@ function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
   var key = BOOKING_RECORDS_KEY_+'_PROOF_'+scope.records.join('_');
   var versionParts = JSON.parse(version);
   versionParts[2] = versionParts[3] = 0;
-  if (props.getProperty(key) !== canonicalStayMutationPayloadV11225_([JSON.stringify(versionParts),records])) {
+  versionParts.length = 5;
+  if (outage ? scope.records.some(function(kind){return outage[kind] !== canonicalStayMutationPayloadV11225_(records.grids[kind]);}) :
+      props.getProperty(key) !== canonicalStayMutationPayloadV11225_([JSON.stringify(versionParts),records])) {
     throw Error('The booking backup could not be verified.');
   }
   var care = snapshot.grids.care;

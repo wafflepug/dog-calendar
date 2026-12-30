@@ -505,22 +505,37 @@ function setStayOperationalStatusV11226_(data, status) {
   try {
     var store = stayOpPgStore_();
     if (store.mode === 'rollback') throw new Error('Check-ins and check-outs are paused for the Sheets rollback.');
-    var target = resolveStayOperationTargetV11226_(data), sh = getStayOperationsSheet_(), schema = stayOperationHeaderMapV11226_(sh, true);
+    var target = resolveStayOperationTargetV11226_(data), sh = getStayOperationsSheet_(), schema = stayOperationHeaderMapV11226_(sh, store.mode !== 'postgres');
     var prior = resolveStayOperationPriorV11226_(target);
     markTiming('lookupMs');
     status = String(status || '').trim().toLowerCase();
     if (status !== 'checked_in' && status !== 'checked_out') throw new Error('Unsupported stay operational status.');
     var earlyIntent = status === 'checked_out' && (String(data.checkoutType || '').toLowerCase() === 'early' ||
       data.earlyCheckout === true || String(data.action || '') === 'early_checkout_stay');
+    var offline = false;
     if (store.mode === 'postgres') {
-      var pending = stayOpPgPending_(store,target.stayId);
+      var props = PropertiesService.getScriptProperties();
+      offline = !!props.getProperty(STAY_OP_OUTAGE_);
+      var pending = [];
+      if (!offline) {
+        try { pending = stayOpPgPending_(store,target.stayId); }
+        catch (error) {
+          if (!error.outage || !data.stayId || !bookingRecordsStore_()) throw error;
+          offline = true;
+        }
+      }
+      if (offline && (!data.stayId || !target.stayId)) throw Error('A verified Stay ID is required.');
+      if (offline) stayOpOutageCheck_(props,bookingRecordsStore_());
+      if (!offline && props.getProperty(STAY_OP_IN_FLIGHT_) && !pending.length) throw Error('An earlier operation needs verification.');
       if (pending.length > 1) throw new Error('Several unverified operations exist for this stay. Review the journal.');
       if (pending.length) {
         var restored = stayOpPgProject_(store,sh,schema,prior ? prior.row : -1,target.booking,pending[0]);
+        if (props.getProperty(STAY_OP_IN_FLIGHT_) === pending[0].revision) props.deleteProperty(STAY_OP_IN_FLIGHT_);
         var recovered = finishStayOperationalStatusV11226_(data,target.booking,restored,prior,markTiming);
         if (recovered.status === status && (!earlyIntent || recovered.isEarlyCheckout)) return recovered;
         prior = resolveStayOperationPriorV11226_(target);
       }
+      if (offline && status === 'checked_in' && prior && prior.status === 'checked_out') throw Error('This stay has already checked out.');
       if (status === 'checked_out' && prior && prior.status === status &&
           (!earlyIntent || prior.isEarlyCheckout) && prior.checkedOutAt) {
         return Object.assign({},prior,{stayKey:target.stayKey,dogName:target.booking.dogName,
@@ -547,7 +562,9 @@ function setStayOperationalStatusV11226_(data, status) {
       early ? 'early' : (status === 'checked_out' ? 'standard' : ''), early ? EARLY_CHECKOUT_REASON_CODE_V11217_ : '', early ? EARLY_CHECKOUT_REASON_V11217_ : '', originalEndDate, actualCheckoutDate,
       String(requestedBy || '').trim()];
     var savedValues = values.concat([target.stayId]);
-    if (store.mode === 'postgres') {
+    if (offline) {
+      savedValues = stayOpOutageSave_(store,sh,schema,target,rowNumber,values);
+    } else if (store.mode === 'postgres') {
       savedValues = stayOpPgSave_(store,sh,schema,target,rowNumber,values);
     } else {
       var valueNames = STAY_OPERATION_HEADERS_V11226_;
@@ -564,6 +581,7 @@ function setStayOperationalStatusV11226_(data, status) {
     }
     markTiming('writeMs');
     var record = finishStayOperationalStatusV11226_(data,target.booking,savedValues,existing,markTiming);
+    if (offline) {record.source='sheets';record.reconciliationPending=true;}
     timing.totalMs=Math.max(0,Date.now()-started);
     record.operationTimings=timing;
     try { console.log(JSON.stringify({event:'stay_operation_timing',status:status,timings:timing})); } catch (_) {}

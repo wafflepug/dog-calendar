@@ -307,3 +307,63 @@ function postgresFixture() {
 }
 
 console.log('Stay operation identity and PostgreSQL rollback tests passed');
+
+{
+  const {h,request,records} = postgresFixture();
+  const props = h.PropertiesService.getScriptProperties();
+  const storage = {mode:'postgres',epoch:h.Utilities.getUuid(),bookId:'sample-workbook',
+    targets:{bookings:{name:'Bookings',sheetId:1},operations:{name:'Stay_Operations',sheetId:88}}};
+  h._ops.getName = ()=>'Stay_Operations';
+  h._bookings.getSheetId = ()=>1;
+  h._bookings.rows[0].push('Dog ID');
+  h._bookings.rows[1].push(ID_B);
+  vm.runInContext(fs.readFileSync('apps-script/CareRecordsPostgres.js','utf8'),h);
+  h.bookingRecordTables_ = ()=>({bookings:h._bookings,operations:h._ops});
+  h.todayPostgresVersions_ = ()=>'sample';
+  h.Utilities.newBlob = text=>({getBytes:()=>Buffer.from(text)});
+  h.canonicalStayMutationPayloadV11225_ = value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  props.setProperty(h.BOOKING_RECORDS_KEY_,JSON.stringify(storage));
+  const scope = {records:['bookings','operations'],care:[]};
+  const snapshot = h.bookingRecordSnapshot_(storage,scope,true);
+  const baseline = JSON.stringify([JSON.stringify(storage),null,0,0,'sample']);
+  props.setProperty(h.BOOKING_RECORDS_KEY_+'_PROOF_bookings_operations',h.canonicalStayMutationPayloadV11225_([baseline,snapshot]));
+  h.bookingPgQuery_ = ()=>{throw Error('Sample outage');};
+  const arrival = ()=>h.processSheetAction_({...request,action:'checkin_stay'}).record;
+  const departure = ()=>h.processSheetAction_({...request,action:'checkout_stay'}).record;
+  assert.equal(arrival().reconciliationPending,true);
+  assert.equal(arrival().status,'checked_in');
+  const result = h.bookingRecordRead_(storage,scope,()=>({result:'success'}));
+  assert.equal(result.source,'sheets');
+  assert.equal(result.verified,true);
+  assert.equal(departure().status,'checked_out');
+  assert.equal(departure().status,'checked_out');
+  assert.equal(records.length,0);
+  const state = JSON.parse(props.getProperty(h.STAY_OP_OUTAGE_));
+  assert.equal(state.entries.length,2);
+  assert.equal(state.entries[1].after[6],state.entries[0].after[6]);
+  h._ops.rows[1][8] = 'Competing edit';
+  assert.throws(departure,/backup has changed/);
+  assert.equal(h._ops.rows[1][8],'Competing edit');
+  h._ops.rows[1][8] = '';
+  assert.throws(arrival,/already checked out/);
+  const latest = {bookings:{grid:snapshot.grids.bookings,fingerprint:state.bookings},
+    operations:{grid:snapshot.grids.operations,fingerprint:state.initial}};
+  h.bookingRecordLatest_ = () => latest;
+  h.stayOpPgEpoch_ = () => {};
+  h.stayOpPgPending_ = () => [];
+  h.bookingPgQuery_ = (sql,args) => {
+    if (sql.startsWith('WITH inserted')) {
+      latest.operations = JSON.parse(args[4]);
+      records.push(...JSON.parse(args[1]));
+      throw Error('Lost acknowledgment');
+    }
+    assert.match(sql,/JOIN palz_stay_operations.projections/);
+    return records;
+  };
+  assert.throws(()=>h.reconcileLiveStayOperationsOutage(),/unavailable/);
+  assert.ok(props.getProperty(h.STAY_OP_OUTAGE_));
+  assert.equal(h.reconcileLiveStayOperationsOutage().operations,2);
+  assert.equal(records.length,2);
+  assert.equal(props.getProperty(h.STAY_OP_OUTAGE_),null);
+  assert.equal(h.reconcileLiveStayOperationsOutage().pending,0);
+}
