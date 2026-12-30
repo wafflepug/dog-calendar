@@ -329,14 +329,39 @@ console.log('Stay operation identity and PostgreSQL rollback tests passed');
   props.setProperty(h.BOOKING_RECORDS_KEY_+'_PROOF_bookings_operations',h.canonicalStayMutationPayloadV11225_([baseline,snapshot]));
   h.bookingPgQuery_ = ()=>{throw Error('Sample outage');};
   const arrival = ()=>h.processSheetAction_({...request,action:'checkin_stay'}).record;
-  const departure = ()=>h.processSheetAction_({...request,action:'checkout_stay'}).record;
+  // Two independent clients share only the persisted backend. The second
+  // client replays the same checkout after losing the first response.
+  const mobile = structuredClone(request);
+  const desktop = structuredClone(request);
+  const departure = (device=mobile)=>h.processSheetAction_({...device,action:'checkout_stay'}).record;
   assert.equal(arrival().reconciliationPending,true);
   assert.equal(arrival().status,'checked_in');
   const result = h.bookingRecordRead_(storage,scope,()=>({result:'success'}));
   assert.equal(result.source,'sheets');
   assert.equal(result.verified,true);
-  assert.equal(departure().status,'checked_out');
-  assert.equal(departure().status,'checked_out');
+  assert.equal(departure(mobile).status,'checked_out');
+  assert.equal(departure(desktop).status,'checked_out');
+  const verifyViews = source => {
+    for (const action of ['get_today_postgres','get_guest_roster_postgres','get_calendar_postgres']) {
+      const calendar = action === 'get_calendar_postgres';
+      const view = h.bookingRecordRead_(storage,{records:calendar ? ['bookings'] : ['bookings','operations'],care:[]},()=>{
+        const book = h.bookingRecordView_;
+        const rows = book.getSheetByName('Bookings').getDataRange().getValues();
+        const ops = book.getSheetByName('Stay_Operations');
+        return {result:'success',booking:rows[1][12],status:ops && ops.getDataRange().getValues()[1][5]};
+      },{action,roster:'active'});
+      assert.equal(view.source,source);
+      assert.equal(view.booking,request.stayId);
+      if (!calendar) assert.equal(view.status,'checked_out');
+    }
+  };
+  h.todayPostgresToday_ = ()=>'2026-10-04';
+  const read = h.bookingRecordSnapshot_;
+  h.bookingRecordSnapshot_ = (store,scope,backup) => {
+    if (!backup) throw Object.assign(Error('Offline'),{backupEligible:true});
+    return read(store,scope,true);
+  };
+  verifyViews('sheets');
   assert.equal(records.length,0);
   const state = JSON.parse(props.getProperty(h.STAY_OP_OUTAGE_));
   assert.equal(state.entries.length,2);
@@ -369,4 +394,12 @@ console.log('Stay operation identity and PostgreSQL rollback tests passed');
   assert.equal(records.length,2);
   assert.equal(props.getProperty(h.STAY_OP_OUTAGE_),null);
   assert.equal(h.reconcileLiveStayOperationsOutage().pending,0);
+  h.bookingRecordSnapshot_ = (store,scope) => {
+    const result = read(store,scope,true);
+    result.grids.bookings = latest.bookings.grid;
+    if (result.grids.operations) result.grids.operations = latest.operations.grid;
+    result.heads = {};
+    return result;
+  };
+  verifyViews('postgres');
 }

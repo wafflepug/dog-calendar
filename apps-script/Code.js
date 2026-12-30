@@ -3687,6 +3687,7 @@ function processReadOnlySheetAction_(data) {
   if (action === "get_today_care_schedule") return careScheduleToday_();
   if (action === "get_today_postgres") {
     var today = getTodayPostgres_(data);
+    if (typeof outageSyncStatus_ === 'function') today.syncStatus = outageSyncStatus_();
     if (data.includeMeetDone === true) {
       try { today.meetDone = readMeetDoneToday_(); }
       catch (_) { today.meetDone = {mode:'unavailable'}; }

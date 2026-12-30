@@ -67,6 +67,7 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
         Object.assign(response,{source:'postgres',capturedAt:Date.UTC(2026,9,16,2),csv,potentialStays:[]});
       }
       if (resolved.action === 'get_today_postgres') {
+        response.syncStatus = [{kind:'schedule',state:todayPostgresEnabled?'pending':'ready',pending:todayPostgresEnabled?1:0,verifiedAt:Date.UTC(2026,9,16)}];
         response.meetDone = {mode:'postgres',day:'2026-10-16',keys:completedMeetKeys};
         response.source = todayPostgresEnabled ? 'postgres' : 'sheets';
         if (todayPostgresEnabled) {
@@ -151,6 +152,12 @@ test('the shipped Today page keeps profile links, exposes direct confirmed-stay 
       await page.goto(url, {waitUntil:'domcontentloaded'});
     }
     await page.waitForFunction(() => document.documentElement.dataset.waffleUiReady === 'true');
+    const sync = page.locator('#mirror-sync');
+    if (todayPostgresEnabled) {
+      await sync.locator('summary').click();
+      await expect(sync).toContainText('Care schedules · 1 edit waiting · Last verified');
+      await sync.locator('summary').click();
+    } else await expect(sync).toBeHidden();
     await expect(page.locator('body')).toHaveAttribute('data-today-read-source',todayPostgresEnabled ? 'postgres' : 'sheets');
     if (width === 1440) {
       const refresh = page.locator('[data-wh69-sync]');
