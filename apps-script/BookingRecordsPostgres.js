@@ -675,7 +675,7 @@ function bookingRecordRead_(store,includeCare,build,request) {
     var grid = snapshot.grids[kind];
     if (backup && !(legacyVerified && !state.hashes[kind]) &&
         state.hashes[kind] !== canonicalStayMutationPayloadV11225_(grid)) {
-      if (!request || !scope.care.length || (!legacyProof && !outage)) throw new Error('The Sheets backup could not be verified.');
+      if (!request || !scope.care.length || (!legacyProof && !outage && request.action !== 'get_dog_history')) throw new Error('The Sheets backup could not be verified.');
       limited = true;
     }
     (isCare ? careGrids : recordGrids)[kind] = grid;
@@ -755,10 +755,10 @@ function bookingRecordRoute_(data,build) {
   var roster = ['get_guest_directory','get_past_guest_directory'].includes(action);
   var details = ['get_guest_profile','get_guest_belongings','get_dog_history','get_dog_master_profile',
     'get_belongings','get_intake_statuses','get_legacy_intake_statuses','get_returning_guest_prefill'];
-  if ((!roster && !details.includes(action) && !['get_stay_operations','list_dog_identities','get_potential_stays'].includes(action)) ||
+  if ((!roster && !details.includes(action) && !['get_stay_operations','list_dog_identities','get_potential_stays','get_notification_centre'].includes(action)) ||
       data.verifySavedStatus === true) return build();
   var scope = {records:['bookings'],care:[]};
-  if (roster || ['get_stay_operations','get_dog_history'].includes(action)) scope.records.push('operations');
+  if (roster || ['get_stay_operations','get_dog_history','get_notification_centre'].includes(action)) scope.records.push('operations');
   if (roster || (details.includes(action) && action !== 'get_returning_guest_prefill')) scope.care.push('care');
   var fullRoster = roster && !(action === 'get_past_guest_directory' && data.rosterOnly === true);
   if (fullRoster || action === 'get_intake_statuses') scope.care.push('intake');
@@ -777,8 +777,9 @@ function bookingRecordRoute_(data,build) {
 function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
   var roster = request.action === 'get_guest_roster_postgres' && request.roster;
   var profile = request.action === 'get_guest_profile';
+  var history = request.action === 'get_dog_history' && String(request.dogId || '').trim();
   var photos = request.action === 'get_belongings';
-  if (!roster && !profile && !photos) throw Error('Care verification required.');
+  if (!roster && !profile && !photos && !history) throw Error('Care verification required.');
   var outage = props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE') && stayOpOutageState_(props);
   if (!outage && (props.getProperty(BOOKING_RECORDS_KEY_+'_TABLE_PROOFS') ||
       props.getProperty('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS'))) throw Error('Care verification required.');
@@ -813,6 +814,10 @@ function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
     if (roster) {
       result = bookingRecordGuests_(roster);
 
+    } else if (history) {
+      var stays = getV108DogHistory_({dogId:history});
+      if (stays.dogId !== history || !stays.stayCount) throw Error('History identity could not be verified.');
+      result = {action:request.action,history:stays};
     } else if (profile) {
       var item = getGuestProfileDetail_(request);
       if (!item.identity || !item.identity.stayId || !item.identity.dogId ||

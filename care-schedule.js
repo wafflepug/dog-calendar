@@ -116,6 +116,7 @@
   const roundStatus = round.querySelector('[data-round-status]');
   const previous = round.querySelector('[data-round-prev]');
   const next = round.querySelector('[data-round-next]');
+  let scheduleUnavailable = false;
   let tasks = [], reading = false, saving = false, readAgain = false, selectedStay = '';
   let medicationToConfirm = '', uncertainTask = '';
   let scope = 'due', scheduleDate = '', scheduleTime = '', scheduleZone = 'Australia/Sydney';
@@ -203,7 +204,7 @@
       return `<div class="palz-care-slot"><span><strong>${esc(labels[task.type])}</strong>
         <small>${esc(task.time)}${task.overdue ? ' · Overdue' : ''}</small></span>
         ${confirming ? '<p class="palz-medication-confirm">Verify the medication instructions and confirm the dose was given.</p>' : ''}
-        <button type="button" data-care-done="${esc(task.eventId)}" aria-label="${esc(label + ' for ' + task.dogName + ' · ' + labels[task.type] + ' ' + task.time)}" ${saving ? 'disabled' : ''}>${label}</button>
+        <button type="button" data-care-done="${esc(task.eventId)}" aria-label="${esc(label + ' for ' + task.dogName + ' · ' + labels[task.type] + ' ' + task.time)}" ${saving || scheduleUnavailable ? 'disabled' : ''}>${label}</button>
         ${confirming ? '<button type="button" data-cancel-medication>Cancel</button>' : ''}
         ${lastActivityRow(task, expanded)}</div>`;
     }).join('') + (profileLink ? '<a href="' + esc(profileLink) + '">View care instructions</a>' : '');
@@ -229,6 +230,7 @@
     try {
       const result = await request('get_today_care_schedule', {}, false, {maxAttempts:1, timeoutMs:15000, dedupe:false});
       if (!Array.isArray(result.tasks)) throw Error('Scheduled care is unavailable.');
+      scheduleUnavailable = false;
       tasks = result.tasks;
       scheduleDate = result.date || '';
       scheduleTime = result.time || '';
@@ -236,13 +238,24 @@
       updateScheduleSummary();
       if (round.open) {
         const focused = document.activeElement?.dataset.careDone;
+        if (roundStatus.textContent === status.textContent) roundStatus.textContent = '';
         renderRound();
         if (focused) ([...list.querySelectorAll('[data-care-done]')].find(button => button.dataset.careDone === focused) || petTitle).focus({preventScroll:true});
       }
       status.textContent = '';
       return true;
     } catch (error) {
-      if (!todayCare.hidden) status.textContent = 'Could not refresh the care schedule.';
+      scheduleUnavailable = true;
+      todayCare.hidden = false;
+      todayCare.dataset.palzTodayWork = '1';
+      summary.textContent = 'Care rounds unavailable';
+      launch.disabled = true;
+      status.textContent = 'The latest care schedule could not be verified. Refresh before recording care.';
+      window.updatePalzTodayActionsAlert?.();
+      if (round.open) {
+        roundStatus.textContent = status.textContent;
+        list.querySelectorAll('[data-care-done]').forEach(button => { button.disabled = true; });
+      }
       return false;
     } finally {
       reading = false;
@@ -287,7 +300,7 @@
     }
     const button = event.target.closest('[data-care-done]');
     const task = remaining().find(row => row.eventId === button?.dataset.careDone);
-    if (!task || saving || reading) return;
+    if (!task || saving || reading || scheduleUnavailable) return;
     if (task.eventId === uncertainTask) {
       roundStatus.textContent = 'Checking saved activity…';
       button.disabled = true;

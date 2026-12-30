@@ -773,7 +773,7 @@ function postgresBookingHarness(options = {}) {
     return {};
   });
   const sheet=ctx.getTargetSheet_();
-  sheet.appendRow(['','Milo','2027-01-01','2027-01-02','','','','','','','','Boarding',dogId,'',stayA,'']);
+  sheet.appendRow(['','Milo','Pug','2027-01-01','2027-01-02','','','','','','','Boarding',dogId,'',stayA,'']);
   sheet._formula(2,8,'=1+1');
   sheet.rows[1][7]=2;
   const sheetRange=sheet.getRange;
@@ -840,6 +840,14 @@ function postgresBookingHarness(options = {}) {
   assert.equal(limitedRead.source,'sheets-review');
   assert.equal(limitedRead.bookingVerified,true);
   assert.equal(limitedRead.verified,false);
+  vm.runInContext(code.slice(code.indexOf('function normalizeV108Identity_'),updateLookupEnd),ctx);
+  vm.runInContext(code.slice(updateLookupEnd,code.indexOf('function getV108ReturningGuestPrefill_',updateLookupEnd)),ctx);
+  const history = ctx.bookingRecordRoute_({action:'get_dog_history',dogId},()=>assert.fail('Unverified care'));
+  assert.equal(history.source,'sheets-review');
+  assert.equal(history.history.dogId,dogId);
+  assert.equal(history.history.latestProfile,null);
+  assert.equal(history.history.latestCompletedProfile,null);
+  assert.ok(history.history.previousStays.some(stay=>stay.stayId===stayA));
   const oldProfile = ctx.getGuestProfileDetail_;
   ctx.getGuestProfileDetail_ = () => ({identity:{stayId:stayA,dogId},resolution:{status:'resolved'},
     dogPhoto:{url:'https://example.test/photo'},intakeAttributes:{feedingTimes:'Unverified'}});

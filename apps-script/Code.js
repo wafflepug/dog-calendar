@@ -4373,6 +4373,9 @@ function getV108DogHistory_(data) {
     stay.checkedOutAt = operation[0].checkedOutAt || "";
     stay.actualCheckoutDate = operation[0].actualCheckoutDate || "";
   });
+  if (typeof bookingRecordView_ !== 'undefined' && bookingRecordView_ && bookingRecordView_.limitedCare) {
+    return historyResult(null, null);
+  }
   var staySet = {};
   var stayIndex = indexV108BookingStayKeys_(rows);
   var historyKeyCounts = {};
@@ -4469,16 +4472,20 @@ function getV108DogHistory_(data) {
     };
 
   }
-  return {
-    dogName: dogName,
-    dogId: identity.dogId,
-    dogNumber: identity.dogId ? v108DogIdentityAt_(rows,latestV108DogRowForId_(rows,identity.dogId)).dogNumber : "",
-    stayCount: stays.length,
-    previousStays: stays,
-    owners: Object.keys(owners).map(function(k){ return owners[k]; }).filter(function(o){ return o.ownerName || o.phone; }),
-    latestProfile: latest ? {stayKey: latest.stayKey, intakeAttributes: latest.intakeAttributes || {}, intakeAttributesSource: latest.intakeAttributesSource || "", riskFlags: latest.riskFlags || {}, dogPhoto: latest.dogPhoto || null, dogPhotoGallery: latest.dogPhotoGallery || []} : null,
-    latestCompletedProfile: latestCompletedCare
-  };
+  return historyResult(latest, latestCompletedCare);
+
+  function historyResult(latest, latestCompletedCare) {
+    return {
+      dogName: dogName,
+      dogId: identity.dogId,
+      dogNumber: identity.dogId ? v108DogIdentityAt_(rows,latestV108DogRowForId_(rows,identity.dogId)).dogNumber : "",
+      stayCount: stays.length,
+      previousStays: stays,
+      owners: Object.keys(owners).map(function(k){ return owners[k]; }).filter(function(o){ return o.ownerName || o.phone; }),
+      latestProfile: latest ? {stayKey: latest.stayKey, intakeAttributes: latest.intakeAttributes || {}, intakeAttributesSource: latest.intakeAttributesSource || "", riskFlags: latest.riskFlags || {}, dogPhoto: latest.dogPhoto || null, dogPhotoGallery: latest.dogPhotoGallery || []} : null,
+      latestCompletedProfile: latestCompletedCare
+    };
+  }
 }
 
 function getV108ReturningGuestPrefill_(data) {
@@ -16983,9 +16990,14 @@ function buildNotificationCentrePayload_() {
       }
     );
 
-  readRemindersNotesRecords_(
-    500
-  ).forEach(
+  var reminders = [], remindersUnavailable = false;
+  try {
+    reminders = readRemindersNotesRecords_(500);
+  } catch (error) {
+    if (error.code !== 'REMINDERS_UNAVAILABLE') throw error;
+    remindersUnavailable = true;
+  }
+  reminders.forEach(
     function(reminder) {
       if (
         String(
@@ -17121,9 +17133,18 @@ function buildNotificationCentrePayload_() {
       }
     );
 
-  readAuditLogRecords_(
-    50
-  ).forEach(
+  var activityUnavailable = false;
+  var activity = [];
+  try {
+    activity = readAuditLogRecords_(50);
+    if (typeof bookingRecordView_ !== 'undefined' && bookingRecordView_ && !activity.length) {
+      activityUnavailable = true;
+    }
+  } catch (error) {
+    if (typeof bookingRecordView_ === 'undefined' || !bookingRecordView_) throw error;
+    activityUnavailable = true;
+  }
+  activity.forEach(
     function(record) {
       var summary =
         String(
@@ -17260,6 +17281,8 @@ function buildNotificationCentrePayload_() {
   );
 
   return {
+    remindersUnavailable: remindersUnavailable,
+    activityUnavailable: activityUnavailable,
     generatedAt:
       now.toISOString(),
     today:
@@ -17299,9 +17322,11 @@ function getNotificationCentreResponse_(
     );
 
   var variant =
-    "notification-centre-v102";
+    "notification-centre-v103";
+  var verifiedView = typeof bookingRecordView_ !== 'undefined' && bookingRecordView_;
 
   if (
+    !verifiedView &&
     String(
       data.knownVersion ||
       ""
@@ -17337,10 +17362,7 @@ function getNotificationCentreResponse_(
     CacheService
       .getScriptCache();
 
-  var cached =
-    cache.get(
-      cacheKey
-    );
+  var cached = verifiedView ? null : cache.get(cacheKey);
 
   var payload = null;
 
@@ -17357,7 +17379,7 @@ function getNotificationCentreResponse_(
     payload =
       waffleAiPrivacySafeRecord_(buildNotificationCentrePayload_());
 
-    safePutWaffleCache_(
+    if (!verifiedView && !payload.remindersUnavailable && !payload.activityUnavailable) safePutWaffleCache_(
       cacheKey,
       payload,
       25

@@ -15,7 +15,9 @@ function getReminderPg_(sql,params) {
   try {
     return waffleNeonQuery_('palz_reminders_app',password,sql,params.concat([key]))[0];
   } catch (_) {
-    throw new Error('Reminders database is temporarily unavailable. No change was sent to Sheets.');
+    var error = new Error('Reminders database is temporarily unavailable. No change was sent to Sheets.');
+    error.code = 'REMINDERS_UNAVAILABLE';
+    throw error;
   }
 }
 

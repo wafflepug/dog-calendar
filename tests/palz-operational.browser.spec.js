@@ -12,6 +12,21 @@ const section = (name, first, last) => {
 
 test.use({ viewport: { width: 360, height: 740 }, colorScheme: 'dark' });
 
+test('A failed care schedule read cannot look like an empty round', async ({ page }) => {
+  await page.setContent('<body data-waffle-page="calendar"><div id="v10TodayAgenda"></div></body>');
+  await page.evaluate(() => {
+    window.getLocalTodayDateString = () => '2026-12-10';
+    window.getWaffleCachedResponse = async () => null;
+    window.queryAppsScript = async () => ({result:'error',error:'Storage unavailable'});
+  });
+  await page.addScriptTag({ path: 'care-schedule.js' });
+  const care = page.locator('.palz-care-schedule:not(.palz-before-arrival)');
+  await expect(care.locator('summary')).toHaveText('Care rounds unavailable');
+  await care.locator('summary').click();
+  await expect(care.getByRole('status')).toContainText('could not be verified');
+  await expect(care.getByRole('button')).toBeDisabled();
+});
+
 test('Care rounds isolate same-name stays and require explicit medication confirmation', async ({ page }) => {
   await page.setContent('<body data-waffle-page="calendar"><div id="v10TodayAgenda"></div></body>');
   await page.addStyleTag({ content: section('waffle-runtime.css', '.wh-home-portrait {', '.wh-home-guest:hover') });
