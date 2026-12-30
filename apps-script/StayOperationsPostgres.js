@@ -13,7 +13,11 @@ function stayOpPgStore_() {
 
 function stayOpPgQuery_(sql,params) {
   try { return bookingPgQuery_(sql,params); }
-  catch (_) { throw new Error('Check-in and check-out storage is temporarily unavailable. Refresh before retrying.'); }
+  catch (_) {
+    var error = new Error('Check-in and check-out storage is temporarily unavailable. Refresh before retrying.');
+    error.outage = true;
+    throw error;
+  }
 }
 
 function stayOpPgLayout_(sheet,schema) {
@@ -107,11 +111,15 @@ function stayOpPgSave_(store,sheet,schema,target,rowNumber,values) {
   var layout = stayOpPgLayout_(sheet,schema);
   var plan = {revision:Utilities.getUuid(),stayId:target.stayId.toLowerCase(),layout:layout,
     before:stayOpPgReadRow_(sheet,rowNumber,layout),after:stayOpPgCells_(values.concat([target.stayId.toLowerCase()]))};
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty(STAY_OP_IN_FLIGHT_,plan.revision);
   var saved = stayOpPgQuery_('INSERT INTO palz_stay_operations.revisions(epoch,revision,stay_id,payload) ' +
     "VALUES ($1,$2,$3,public.pgp_sym_encrypt($4,$5,'cipher-algo=aes256')) RETURNING revision",
     [store.epoch,plan.revision,plan.stayId,JSON.stringify(plan)]);
   if (saved.length !== 1 || saved[0].revision !== plan.revision) throw new Error('PostgreSQL did not verify the stay operation.');
-  return stayOpPgProject_(store,sheet,schema,rowNumber,target.booking,plan);
+  var result = stayOpPgProject_(store,sheet,schema,rowNumber,target.booking,plan);
+  props.deleteProperty(STAY_OP_IN_FLIGHT_);
+  return result;
 }
 
 function stayOpPgEpoch_(store,sheet,schema) {
@@ -171,6 +179,7 @@ function rollbackLiveStayOperationsToSheets() {
     if (store.mode === 'sheets') {
       return {mode:'sheets',receipt:JSON.parse(properties.getProperty(STAY_OP_PG_RECEIPT_) || 'null')};
     }
+    if (properties.getProperty(STAY_OP_OUTAGE_)) throw Error('Reconcile offline operations before rollback.');
     store.mode = 'rollback';
     properties.setProperty(STAY_OP_PG_STORAGE_,JSON.stringify(store));
     var sheet = getStayOperationsSheet_(), schema = stayOperationHeaderMapV11226_(sheet,false);
@@ -192,5 +201,141 @@ function rollbackLiveStayOperationsToSheets() {
     var result = {mode:'sheets',receipt:receipt};
     console.log(JSON.stringify(result));
     return result;
+  });
+}
+
+// A separate, durable queue for verified Sheets operations during an outage.
+// A failed or ambiguous remote write is never retried on a different store.
+var STAY_OP_OUTAGE_ = 'PALZ_STAY_OPERATIONS_OUTAGE';
+var STAY_OP_IN_FLIGHT_ = 'PALZ_STAY_OPERATION_IN_FLIGHT';
+
+function stayOpOutageState_(props) {
+  var raw = props.getProperty(STAY_OP_OUTAGE_);
+  if (!raw) return null;
+  var state = JSON.parse(raw);
+  if (state.epoch !== stayOpPgStore_().epoch || state.bookingsEpoch !== bookingRecordsStore_().epoch ||
+      !Array.isArray(state.entries) || !state.entries.length || !state.bookings || !state.operations || !state.initial) {
+    throw Error('Stay operation recovery needs review.');
+  }
+  return state;
+}
+
+function stayOpOutageCheck_(props,store) {
+  var state = stayOpOutageState_(props);
+  if (!store || store.mode !== 'postgres' || stayOpPgStore_().mode !== 'postgres') throw Error('Stay storage is paused.');
+  if (props.getProperty(STAY_OP_IN_FLIGHT_) || props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') ||
+      props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING') || props.getProperty('PALZ_CARE_RECORDS_STORAGE_PENDING') ||
+      (state && state.pending)) throw Error('A previous save needs verification before changing stays.');
+  var scope = {records:['bookings','operations'],care:[]};
+  var snapshot = bookingRecordSnapshot_(store,scope,true);
+  var hashes = {};
+  scope.records.forEach(function(kind){hashes[kind] = canonicalStayMutationPayloadV11225_(snapshot.grids[kind]);});
+  if (state) {
+    if (state.bookings !== hashes.bookings || state.operations !== hashes.operations ||
+        state.revision !== props.getProperty(BOOKING_RECORDS_KEY_+'_REVISION')) {
+      throw Error('The verified Sheets backup has changed. Refresh before saving.');
+    }
+    return state;
+  }
+  var proofs = bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch).hashes;
+  var baseline = JSON.stringify([props.getProperty(BOOKING_RECORDS_KEY_),props.getProperty(BOOKING_RECORDS_KEY_+'_REVISION'),
+    0,0,todayPostgresVersions_(props)]);
+  var legacy = props.getProperty(BOOKING_RECORDS_KEY_+'_PROOF_bookings_operations');
+  var verified = legacy && legacy === canonicalStayMutationPayloadV11225_([baseline,snapshot]);
+  if (!scope.records.every(function(kind){return proofs[kind] ? proofs[kind] === hashes[kind] : verified;})) {
+    throw Error('The latest bookings and stay operations could not be verified.');
+  }
+  return {epoch:stayOpPgStore_().epoch,bookingsEpoch:store.epoch,revision:props.getProperty(BOOKING_RECORDS_KEY_+'_REVISION'),
+    bookings:hashes.bookings,operations:hashes.operations,initial:hashes.operations,entries:[]};
+}
+
+function stayOpOutageSave_(store,sheet,schema,target,rowNumber,values) {
+  var props = PropertiesService.getScriptProperties(), records = bookingRecordsStore_();
+  if (!records || records.mode !== 'postgres' || !validStayIdV11225_(target.stayId)) throw Error('Verified stay required.');
+  var state = stayOpOutageCheck_(props,records);
+  bookingRecordCheckTarget_(records,'operations',sheet);
+  var layout = stayOpPgLayout_(sheet,schema), grid = bookingRecordGrid_(sheet);
+  if (canonicalStayMutationPayloadV11225_(grid) !== state.operations) throw Error('Stay operations changed.');
+  var row = rowNumber > 0 ? rowNumber : grid.length+1;
+  var before = stayOpPgReadRow_(sheet,rowNumber,layout);
+  if (before && before[15] && before[15] !== target.stayId.toLowerCase()) throw Error('Stay identity changed.');
+  var after = stayOpPgCells_(values.concat([target.stayId.toLowerCase()]));
+  var plan = {revision:Utilities.getUuid(),stayId:after[15],layout:layout,before:before,after:after};
+  var cells = rowNumber > 0 ? grid[row-1].slice() : Array(grid[0].length).fill('');
+  if (cells.some(function(cell){return cell && cell.formula;})) throw Error('Stay operation contains a formula.');
+  layout.columns.forEach(function(column,index) {
+    var value = after[index];
+    if (value.charAt(0) === '=') throw Error('Unsupported operation value.');
+    cells[column-1] = [0,6,7].includes(index) && value ? {date:new Date(value).getTime()} : value;
+  });
+  grid[row-1] = cells;
+  var next = canonicalStayMutationPayloadV11225_(grid);
+  state.entries.push(plan);
+  state.pending = next;
+  var pending = JSON.stringify(state);
+  if (Utilities.newBlob(pending).getBytes().length > 8500) throw Error('The offline operation queue needs reconciliation.');
+  props.setProperty(STAY_OP_OUTAGE_,pending);
+  bookingRecordProject_(sheet,{grid:grid,operation:{type:rowNumber > 0 ? 'edit' : 'append',row:row,before:state.operations}});
+  if (!stayOpPgEqual_(stayOpPgReadRow_(sheet,row,layout),after,false)) throw Error('Stay operation readback failed.');
+  if (canonicalStayMutationPayloadV11225_(bookingRecordGrid_(sheet)) !== next) throw Error('Stay operation backup changed.');
+  state.operations = next;
+  delete state.pending;
+  props.setProperty(STAY_OP_OUTAGE_,JSON.stringify(state));
+  return after;
+}
+
+// Owner-only reconciliation. The transaction records both journals and all
+// projection receipts together. A lost reply is resolved by reading back the
+// original revision IDs before releasing the outage queue.
+function verifyLiveStayOperationsSheetsFallback() {
+  return bookingPgOwnerLock_(function(props) {
+    var state = stayOpOutageCheck_(props,bookingRecordsStore_());
+    var sheet = getStayOperationsSheet_();
+    stayOpPgLayout_(sheet,stayOperationHeaderMapV11226_(sheet,false));
+    var result = {verified:true,operations:sheet.getLastRow()-1,queued:state.entries.length};
+    console.log(JSON.stringify(result));
+    return result;
+  });
+}
+
+function reconcileLiveStayOperationsOutage() {
+  return bookingPgOwnerLock_(function(props) {
+    var state = stayOpOutageState_(props);
+    if (!state) return {pending:0};
+    var records = bookingRecordsStore_(), store = stayOpPgStore_();
+    stayOpOutageCheck_(props,records);
+    var sheet = getStayOperationsSheet_();
+    stayOpPgEpoch_(store,sheet,stayOperationHeaderMapV11226_(sheet,false));
+    if (stayOpPgPending_(store).length) throw Error('A previous PostgreSQL operation needs review.');
+    var latest = bookingRecordLatest_(records,['bookings','operations']);
+    if (latest.bookings.fingerprint !== state.bookings) throw Error('Booking history changed during the outage.');
+    var grid = bookingRecordGrid_(sheet);
+    var id = 'grid_operations_'+state.entries[0].revision;
+    var document = {id:id,kind:'operations',grid:grid,fingerprint:state.operations};
+    if (latest.operations.id !== id) {
+      if (latest.operations.fingerprint !== state.initial) throw Error('Competing PostgreSQL operation.');
+      var batch = state.entries.map(function(plan){return {revision:plan.revision,stay:plan.stayId,plan:JSON.stringify(plan)};});
+      stayOpPgQuery_("WITH inserted AS (INSERT INTO palz_stay_operations.revisions(epoch,revision,stay_id,payload) "+
+        "SELECT $1,entry.revision,entry.stay,public.pgp_sym_encrypt(entry.plan,$6,'cipher-algo=aes256') "+
+        "FROM jsonb_to_recordset($2::jsonb) AS entry(revision uuid,stay uuid,plan text) RETURNING epoch,revision), "+
+        "ack AS (INSERT INTO palz_stay_operations.projections(epoch,revision) SELECT epoch,revision FROM inserted RETURNING revision) "+
+        "INSERT INTO palz_booking_writes.revisions(epoch,mutation_id,stay_id,payload) "+
+        "VALUES ($3,$4,$3,public.pgp_sym_encrypt($5,$6,'cipher-algo=aes256,compress-algo=1')) RETURNING mutation_id",
+        [store.epoch,JSON.stringify(batch),records.epoch,id,JSON.stringify(document)]);
+    }
+    var saved = bookingRecordLatest_(records,'operations').operations;
+    var receipts = stayOpPgQuery_("SELECT r.revision,public.pgp_sym_decrypt(r.payload,$3) AS plan "+
+      "FROM palz_stay_operations.revisions r JOIN palz_stay_operations.projections p USING(epoch,revision) "+
+      "WHERE r.epoch=$1 AND r.revision=ANY(string_to_array($2,',')::uuid[]) ORDER BY r.seq",
+      [store.epoch,state.entries.map(function(plan){return plan.revision;}).join(',')]);
+    if (saved.id !== id || saved.fingerprint !== state.operations || receipts.length !== state.entries.length ||
+        receipts.some(function(row,index){return row.plan !== JSON.stringify(state.entries[index]);})) {
+      throw Error('Offline reconciliation could not be verified.');
+    }
+    stayOpOutageCheck_(props,records);
+    var proof = bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,records.epoch);
+    bookingRecordPublishProofs_(props,BOOKING_RECORDS_KEY_,proof,{bookings:latest.bookings.grid,operations:grid});
+    props.deleteProperty(STAY_OP_OUTAGE_);
+    return {verified:true,operations:receipts.length};
   });
 }
