@@ -35,6 +35,7 @@ var neonTransferGroups_ = {
   profiles: ['get_guest_profile','get_dog_history','get_dog_master_profile','save_dog_master_profile',
     'get_returning_guest_prefill','link_stay_to_dog','link_returning_potential','get_dog_host_again','save_dog_host_again'],
   intake: ['get_intake_statuses','get_legacy_intake_statuses','get_intake_prefill','save_intake','intake_submission'],
+  photos: ['upload_profile_photo','upload_stay_photo'],
   belongings: ['get_guest_belongings','get_belongings','save_belongings','set_primary_dog_photo','delete_dog_photo'],
   schedule: ['get_today_care_schedule','get_care_schedule','save_care_schedule'],
   activity: ['get_care_routine_log','record_care_routine_event','complete_scheduled_care'],
@@ -71,6 +72,29 @@ function neonTransferRecord_(role, response, success) {
   if (!neonTransferBatch_) neonTransferFlush_(totals);
 }
 
+// Only compare a successful change check against a full response for the
+// identical server-generated version (including the guest roster and day).
+// The cache contains only a byte count. Eviction must never affect reads.
+function neonTransferView_(version, unchanged) {
+  if (!neonTransferBatch_ || !/^[A-Za-z0-9_-]{43}$/.test(version)) return;
+  var group = neonTransferGroup_(neonTransferWorkflow_, '');
+  var entry = neonTransferBatch_[group];
+  if (!entry || entry.failed || !entry.bytes) return;
+  if (unchanged) entry.skippedDownloads = (entry.skippedDownloads || 0) + 1;
+  try {
+    var cache = CacheService.getScriptCache();
+    var key = 'PALZ_NEON_SIZE_'+group+'_'+version;
+    if (!unchanged) {
+      cache.put(key,String(entry.bytes),21600);
+      return;
+    }
+    var full = Number(cache.get(key));
+    if (!Number.isSafeInteger(full) || full <= 0) return;
+    entry.matchedChecks = (entry.matchedChecks || 0) + 1;
+    entry.estimatedSavedBytes = (entry.estimatedSavedBytes || 0) + Math.max(0,full-entry.bytes);
+  } catch (_) { /* An unavailable baseline leaves the check unpriced. */ }
+}
+
 function neonTransferMeasure_(action, run, background) {
   if (neonTransferBatch_) return run();
   neonTransferWorkflow_ = action;
@@ -102,6 +126,9 @@ function neonTransferFlush_(batch) {
       totals.calls += batch[group].calls;
       totals.bytes += batch[group].bytes;
       totals.failed += batch[group].failed;
+      ['skippedDownloads','matchedChecks','estimatedSavedBytes'].forEach(function(field) {
+        totals[field] = (totals[field] || 0) + (batch[group][field] || 0);
+      });
       summary[group] = totals;
     });
     props.setProperty(key,JSON.stringify(summary));
@@ -115,6 +142,8 @@ function getNeonTransferReport() {
   var read = PropertiesService.getScriptProperties().getProperty('PALZ_NEON_TRANSFER_'+month);
   var workflows = JSON.parse(read || '{}');
   var result = {month:month,unit:'HTTP response body bytes',workflows:workflows,
+    savingsBasis:'Matched full downloads less change checks for the same version, within six hours',
+    estimatedSavedBytes:Object.keys(workflows).reduce(function(sum,key){return sum+(workflows[key].estimatedSavedBytes || 0);},0),
     bytes:Object.keys(workflows).reduce(function(sum,key){return sum+workflows[key].bytes;},0)};
   console.log(JSON.stringify(result));
   return result;

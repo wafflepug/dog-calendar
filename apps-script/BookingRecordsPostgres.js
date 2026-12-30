@@ -762,6 +762,7 @@ function bookingRecordRead_(store,includeCare,build,request) {
       if (marker === known) {
         var unchanged = {result:'success',source:'postgres',verified:true,unchanged:true,capturedAt:Date.now()};
         unchanged[field] = marker;
+        if (typeof neonTransferView_ === 'function') neonTransferView_(marker,true);
         return unchanged;
       }
     }
@@ -822,6 +823,7 @@ function bookingRecordRead_(store,includeCare,build,request) {
     if (result && result.result === 'success') {
       if (conditional && !backup && day === todayPostgresToday_() && (!today || result.payload && result.payload.day === day)) {
         result[field] = recordVersion(snapshot.heads);
+        if (typeof neonTransferView_ === 'function') neonTransferView_(result[field],false);
       }
       result.source = backup ? 'sheets' : 'postgres';
       result.verified = true;

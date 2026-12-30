@@ -121,7 +121,7 @@ function uploadHarness(failFirstSheetWrite = false) {
     fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8'), identitySource,
     extract('getPhotoUploadReceiptKey_'), extract('getPhotoUploadReceiptRecord_'), extract('setPhotoUploadReceipt_'),
     extract('parseDogPhotoJson_'), extract('parseV108DogPhotoGalleryJson_'), extract('normalizeV108DogPhotoGallery_'),
-    extract('uploadBelongingsPhotoFromHtml')
+    extract('uploadBelongingsPhotoFromHtml'), extract('uploadBelongingsPhotoLocked_')
   ].join('\n'), context);
   return { context, rows, stayKey, get created() { return created; }, get writes() { return writes; } };
 }
@@ -242,6 +242,24 @@ test('legacy profile photo falls back to its exact saved crop and reports that t
   const result = context.getStoredDogProfilePhotoForEdit({ stayKey: key, dogName: 'Milo', startDate: '2026-09-01', endDate: '2026-09-05' });
   assert.equal(requestedFileId, 'legacy-crop');
   assert.equal(result.sourceAvailable, false);
+});
+
+test('An offline profile upload stops before creating a Drive file or claiming the upload ID',()=>{
+  const h=uploadHarness();
+  const ctx=h.context;
+  const payload={stayKey:h.stayKey,dogName:'Milo',photoType:'dogProfile',
+    clientUploadId:Date.now().toString(36)+'_1234567890abcdef',photoData:'sample-crop',sourcePhotoData:'sample-source'};
+  const settings=ctx.carePgSettings_;
+  ctx.carePgSettings_=()=>({mode:'postgres',key:'sample'});
+  ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};
+  assert.throws(()=>ctx.uploadBelongingsPhotoFromHtml(payload),/could not start.*retry/);
+  assert.equal(h.created,0);
+  assert.equal(h.writes,0);
+  assert.equal(ctx.getPhotoUploadReceiptRecord_(payload.clientUploadId),null);
+  ctx.carePgSettings_=settings;
+  assert.equal(ctx.uploadBelongingsPhotoFromHtml(payload).result,'success');
+  assert.equal(ctx.uploadBelongingsPhotoFromHtml(payload).idempotent,true);
+  assert.equal(h.created,2);
 });
 
 test('new profile photos retain one private original; reposition replaces the current gallery item and receipts stay idempotent', () => {

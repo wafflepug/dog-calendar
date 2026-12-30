@@ -7389,7 +7389,9 @@ function websiteIntakeResponse_(rawPayload) {
         value = getIntakeSubmissionStatusForHtml(token, payload.submissionId);
         break;
       case "submit":
-        value = submitIntakeFromHtml(payload);
+        value = typeof neonTransferMeasure_ === 'function'
+          ? neonTransferMeasure_('intake_submission',function(){return submitIntakeFromHtml(payload);})
+          : submitIntakeFromHtml(payload);
         break;
       default:
         throw new Error("Unsupported intake request.");
@@ -13415,6 +13417,7 @@ function processIntakeSubmissionLocked_(prepared) {
     if (receipts.some(function(receipt) { return receipt.state === "Pending"; })) {
       throw new Error("A previous intake submission is still unconfirmed. Check its status before starting another submission.");
     }
+    carePgCheckSubmission_(true);
     var pending = writeIntakeSubmissionReceipt_(receiptSheet, {
       createdAt: new Date(), updatedAt: new Date(), tokenHash: tokenHash,
       submissionId: submissionId, digest: submissionDigest, state: "Pending",
@@ -16046,6 +16049,14 @@ function getStoredDogProfilePhotoForEdit(data) {
 }
 
 function uploadBelongingsPhotoFromHtml(data) {
+  if (typeof neonTransferMeasure_ === 'function') {
+    var action = data && data.photoType === 'dogProfile' ? 'upload_profile_photo' : 'upload_stay_photo';
+    return neonTransferMeasure_(action,function(){return uploadBelongingsPhotoLocked_(data);});
+  }
+  return uploadBelongingsPhotoLocked_(data);
+}
+
+function uploadBelongingsPhotoLocked_(data) {
   assertWaffleActionAllowedDuringMaintenance_("uploadBelongingsPhotoFromHtml");
 
   data = data && typeof data === "object" ? data : {};
@@ -16106,6 +16117,7 @@ function uploadBelongingsPhotoFromHtml(data) {
       throw new Error("The saved profile photo changed while this editor was open. Close it and reopen the photo controls before saving.");
     }
 
+    carePgCheckSubmission_(false);
     var uploadSuffix = clientUploadId ? "_upload_" + clientUploadId : "";
     if (clientUploadId && !receipt) {
       receipt = { state: "creating", stayKey: stayKey, photoType: photoType, createdAt: Date.now() };
