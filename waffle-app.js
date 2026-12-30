@@ -1090,6 +1090,9 @@ function loadWaffleNotificationCentre(options = {}) {
                 setWaffleNotificationCentreLoadState('cached-refresh-failure', 'Showing saved notifications. Refresh failed.');
             } else if (swr.offlineFallback) {
                 setWaffleNotificationCentreLoadState('cached-refresh-failure', 'Showing saved notifications. Reconnect to refresh.');
+            } else if (swr.data?.remindersUnavailable || swr.data?.activityUnavailable) {
+                const missing = [swr.data.remindersUnavailable && 'reminders', swr.data.activityUnavailable && 'recent activity'].filter(Boolean);
+                setWaffleNotificationCentreLoadState('cached-refresh-failure', 'Some notifications are unavailable: ' + missing.join(' and ') + '.');
             } else {
                 setWaffleNotificationCentreLoadState('fresh', '');
             }
@@ -2366,7 +2369,7 @@ function updatePalzTodayActionsAlert() {
     todayStatus.setAttribute('aria-label', `${count} action${count === 1 ? '' : 's'} today`);
     todayStatus.hidden = count === 0;
     todayStatus.dataset.mode = count ? 'active' : 'clear';
-    todayStatus.closest('.v10-agenda-card')?.toggleAttribute('data-extra-today-work', extra > 0);
+    todayStatus.closest('.v10-agenda-card')?.toggleAttribute('data-extra-today-work', extra > 0 || !!document.querySelector('[data-palz-care-unavailable]'));
 }
 
 const todayRowSignatures = new WeakMap();

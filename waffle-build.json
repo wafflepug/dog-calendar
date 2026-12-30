@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.30.01",
-  "releaseName": "Verified Booking Access",
+  "assetRevision": "2026.12.30.02",
+  "releaseName": "Stay Updates During Outages",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,
