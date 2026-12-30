@@ -17,7 +17,9 @@ function careScheduleRows_(store, stayId) {
   if (store.mode !== 'sheets') {
     var read = function(){return {rows:readCurrentCareSchedulePg_(store,stayId)};};
     var data = typeof outageRead_ === 'function' && store.mode === 'postgres' ? outageRead_('schedule',read) : read();
-    return data.rows.filter(function(row){return !stayId || row[0] === stayId;}).map(careScheduleRow_);
+    return data.rows.filter(function(row){
+      return !stayId || (Array.isArray(stayId) ? stayId.includes(row[0]) : row[0] === stayId);
+    }).map(careScheduleRow_);
   }
   var sheet = careScheduleSheet_(false);
   if (!sheet || !sheet.getLastRow()) return [];
@@ -73,13 +75,25 @@ function careScheduleEventId_(stayId, date, slot) {
 
 function careScheduleToday_() {
   var store = careActivityStore_(), source = store.mode === 'sheets' ? 'sheets' : 'postgres';
-  var schedules = careScheduleRows_();
-  if (!schedules.length) return {result:'success',tasks:[],source:source};
   var now = new Date(), zone = Session.getScriptTimeZone(), date = Utilities.formatDate(now,zone,'yyyy-MM-dd');
   var time = Utilities.formatDate(now,zone,'HH:mm'), inventory = stayOperationBookingIndexV11226_();
-  var operations = readStayOperationsV11226_({stayIds:schedules.map(function(row){return row.stayId;})},{inventory:inventory});
+  var ids = Object.keys(inventory.byId).filter(function(id){
+    var booking = inventory.byId[id];
+    return booking.startDate <= date && booking.endDate >= date && inventory.idCounts[id] === 1 &&
+      inventory.byKey[booking.stayKey].length === 1 && careRoutineLogUuidValid_(id);
+  });
+  var operations = ids.length ? readStayOperationsV11226_({stayIds:ids},{inventory:inventory}) : [];
+  var active = ids.filter(function(id){
+    return operations.some(function(op){return op.stayId === id && op.status === 'checked_in' && !op.identityConflict;});
+  });
+  var schedules = active.length ? careScheduleRows_(null,active) : [];
+  if (!schedules.length) return {result:'success',tasks:[],source:source};
+  var eventIds = [];
+  schedules.forEach(function(plan){
+    plan.slots.forEach(function(slot){eventIds.push(careScheduleEventId_(plan.stayId,date,slot));});
+  });
   var completions = {}, latest = {};
-  careActivityRowsForSchedule_(store,schedules.map(function(plan) {return plan.stayId;})).forEach(function(row) {
+  careActivityRowsForSchedule_(store,active,eventIds).forEach(function(row) {
     var stayId = String(row[1] || '').toLowerCase(), dogId = String(row[2] || '').toLowerCase(), type = String(row[4]);
     var recorded = new Date(row[6]), eventId = String(row[0] || '').toLowerCase();
     if (!row[6] || !isFinite(recorded.getTime()) || !eventId || CARE_SCHEDULE_TYPES_.indexOf(type) < 0 ||

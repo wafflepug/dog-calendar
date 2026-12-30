@@ -30,6 +30,20 @@ function readOrganiserTaskPg_() {
   return {revision:revision,state:state};
 }
 
+function readOrganiserTaskView_() {
+  var row = organiserTaskQuery_(
+    "WITH current_tasks AS (SELECT public.pgp_sym_decrypt(payload,$1)::json AS doc FROM palz_organiser_tasks.store_v1 WHERE slot) "+
+    "SELECT doc->>'epoch' AS epoch, (doc->'rows')::text AS rows FROM current_tasks",[])[0];
+  if (!row || !row.epoch) throw Error('Organiser tasks unavailable.');
+  var rows = JSON.parse(row.rows);
+  if (!Array.isArray(rows)) throw Error('Invalid Organiser tasks.');
+  rows.forEach(function(entry) {
+    checkOrganiserTaskRow_(entry.row);
+    if (!Number.isSafeInteger(entry.revision) || entry.revision < 1) throw Error('Invalid task revision.');
+  });
+  return {epoch:row.epoch,rows:rows};
+}
+
 function sameOrganiserTask_(a,b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }

@@ -22,7 +22,9 @@ function sample() {
       careRows.push({mutation_id:id,seq:careRows.length+1,plan:JSON.stringify(plan)});
     }
   }
+  const cache = new Map();
   const context = vm.createContext({
+    CacheService:{getScriptCache:()=>({get:key=>cache.get(key),put:(key,value)=>cache.set(key,value),remove:key=>cache.delete(key)})},
     console:{log:s=>logs.push(s)},
     PropertiesService:{getScriptProperties:()=>({getProperty:key=>props.get(key)||null,setProperty:(key,value)=>props.set(key,value)})},
     LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
@@ -33,13 +35,21 @@ function sample() {
       const selected = rows.filter(row=>params[1]?.split(',').includes(row.mutation_id.split('_')[1]));
       const care = careRows.filter(row=>params[1]?.split(',').includes(row.mutation_id.split('_')[1]));
       const heads = query.startsWith('SELECT DISTINCT ON') && query.includes('OR (epoch=$3');
-      const data = heads ? selected.map(({mutation_id})=>({mutation_id})) :
+      let data = heads ? selected.map(({mutation_id})=>({mutation_id})) :
         query.startsWith('SELECT DISTINCT ON') ? care : selected;
       if (heads) {
         for (const kind of params[3].split(',').filter(Boolean)) {
           const last = careRows.filter(row=>row.mutation_id.split('_')[1]===kind).at(-1);
           if (last) data.push({mutation_id:last.mutation_id});
         }
+      }
+      if (query.includes("AS fingerprint FROM")) {
+        data=selected.map(row=>{const {kind,fingerprint}=JSON.parse(row.plan);return {kind,fingerprint};});
+      }
+      if (query.startsWith('WITH latest AS')) {
+        data=careRows.filter(row=>row.mutation_id.startsWith('care_care_') &&
+          JSON.parse(params[1]).includes(JSON.parse(row.plan).cells[1]))
+          .map(({mutation_id,plan})=>({mutation_id,plan}));
       }
       const bytes = Buffer.from(JSON.stringify({rows:data}));
       return {getResponseCode:()=>200,getContent:()=>bytes,getContentText:()=>bytes.toString('utf8')};
@@ -65,7 +75,7 @@ function sample() {
   context.bookingRecordToday_=()=>({result:'success',payload:{day:context.todayPostgresToday_()}});
   context.bookingPgQuery_=(sql,args)=>context.waffleNeonQuery_('palz_booking_writes_app','sample-secret',sql,args);
   context.bookingRecordProofState_=()=>({hashes:{bookings:'sample',operations:'sample',care:'sample',intake:'sample',legacy:'sample'}});
-  return {context,props,logs,rows};
+  return {context,props,logs,rows,careRows,cache};
 }
 
 test('Today measures UTF-8 response bytes and requests only heads on an unchanged poll',()=>{
@@ -126,4 +136,106 @@ test('Measurements distinguish workflows and count failed responses without leak
   ctx.LockService.getScriptLock=()=>({tryLock:()=>false});
   ctx.UrlFetchApp.fetch=()=>({getResponseCode:()=>200,getContent:()=>[],getContentText:()=>'{"rows":[]}'});
   assert.equal(query().length,0);
+});
+
+test('A paused Neon project suppresses background calls but permits manual and recovery probes',()=>{
+  const {context:ctx,cache}=sample();
+  let calls=0;
+  const fetch=ctx.UrlFetchApp.fetch;
+  ctx.UrlFetchApp.fetch=()=>{calls++;return {getResponseCode:()=>402,getContent:()=>Buffer.from('paused')};};
+  const request=(action,background)=>ctx.neonTransferMeasure_(action,()=>ctx.waffleNeonQuery_('palz_booking_writes_app','sample','SELECT sample',[]),background);
+  assert.throws(()=>request('get_today_postgres',true),/unavailable/);
+  assert.equal(cache.size,1);
+  for (const action of ['get_calendar_postgres','get_guest_roster_postgres','get_today_care_schedule']) {
+    assert.throws(()=>request(action,true),/paused/);
+  }
+  assert.equal(calls,1);
+  assert.throws(()=>request('get_calendar_postgres',false),/unavailable/);
+  assert.equal(calls,2);
+  ctx.UrlFetchApp.fetch=fetch;
+  request('outage_maintenance',false);
+  assert.equal(cache.size,0);
+  request('get_prearrival_checks',true);
+  assert.equal(ctx.getNeonTransferReport().workflows.prearrival.calls,1);
+});
+
+test('The notification badge checks the version without reading a feed or hitting Neon',()=>{
+  const {context:ctx,props}=sample();
+  const code=readFileSync('apps-script/Code.js','utf8');
+  vm.runInContext(code.slice(code.indexOf('function notificationBadgeVersion_'),code.indexOf('function getPushSubscriptionsSheet_')),ctx);
+  ctx.waffleCacheFingerprint_=ctx.canonicalStayMutationPayloadV11225_;
+  ctx.getNotificationCentreVersion_=()=> 'sample-day';
+  ctx.getTargetSheet_=()=>({getParent:()=>({getSpreadsheetTimeZone:()=> 'Australia/Sydney'})});
+  ctx.buildNotificationCentrePayload_=()=>assert.fail('Unexpected full feed');
+  const read=knownBadgeVersion=>ctx.bookingRecordRoute_({action:'get_notification_centre',badgeOnly:true},
+    ()=>ctx.getNotificationCentreResponse_({badgeOnly:true,knownBadgeVersion}));
+  const marker=read().badgeVersion;
+  assert.equal(read(marker).changed,false);
+  props.set('PALZ_BOOKING_RECORDS_STORAGE_REVISION','changed');
+  assert.equal(read(marker).changed,true);
+  assert.equal(ctx.getNeonTransferReport().bytes,0);
+});
+
+test('A single profile fetches only its care row after checking booking fingerprints',()=>{
+  const {context:ctx,rows}=sample();
+  const original=ctx.bookingRecordSnapshot_;
+  ctx.bookingRecordSnapshot_=(store,scope,backup,heads)=>{
+    if (!backup) return original(store,scope,backup,heads);
+    return {grids:{bookings:JSON.parse(rows[0].plan).grid},targets:{bookings:{}}};
+  };
+  ctx.validStayIdV11225_=()=>true;
+  const read = request=>ctx.neonTransferMeasure_('get_guest_profile',()=>ctx.bookingRecordRoute_(request,()=>{
+    return {result:'success'};
+  }));
+  const request={action:'get_guest_profile',stayKey:'Pet 2',stayId:'sample-stay',dogId:'sample-dog'};
+  assert.equal(read({action:'get_guest_profile'}).source,'postgres');
+  const fullBytes=ctx.getNeonTransferReport().bytes;
+  assert.equal(read(request).source,'postgres');
+  const scopedBytes=ctx.getNeonTransferReport().bytes-fullBytes;
+  assert.ok(scopedBytes<fullBytes);
+  console.log('Profile sample',{fullBytes,scopedBytes,savedPercent:((1-scopedBytes/fullBytes)*100).toFixed(2)});
+  assert.equal(read({action:'get_guest_profile',stayKey:'Pet 2'}).source,'postgres');
+});
+
+test('Sample list and activity views transfer only current rows and needed events',()=>{
+  const {context:ctx}=sample();
+  for (const file of ['CareActivityPostgres','RemindersPostgres','OrganiserTasksPostgres']) {
+    vm.runInContext(readFileSync('apps-script/'+file+'.js','utf8'),ctx);
+  }
+  const noteRows=Array.from({length:20},(_,i)=>['','', 'note-'+i,'Open','','','','Sample reminder','Pilot','']);
+  const tasks=noteRows.map((_,i)=>({row:['task-'+i,'task','Sample task','','','{}','2026-12-30T00:00:00Z'],revision:1}));
+  const journal=Array.from({length:100},(_,i)=>({key:'edit-'+i,before:noteRows[0],after:noteRows[1]}));
+  const activity=journal.map((_,i)=>({row:JSON.stringify(['event-'+i,'stay','dog','key','walk','"Sample walk"',new Date(i*60000).toISOString()])}));
+  ctx.UrlFetchApp.fetch=(_,options)=>{
+    const {query,params}=JSON.parse(options.payload);
+    const records= query.startsWith('WITH current_rows') ? [{total:20,rows:JSON.stringify(noteRows.slice(-params[0]))}] :
+      query.startsWith('WITH current_tasks') ? [{epoch:'sample',rows:JSON.stringify(tasks)}] :
+      query.startsWith('WITH relevant') ? [activity[0],activity.at(-1)] :
+      query.includes('palz_care_activity') ? activity :
+      [{revision:1,state:JSON.stringify({epoch:'sample',rows:query.includes('palz_reminders')?noteRows:tasks,baseline:noteRows,journal})}];
+    const response=Buffer.from(JSON.stringify({rows:records}));
+    return {getResponseCode:()=>200,getContent:()=>response,getContentText:()=>response.toString()};
+  };
+  ctx.getReminderPg_=(sql,args)=>ctx.waffleNeonQuery_('palz_reminders_app','sample',sql,args)[0];
+  ctx.organiserTaskQuery_=(sql,args)=>ctx.waffleNeonQuery_('palz_organiser_tasks_app','sample',sql,args);
+  ctx.careActivityQuery_=(sql,args)=>ctx.waffleNeonQuery_('palz_care_activity_app','sample',sql,args);
+  ctx.REMINDERS_NOTES_HEADERS_=noteRows[0];
+  ctx.reminderNoteRowToObject_=row=>row;
+  ctx.sortReminderNoteRecords_=rows=>rows;
+  ctx.V11115_ORGANISER_HEADERS_=tasks[0].row;
+  ctx.v11115OrganiserItemFromRow_=row=>({id:row[0],type:row[1],updatedAt:row[6]});
+  const store={mode:'postgres',epoch:'sample'};
+  for (const [action,old,optimised,expected] of [
+    ['get_reminders_notes',()=>ctx.reminderReadPg_().state.rows,()=>ctx.reminderReadPgRecords_(20),20],
+    ['get_organiser',()=>ctx.readOrganiserTaskPg_().state.rows,()=>ctx.readOrganiserTaskView_().rows,20],
+    ['get_today_care_schedule',()=>ctx.readActivityRowsDirect_(store,['stay']),()=>ctx.careActivityRowsForSchedule_(store,['stay'],['event-0']),2]
+  ]) {
+    const before=ctx.getNeonTransferReport().bytes;
+    ctx.neonTransferMeasure_(action,old);
+    const fullBytes=ctx.getNeonTransferReport().bytes-before;
+    assert.equal(ctx.neonTransferMeasure_(action,optimised).length,expected);
+    const scopedBytes=ctx.getNeonTransferReport().bytes-before-fullBytes;
+    assert.ok(scopedBytes<fullBytes);
+    console.log(action,{fullBytes,scopedBytes,savedPercent:((1-scopedBytes/fullBytes)*100).toFixed(2)});
+  }
 });

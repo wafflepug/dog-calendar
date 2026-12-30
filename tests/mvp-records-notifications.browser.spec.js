@@ -224,6 +224,32 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+test('The background badge checks for changes without opening the full feed', async ({ page, baseURL }) => {
+  const calls = [];
+  await openReadOnlyRuntime(page, baseURL);
+  await page.route('**/exec*', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    const payload = JSON.parse(params.get('payload') || '{}');
+    if (payload.action !== 'get_notification_centre') return route.fallback();
+    calls.push(payload);
+    const response = payload.badgeOnly
+      ? {result:'success',badgeVersion:'sample',changed:payload.knownBadgeVersion !== 'sample'}
+      : {result:'success',badgeVersion:'sample',items:longItems};
+    return route.fulfill({contentType:'application/javascript',body:params.get('callback')+'('+JSON.stringify(response)+');'});
+  });
+  await page.goto(baseURL+'/directory.html',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>document.documentElement.dataset.waffleUiReady==='true');
+  await page.evaluate(()=>refreshWaffleNotificationCentreBadge());
+  await expect.poll(()=>calls.length).toBeGreaterThan(0);
+  expect(calls.every(call=>call.badgeOnly && call.background)).toBe(true);
+  await page.evaluate(()=>openWaffleNotificationCentre());
+  await expect(page.locator('[data-notification-item-id="fixture-unread"]')).toBeVisible();
+  expect(calls.some(call=>!call.badgeOnly)).toBe(true);
+  await page.evaluate(()=>markWaffleNotificationCentreRead());
+  await page.evaluate(()=>refreshWaffleNotificationCentreBadge());
+  expect(calls.at(-1).knownBadgeVersion).toBe('sample');
+});
+
 test('mark-read still uses the existing local seen state and preserves the rendered feed', async ({ page, baseURL }) => {
   await openReadOnlyRuntime(page, baseURL);
   await page.setViewportSize({ width: 320, height: 780 });
@@ -253,18 +279,19 @@ test('cached refresh failure preserves the feed and offers a working retry', asy
   const before = await page.locator('[data-notification-feed]').innerText();
   await page.locator('[data-notification-mark-read]').click();
   const seenAfterMarkRead = await page.evaluate(() => localStorage.getItem('waffleNotificationCentreSeenIds'));
-  await expect(page.locator('[data-notification-centre-count]')).toHaveText('Refresh failed');
+  await expect(page.locator('[data-notification-load-status]')).toContainText('Refresh failed');
   await expect(page.locator('[data-notification-load-status]')).toHaveAttribute('data-state', 'cached-refresh-failure');
 
-  fixture.failNotificationRead = false;
-  await page.locator('[data-notification-refresh]').click();
-  await expect(page.locator('[data-notification-load-status]')).toHaveAttribute('data-state', 'fresh');
-  await expect(page.locator('[data-notification-centre-count]')).toHaveText('Up to date');
-  expect(await page.locator('[data-notification-feed]').innerText()).toBe(before);
-  expect(await page.evaluate(() => localStorage.getItem('waffleNotificationCentreSeenIds'))).toBe(seenAfterMarkRead);
   const size = await page.locator('[data-notification-refresh]').evaluate(button => { const rect = button.getBoundingClientRect(); return [rect.width, rect.height]; });
   expect(size[0]).toBeGreaterThanOrEqual(44);
   expect(size[1]).toBeGreaterThanOrEqual(44);
+  fixture.failNotificationRead = false;
+  await page.locator('[data-notification-refresh]').click();
+  await expect(page.locator('[data-notification-load-status]')).toHaveAttribute('data-state', 'fresh');
+  await expect(page.locator('[data-notification-load-status]')).toBeHidden();
+  expect(await page.locator('[data-notification-feed]').innerText()).toBe(before);
+  expect(await page.evaluate(() => localStorage.getItem('waffleNotificationCentreSeenIds'))).toBe(seenAfterMarkRead);
+  await expect(page.locator('[data-notification-refresh]')).toBeHidden();
 });
 
 test('uncached notification failures show retry and preserve any current feed', async ({ page, baseURL }) => {

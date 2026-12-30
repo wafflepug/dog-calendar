@@ -61,6 +61,7 @@ function harness(initial=[task,shelf,old,check]) {
     h.queries.push({sql,params:copy(params)});
     if(h.offline)throw Error('offline');
     if(sql.includes('organiser-preflight'))return [{proof:'organiser-preflight',allowed:'t'}];
+    if(sql.startsWith('WITH current_tasks'))return [{epoch:h.db.epoch,rows:JSON.stringify(h.db.rows)}];
     if(sql.startsWith('SELECT revision'))return h.db?[{revision:String(h.revision),state:JSON.stringify(h.db)}]:[];
     if(sql.startsWith('INSERT')){h.db=JSON.parse(params[0]);h.revision=(h.revision ?? -1)+1;return [{revision:h.revision}];}
     if(sql.startsWith('UPDATE')&&h.revision===params[0]){h.db=JSON.parse(params[1]);h.revision++;return [{revision:h.revision}];}

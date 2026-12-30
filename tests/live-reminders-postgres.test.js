@@ -31,6 +31,7 @@ function harness() {
   vm.runInContext(rowMapper+'\n'+source,context);
   context.getReminderPg_=(sql,params)=>{
     const action=sql.split(' ')[0];
+    if(sql.startsWith('WITH current_rows'))return {total:h.db.rows.length,rows:JSON.stringify(h.db.rows.slice(-params[0]))};
     if(action==='INSERT'){h.db=JSON.parse(params[0]);return {revision:h.revision};}
     if(action==='UPDATE'){
       if(Number(params[0])!==h.revision)return undefined;

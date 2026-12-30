@@ -325,6 +325,9 @@ function waffleReadRequestKey(payload) {
         action,
         roster: String(payload?.roster || ""),
         knownRecordVersion: String(payload?.knownRecordVersion || ""),
+        badgeOnly: payload?.badgeOnly === true,
+        knownBadgeVersion: String(payload?.knownBadgeVersion || ""),
+        background: payload?.background === true,
         stayKey:
             String(
                 payload?.stayKey ||
@@ -374,9 +377,9 @@ function waffleReadRequestKey(payload) {
 }
 
 
-async function readGuestRosterWithFallback(payload) {
+async function readGuestRosterWithFallback(payload,options = {}) {
     const roster = payload.action === 'get_past_guest_directory' ? 'past' : 'active';
-    return readVersionedBookingView({action:'get_guest_roster_postgres',roster}, 60_000, data => {
+    return readVersionedBookingView({action:'get_guest_roster_postgres',roster,background:options.background === true}, 60_000, data => {
         const limited = data.source === 'sheets-review' && data.bookingVerified === true && data.careVerified === false &&
             ['summaries','digitalIntakes','legacyIntakes'].every(key => !data[key] || (Array.isArray(data[key]) && !data[key].length));
         return (limited || data.source === 'postgres' || (data.source === 'sheets' && data.verified === true)) &&
@@ -807,6 +810,10 @@ function saveWaffleSeenNotificationIds(
 }
 
 
+let notificationBadgeChanged = false;
+let notificationFeedVersion = '';
+const notificationBadgeKey = 'waffle:notification-badge-version';
+
 function getWaffleNotificationUnreadCount() {
     const seen =
         getWaffleSeenNotificationIds();
@@ -822,7 +829,7 @@ function getWaffleNotificationUnreadCount() {
 
 
 function updateWaffleNotificationUnreadBadge() {
-    const count = getWaffleNotificationUnreadCount();
+    const count = getWaffleNotificationUnreadCount() || Number(notificationBadgeChanged);
     document.querySelectorAll('[data-notification-unread-badge]').forEach(badge => {
         badge.hidden = count === 0;
         badge.parentElement?.setAttribute('aria-label', count ? 'Notifications, unread items' : 'Notifications');
@@ -1094,6 +1101,8 @@ function loadWaffleNotificationCentre(options = {}) {
 
         const applyResponse = response => {
             waffleNotificationCentreItems = Array.isArray(response.items) ? response.items : [];
+            notificationFeedVersion = response.remindersUnavailable || response.activityUnavailable ? '' : response.badgeVersion || '';
+            notificationBadgeChanged = false;
             if (waffleNotificationAutoReadDeadline && Date.now() >= waffleNotificationAutoReadDeadline) {
                 markWaffleNotificationCentreRead();
             } else {
@@ -1166,6 +1175,10 @@ function markWaffleNotificationCentreRead() {
     saveWaffleSeenNotificationIds(
         seen
     );
+    if (notificationFeedVersion) {
+        try { localStorage.setItem(notificationBadgeKey, notificationFeedVersion); } catch (_) {}
+    }
+    notificationBadgeChanged = false;
 
     renderWaffleNotificationCentre();
 }
@@ -1214,8 +1227,16 @@ function openWaffleNotificationCentre(tabName = 'inbox', opener = null) {
     modal.querySelector('[data-notification-filter][aria-pressed="true"]')?.focus({ preventScroll: true });
 }
 
-function refreshWaffleNotificationCentreBadge() {
-    return loadWaffleNotificationCentre({ quiet: true }).catch(() => {});
+async function refreshWaffleNotificationCentreBadge() {
+    try {
+        const knownBadgeVersion = localStorage.getItem(notificationBadgeKey) || '';
+        const result = await queryAppsScript({action:'get_notification_centre',badgeOnly:true,knownBadgeVersion,background:true},
+            {maxAttempts:1,timeoutMs:15000,dedupe:true});
+        if (result?.result !== 'success' || !result.badgeVersion || waffleNotificationCentreLoadPromise ||
+            knownBadgeVersion !== (localStorage.getItem(notificationBadgeKey) || '')) return;
+        notificationBadgeChanged = result.changed === true && notificationFeedVersion !== result.badgeVersion;
+        updateWaffleNotificationUnreadBadge();
+    } catch (_) { /* Keep the previous badge until a successful refresh. */ }
 }
 
 
@@ -1526,12 +1547,12 @@ function todayPostgresProjection(snapshot, sheetEvents) {
     return result;
 }
 
-function readTodayPostgres() {
+function readTodayPostgres(force = false) {
     if (WAFFLE_PAGE !== 'calendar' || document.hidden || !document.getElementById('v10TodayAgenda') ||
-        todayPostgres.pending || Date.now() < todayPostgres.nextRead) return;
+        todayPostgres.pending || (force !== true && Date.now() < todayPostgres.nextRead)) return;
     todayPostgres.nextRead = Date.now() + 30_000;
     const previous = todayPostgres.snapshot;
-    const request = { action: 'get_today_postgres', includeMeetDone: true };
+    const request = { action: 'get_today_postgres', includeMeetDone: true, background: force !== true };
     if (previous?.source === 'postgres' && previous.todayVersion && previous.day === getLocalTodayDateString()) {
         request.knownTodayVersion = previous.todayVersion;
     }
@@ -2089,7 +2110,7 @@ async function markTodayMeetGreetDone(button) {
     if (!status || (status.mode !== 'local' && status.day !== getLocalTodayDateString())) {
         if (feedback) feedback.textContent = 'Checking today’s appointments. Try again shortly.';
         todayPostgres.nextRead = 0;
-        readTodayPostgres();
+        readTodayPostgres(true);
         return;
     }
     if (status.mode === 'local') {
@@ -6556,7 +6577,7 @@ registerWaffleServiceWorker();
             startupBoardingRead = null;
 
             setInterval(function() {
-                syncSpreadsheetData().catch(() => {});
+                syncSpreadsheetData({background:true}).catch(() => {});
             }, 60000);
         }
 
@@ -8620,8 +8641,8 @@ registerWaffleServiceWorker();
         return WAFFLE_PAGE === 'calendar';
     }
 
-    async function readCalendarSnapshot(dedupe = true) {
-        return readVersionedBookingView({action:'get_calendar_postgres'},90_000,result => {
+    async function readCalendarSnapshot(dedupe = true, background = false) {
+        return readVersionedBookingView({action:'get_calendar_postgres',background},90_000,result => {
             if (!(result.source === 'postgres' || (result.source === 'sheets' && result.verified === true)) ||
                 typeof result.csv !== 'string' || !Array.isArray(result.potentialStays)) return false;
             const parsed = window.WaffleCsv?.parse(result.csv);
@@ -8633,8 +8654,8 @@ registerWaffleServiceWorker();
         }, 'Calendar data could not be verified. Refresh to retry.', dedupe);
     }
 
-    async function readCalendarBookingCsv(dedupe = true) {
-        const snapshot = await readCalendarSnapshot(dedupe);
+    async function readCalendarBookingCsv(dedupe = true, background = false) {
+        const snapshot = await readCalendarSnapshot(dedupe,background);
         return { csv: snapshot.csv, source: snapshot.source };
     }
 
@@ -8661,7 +8682,11 @@ registerWaffleServiceWorker();
         const sequence = isCalendar ? ++calendarReadSequence : 0;
         // A refresh confirming an edit must not join a request sent before it.
         const confirmingEdit = isCalendar && getLocalArray('savedMeetGreetEdits').length > 0;
-        return (options.read || (calendarViewUsesPostgres() ? readCalendarBookingCsv(!confirmingEdit) : fetchSpreadsheetCsv()))
+        if (isCalendar && options.button) {
+            readTodayPostgres(true);
+            window.dispatchEvent(new Event('waffle:manual-refresh'));
+        }
+        return (options.read || (calendarViewUsesPostgres() ? readCalendarBookingCsv(!confirmingEdit, options.background === true && !confirmingEdit) : fetchSpreadsheetCsv()))
             .then(read => {
                 if (isCalendar && sequence < appliedCalendarRead) return localStorage.getItem('boardingDataCache') || '';
                 const source = read?.source === 'postgres' ? 'postgres' : 'sheets';
@@ -8724,7 +8749,7 @@ registerWaffleServiceWorker();
     function scheduleSpreadsheetSync() {
         [1500, 4000, 10000].forEach(delay => {
             setTimeout(() => {
-                syncSpreadsheetData().catch(() => {});
+                syncSpreadsheetData({background:true}).catch(() => {});
             }, delay);
         });
     }
@@ -13211,6 +13236,7 @@ registerWaffleServiceWorker();
                         cacheKey:
                             'directory:summary',
                         read: readGuestRosterWithFallback,
+                        background: options.quiet === true && !options.force,
                         maxAttempts: 2,
                         timeoutMs: 45000,
                         maxStaleMs:

@@ -4864,7 +4864,8 @@ function saveV108MutationReceipt_(id) {
 }
 function processSheetActionWithV108Receipt_(data) {
   if (typeof neonTransferMeasure_ === 'function') {
-    return neonTransferMeasure_(data && data.action,function(){return processSheetActionReceiptCore_(data);});
+    var background = data && data.background === true && isReadOnlySheetAction_(data.action);
+    return neonTransferMeasure_(data && data.action,function(){return processSheetActionReceiptCore_(data);},background);
   }
   return processSheetActionReceiptCore_(data);
 }
@@ -17305,6 +17306,12 @@ function buildNotificationCentrePayload_() {
 }
 
 
+function notificationBadgeVersion_(version) {
+  var props = PropertiesService.getScriptProperties();
+  return waffleCacheFingerprint_(JSON.stringify([version,props.getProperty('PALZ_BOOKING_RECORDS_STORAGE_REVISION'),
+    props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE'),props.getProperty('PALZ_MIRROR_reminders')]));
+}
+
 function getNotificationCentreResponse_(
   data
 ) {
@@ -17330,6 +17337,11 @@ function getNotificationCentreResponse_(
       timezone
     );
 
+  var badgeVersion = notificationBadgeVersion_(version);
+  if (data.badgeOnly === true) {
+    return {result:'success',action:'get_notification_centre',badgeVersion:badgeVersion,
+      changed:badgeVersion !== data.knownBadgeVersion};
+  }
   var variant =
     "notification-centre-v103";
   var verifiedView = typeof bookingRecordView_ !== 'undefined' && bookingRecordView_;
@@ -17406,6 +17418,7 @@ function getNotificationCentreResponse_(
 
   payload.variant =
     variant;
+  payload.badgeVersion = badgeVersion;
 
   return payload;
 }

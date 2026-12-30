@@ -9,7 +9,8 @@ function todayPostgresQuery_(password, query, params) {
 
 function waffleNeonQuery_(role, password, query, params) {
   var connection = 'postgresql://' + role + ':' + password + '@' + TODAY_POSTGRES_HOST_ + '/neondb?sslmode=require';
-  var result, success = false;
+  if (typeof neonPauseActive_ === 'function' && neonPauseActive_()) throw Error('Background database refresh paused.');
+  var result, success = false, status = 0;
   try {
     result = UrlFetchApp.fetch('https://' + TODAY_POSTGRES_HOST_ + '/sql', {
       method: 'post',
@@ -19,12 +20,14 @@ function waffleNeonQuery_(role, password, query, params) {
       followRedirects: false,
       muteHttpExceptions: true
     });
-    if (result.getResponseCode() !== 200) throw new Error('PostgreSQL read unavailable');
+    status = result.getResponseCode();
+    if (status !== 200) throw new Error('PostgreSQL read unavailable');
     var data = JSON.parse(result.getContentText());
     if (!Array.isArray(data.rows)) throw new Error('Invalid PostgreSQL response');
     success = true;
     return data.rows;
   } finally {
+    if (typeof neonUpdatePause_ === 'function') neonUpdatePause_(success ? 200 : status || 0);
     if (typeof neonTransferRecord_ === 'function') {
       try { neonTransferRecord_(role,result,success); } catch (_) { /* Best effort. */ }
     }

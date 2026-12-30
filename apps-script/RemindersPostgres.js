@@ -149,11 +149,24 @@ function reminderValidateJournal_(state) {
 }
 
 function reminderReadPgRecords_(limit) {
-  var rows = typeof outageRead_ === 'function' && reminderStoreMode_() === 'postgres'
-    ? outageRead_('reminders',function(){return reminderReadPg_().state;}).rows : reminderReadPg_().state.rows;
-  var requested = Math.min(Math.max(Number(limit || 500),1),1000);
+  var requested = Math.min(Math.max(Math.floor(Number(limit) || 500),1),1000);
+  function read() {
+    var result = getReminderPg_(
+      "WITH current_rows AS (SELECT public.pgp_sym_decrypt(payload,$2)::jsonb->'rows' AS data FROM palz_reminders.store_v1 WHERE slot) "+
+      "SELECT jsonb_array_length(data) AS total,(SELECT jsonb_agg(entry ORDER BY position) FROM "+
+      "(SELECT entry,position FROM jsonb_array_elements(data) WITH ORDINALITY AS r(entry,position) "+
+      "ORDER BY position DESC LIMIT $1) AS recent)::text AS rows FROM current_rows",[requested]);
+    if (!result || !Number.isSafeInteger(Number(result.total))) throw Error('Reminder records unavailable.');
+    var rows = JSON.parse(result.rows || '[]');
+    if (rows.length !== Math.min(Number(result.total),requested)) throw Error('Incomplete reminder records.');
+    reminderValidateRows_(rows);
+    return {rows:rows,total:Number(result.total)};
+  }
+  var state = typeof outageRead_ === 'function' && reminderStoreMode_() === 'postgres'
+    ? outageRead_('reminders',read) : read();
+  var rows = state.rows;
   return sortReminderNoteRecords_(rows.slice(-requested).map(function(row,index) {
-    return reminderNoteRowToObject_(row.map(reminderDecodeCell_),Math.max(0,rows.length-requested)+index+2);
+    return reminderNoteRowToObject_(row.map(reminderDecodeCell_),Math.max(0,(state.total || rows.length)-requested)+index+2);
   }));
 }
 

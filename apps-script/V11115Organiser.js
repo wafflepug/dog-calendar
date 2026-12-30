@@ -114,7 +114,7 @@ function getOrganiserV11115_() {
     response.taskWritesPaused = store.mode === "rollback";
     try {
       var state = typeof outageRead_ === 'function' && store.mode === 'postgres'
-        ? outageRead_('tasks',function(){return readOrganiserTaskPg_().state;}) : readOrganiserTaskPg_().state;
+        ? outageRead_('tasks',readOrganiserTaskView_) : readOrganiserTaskView_();
       state.rows.forEach(function(entry) {
         var task = v11115OrganiserItemFromRow_(decodeOrganiserTaskRow_(entry.row));
         task.taskRevision = state.epoch + ":" + entry.revision;

@@ -49,6 +49,11 @@ function decodeCareSchedulePg_(record) {
 }
 
 function readCurrentCareSchedulePg_(store, stayId) {
+  if (Array.isArray(stayId)) {
+    return careScheduleQuery_('SELECT DISTINCT ON (stay_id) stay_id,revision,public.pgp_sym_decrypt(payload,$3) AS cells ' +
+      'FROM palz_care_schedule.revisions WHERE epoch=$1 AND stay_id=ANY(ARRAY(SELECT jsonb_array_elements_text($2::jsonb)::uuid)) ' +
+      'ORDER BY stay_id,seq DESC',[store.epoch,JSON.stringify(stayId)]).map(decodeCareSchedulePg_);
+  }
   return careScheduleQuery_('SELECT DISTINCT ON (stay_id) stay_id,revision,public.pgp_sym_decrypt(payload,$3) AS cells ' +
     'FROM palz_care_schedule.revisions WHERE epoch=$1 AND ($2::uuid IS NULL OR stay_id=$2::uuid) ORDER BY stay_id,seq DESC',
     [store.epoch,stayId || null]).map(decodeCareSchedulePg_);

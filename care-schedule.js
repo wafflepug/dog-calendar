@@ -223,12 +223,12 @@
     if (summary.textContent !== title) summary.textContent = title;
     launch.disabled = !count;
   }
-  async function refresh() {
+  async function refresh(manual = false) {
     if (reading || saving) { readAgain = true; return false; }
     if (document.hidden) return false;
     reading = true;
     try {
-      const result = await request('get_today_care_schedule', {}, false, {maxAttempts:1, timeoutMs:15000, dedupe:false});
+      const result = await request('get_today_care_schedule', {background:manual !== true}, false, {maxAttempts:1, timeoutMs:15000, dedupe:false});
       if (!Array.isArray(result.tasks)) throw Error('Scheduled care is unavailable.');
       scheduleUnavailable = false;
       delete todayCare.dataset.palzCareUnavailable;
@@ -348,6 +348,7 @@
       if (readAgain) { readAgain = false; void refresh(); }
     }
   };
+  window.addEventListener('waffle:manual-refresh',()=>refresh(true));
   window.addEventListener('waffle:stay-operation-updated',refresh);
   document.addEventListener('visibilitychange',refresh);
   setInterval(refresh,60000);
@@ -407,7 +408,7 @@
     arrivalsPending = true;
     const day = getLocalTodayDateString();
     try {
-      const {checks} = await request('get_prearrival_checks', {}, false, { maxAttempts: 2, timeoutMs: 15000 });
+      const {checks} = await request('get_prearrival_checks', {background:true}, false, { maxAttempts: 2, timeoutMs: 15000 });
       if (!Array.isArray(checks) || arrivalsQueued || day !== getLocalTodayDateString()) return;
       hasFreshArrivals = true;
       showArrivals(checks);
