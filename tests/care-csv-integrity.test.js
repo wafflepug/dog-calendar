@@ -132,6 +132,7 @@ function spreadsheetSync(storage, responseText, calendarRefresh) {
     Date,
     console: { error() {} },
     Event: class {},
+    getLocalArray: () => [],
     projectSavedMeetGreetEdits: value => value,
     reconcileTemporaryEvents() {},
     directoryIntakeReads: new Map(),
@@ -143,7 +144,8 @@ function spreadsheetSync(storage, responseText, calendarRefresh) {
     loadCareRiskDashboard: async () => {},
     setTimeout() {}
   };
-  const source = section(appSource, '    async function fetchSpreadsheetCsv()', '    function scheduleSpreadsheetSync()');
+  const source = section(appSource, 'const bookingViewSnapshots =', 'const bookingReadNotices =') +
+    section(appSource, '    async function fetchSpreadsheetCsv()', '    function scheduleSpreadsheetSync()');
   vm.runInNewContext(`${source}\nthis.sync = syncSpreadsheetData;`, sandbox);
   return sandbox.sync();
 }

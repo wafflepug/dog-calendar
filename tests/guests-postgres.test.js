@@ -137,3 +137,29 @@ test('Guests rejects unverified backups and stale responses without fetching raw
   context.showBookingReadSource('Guests','postgres');
   assert.equal(notice.hidden,true);
 });
+
+test('Each roster reuses its own validated snapshot and drops it on Sheets fallback',async()=>{
+  const calls=[];
+  let source='postgres';
+  const context = vm.createContext({queryAppsScript:async request=>{
+    calls.push(request);
+    const recordVersion=request.roster+'-sample';
+    const status={result:'success',source,verified:true,capturedAt:Date.now(),recordVersion};
+    if (source==='postgres' && request.knownRecordVersion===recordVersion) return {...status,unchanged:true};
+    return {...status,...plain(request.roster==='active'?active:past)};
+  }});
+  vm.runInContext(frontend.slice(frontend.indexOf('async function readGuestRosterWithFallback('),
+    frontend.indexOf('const bookingReadNotices =')),context);
+  const current=()=>context.readGuestRosterWithFallback({action:'get_guest_directory'});
+  const previous=()=>context.readGuestRosterWithFallback({action:'get_past_guest_directory'});
+  const first=await current();
+  first.bookings[0].stayId='edited in memory';
+  await previous();
+  assert.equal((await current()).bookings[0].stayId,'current');
+  assert.equal((await previous()).bookings[0].stayId,'past');
+  assert.deepEqual(calls.map(x=>x.knownRecordVersion),[undefined,undefined,'active-sample','past-sample']);
+  source='sheets';
+  assert.equal((await current()).source,'sheets');
+  await current();
+  assert.equal(calls.at(-1).knownRecordVersion,undefined);
+});

@@ -324,6 +324,7 @@ function waffleReadRequestKey(payload) {
     const normalized = {
         action,
         roster: String(payload?.roster || ""),
+        knownRecordVersion: String(payload?.knownRecordVersion || ""),
         stayKey:
             String(
                 payload?.stayKey ||
@@ -375,16 +376,48 @@ function waffleReadRequestKey(payload) {
 
 async function readGuestRosterWithFallback(payload) {
     const roster = payload.action === 'get_past_guest_directory' ? 'past' : 'active';
-    const data = await queryAppsScript({ action: 'get_guest_roster_postgres', roster }, {
-        maxAttempts: 1, timeoutMs: 15000, dedupe: true
-    });
-    const age = Date.now() - data?.capturedAt;
-    const limited = data?.source === 'sheets-review' && data.bookingVerified === true && data.careVerified === false &&
-        ['summaries','digitalIntakes','legacyIntakes'].every(key => !data[key] || (Array.isArray(data[key]) && !data[key].length));
-    if (data?.result === 'success' && (limited || data.source === 'postgres' || (data.source === 'sheets' && data.verified === true)) &&
-        age >= 0 && age < 60_000 && Array.isArray(data.bookings) &&
-        (roster === 'past' ? data.rosterOnly === true : Array.isArray(data.laterArrivals))) return data;
-    throw new Error('Guest data could not be verified. Refresh to retry.');
+    return readVersionedBookingView({action:'get_guest_roster_postgres',roster}, 60_000, data => {
+        const limited = data.source === 'sheets-review' && data.bookingVerified === true && data.careVerified === false &&
+            ['summaries','digitalIntakes','legacyIntakes'].every(key => !data[key] || (Array.isArray(data[key]) && !data[key].length));
+        return (limited || data.source === 'postgres' || (data.source === 'sheets' && data.verified === true)) &&
+            Array.isArray(data.bookings) && (roster === 'past' ? data.rosterOnly === true : Array.isArray(data.laterArrivals));
+    }, 'Guest data could not be verified. Refresh to retry.');
+}
+
+// Keep these snapshots in memory only. An unchanged response must match the
+// exact validated view sent with the request, including active vs past.
+const bookingViewSnapshots = new Map();
+async function readVersionedBookingView(request, maxAge, validate, message, dedupe = true) {
+    const key = request.action + ':' + (request.roster || '');
+    const previous = bookingViewSnapshots.get(key);
+    const options = {maxAttempts:1,timeoutMs:15000,dedupe};
+    const payload = previous ? {...request,knownRecordVersion:previous.recordVersion} : request;
+    const current = data => {
+        const age = Date.now() - data?.capturedAt;
+        return data?.result === 'success' && age >= 0 && age < maxAge;
+    };
+    try {
+        let result = await queryAppsScript(payload,options);
+        if (result?.unchanged === true) {
+            if (current(result) && result.source === 'postgres' && result.verified === true &&
+                previous && previous.recordVersion === result.recordVersion &&
+                bookingViewSnapshots.get(key) === previous) {
+                return {...JSON.parse(previous.snapshot),capturedAt:result.capturedAt};
+            }
+            result = await queryAppsScript(request,options);
+        }
+        if (!current(result) || result.unchanged || !validate(result)) throw new Error(message);
+        if (bookingViewSnapshots.get(key) === previous) {
+            if (result.source === 'postgres' && result.verified === true && typeof result.recordVersion === 'string' &&
+                result.recordVersion) {
+                bookingViewSnapshots.set(key,{recordVersion:result.recordVersion,snapshot:JSON.stringify(result)});
+            } else bookingViewSnapshots.delete(key);
+        }
+        return result;
+    } catch (error) {
+        if (bookingViewSnapshots.get(key) === previous) bookingViewSnapshots.delete(key);
+        throw error;
+    }
 }
 
 const bookingReadNotices = new Map();
@@ -8587,23 +8620,21 @@ registerWaffleServiceWorker();
         return WAFFLE_PAGE === 'calendar';
     }
 
-    async function readCalendarSnapshot() {
-        const result = await queryAppsScript({ action: 'get_calendar_postgres' }, { maxAttempts: 1, timeoutMs: 15000, dedupe: true });
-        const age = Date.now() - result?.capturedAt;
-        if (result?.result === 'success' && (result.source === 'postgres' || (result.source === 'sheets' && result.verified === true)) &&
-            age >= 0 && age < 90_000 && typeof result.csv === 'string' && Array.isArray(result.potentialStays)) {
+    async function readCalendarSnapshot(dedupe = true) {
+        return readVersionedBookingView({action:'get_calendar_postgres'},90_000,result => {
+            if (!(result.source === 'postgres' || (result.source === 'sheets' && result.verified === true)) ||
+                typeof result.csv !== 'string' || !Array.isArray(result.potentialStays)) return false;
             const parsed = window.WaffleCsv?.parse(result.csv);
             const headings = parsed?.records[0]?.cells || [];
             if (!parsed?.ok) throw new Error('Malformed spreadsheet CSV.');
-            if (String(headings[1]).trim().toLowerCase() === 'dog name' &&
+            return String(headings[1]).trim().toLowerCase() === 'dog name' &&
                 String(headings[3]).trim().toLowerCase() === 'start date' &&
-                String(headings[11]).trim().toLowerCase() === 'booking type') return result;
-        }
-        throw new Error('Calendar data could not be verified. Refresh to retry.');
+                String(headings[11]).trim().toLowerCase() === 'booking type';
+        }, 'Calendar data could not be verified. Refresh to retry.', dedupe);
     }
 
-    async function readCalendarBookingCsv() {
-        const snapshot = await readCalendarSnapshot();
+    async function readCalendarBookingCsv(dedupe = true) {
+        const snapshot = await readCalendarSnapshot(dedupe);
         return { csv: snapshot.csv, source: snapshot.source };
     }
 
@@ -8628,7 +8659,9 @@ registerWaffleServiceWorker();
 
         const isCalendar = WAFFLE_PAGE === 'calendar';
         const sequence = isCalendar ? ++calendarReadSequence : 0;
-        return (options.read || (calendarViewUsesPostgres() ? readCalendarBookingCsv() : fetchSpreadsheetCsv()))
+        // A refresh confirming an edit must not join a request sent before it.
+        const confirmingEdit = isCalendar && getLocalArray('savedMeetGreetEdits').length > 0;
+        return (options.read || (calendarViewUsesPostgres() ? readCalendarBookingCsv(!confirmingEdit) : fetchSpreadsheetCsv()))
             .then(read => {
                 if (isCalendar && sequence < appliedCalendarRead) return localStorage.getItem('boardingDataCache') || '';
                 const source = read?.source === 'postgres' ? 'postgres' : 'sheets';

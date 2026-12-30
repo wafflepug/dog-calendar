@@ -3693,7 +3693,7 @@ function processReadOnlySheetAction_(data) {
     }
     return today;
   }
-  if (action === "get_calendar_postgres") return getCalendarPostgres_();
+  if (action === "get_calendar_postgres") return getCalendarPostgres_(data);
   if (action === "get_prearrival_checks") return palzPrearrivalChecks_();
   if (action === "get_care_routine_log") {
     if (careActivityStore_().mode !== "sheets") return getCareRoutineLog_(data);

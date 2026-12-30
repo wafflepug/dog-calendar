@@ -12,7 +12,7 @@ function readCalendarSnapshotFromSheets_() {
   return {csv: csv, potentialStays: readPotentialStayRecords_()};
 }
 
-function getCalendarPostgres_() {
+function getCalendarPostgres_(data) {
   var fallback = {result: "success", source: "sheets"};
   var properties = PropertiesService.getScriptProperties();
   var password = properties.getProperty("PALZ_CALENDAR_POSTGRES_PASSWORD") || "";
@@ -22,7 +22,7 @@ function getCalendarPostgres_() {
 
   try {
     var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
-    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings'],care:[]},bookingRecordCalendar_) : bookingRecordUnavailable_();
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings'],care:[]},bookingRecordCalendar_,{action:'get_calendar_postgres',knownRecordVersion:data && data.knownRecordVersion}) : bookingRecordUnavailable_();
     var version = todayPostgresVersions_(properties);
     var current = function() { return enabled() && todayPostgresVersions_(properties) === version; };
     var query = function(sql, params) { return waffleNeonQuery_("palz_calendar_cache", password, sql, params)[0]; };

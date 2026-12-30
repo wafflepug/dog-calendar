@@ -647,7 +647,7 @@ function postgresBookingHarness(options = {}) {
   ctx.waffleNeonQuery_ = (role,password,sql,args) => {
     assert.equal(role,'palz_booking_writes_app');
     assert.equal(password,'a'.repeat(64));
-    if (sql.startsWith('SELECT DISTINCT ON') && sql.includes("IN ('bookings','operations')")) assert.equal(args.length,1);
+    if (sql.startsWith('SELECT DISTINCT ON') && sql.includes('OR (epoch=$3')) assert.equal(args.length,4);
     else assert.equal(args.at(-1),'b'.repeat(64));
     if (sql.includes('booking-preflight')) return [{proof:'booking-preflight',allowed:'t'}];
     if (sql.startsWith('INSERT INTO palz_booking_writes.epochs')) {
@@ -683,11 +683,15 @@ function postgresBookingHarness(options = {}) {
       }
       return chain;
     }
-    if (sql.startsWith('SELECT DISTINCT ON') && sql.includes("IN ('bookings','operations')")) {
-      assert.equal(args.length,1);
-      return ['bookings','operations'].map(kind=>({
-        mutation_id:journal.filter(row=>row.epoch===args[0] && row.mutation_id.startsWith('grid_'+kind+'_')).at(-1).mutation_id
-      }));
+    if (sql.startsWith('SELECT DISTINCT ON') && sql.includes('OR (epoch=$3')) {
+      const heads = [];
+      for (const offset of [0,2]) {
+        for (const kind of args[offset+1].split(',').filter(Boolean)) {
+          const row = journal.filter(item=>item.epoch===args[offset] && item.mutation_id.split('_')[1]===kind).at(-1);
+          if (row) heads.push({mutation_id:row.mutation_id});
+        }
+      }
+      return heads;
     }
     if (sql.includes('DISTINCT ON')) {
       const latest = new Map();
@@ -697,7 +701,7 @@ function postgresBookingHarness(options = {}) {
           if (!args[1] || args[1]===kind) latest.set(kind,row);
         } else if (['care','intake','legacy'].includes(kind) && (!args[1] || args[1].split(',').includes(kind))) latest.set(kind+index,row);
       }
-      return [...latest.values()];
+      return [...latest.values()].map(row=>({...row,seq:journal.indexOf(row)+1}));
     }
     if (sql.includes('left(mutation_id')) {
       const rows = journal.filter(row=>row.epoch===args[0] && (!args[1] || row.mutation_id.startsWith(args[1])));
@@ -918,6 +922,27 @@ function postgresBookingHarness(options = {}) {
   offlineAfterSave();
   ctx.bookingRecordWrite_('operations',operations,2,{2:'Checked In'});
   offlineAfterSave();
+  ctx.getPastGuestDirectoryPayload_=()=>({rosterOnly:true,bookings:[]});
+  const calendar=ctx.getCalendarPostgres_();
+  const active=ctx.getGuestsPostgres_({roster:'active'});
+  const past=ctx.getGuestsPostgres_({roster:'past'});
+  const knownCalendar={knownRecordVersion:calendar.recordVersion};
+  const knownActive={roster:'active',knownRecordVersion:active.recordVersion};
+  const knownPast={roster:'past',knownRecordVersion:past.recordVersion};
+  assert.equal(ctx.getCalendarPostgres_(knownCalendar).unchanged,true);
+  assert.equal(ctx.getGuestsPostgres_(knownActive).unchanged,true);
+  assert.equal(ctx.getGuestsPostgres_(knownPast).unchanged,true);
+  assert.notEqual(active.recordVersion,past.recordVersion);
+  assert.ok(ctx.getGuestsPostgres_({...knownPast,roster:'active'}).bookings);
+  assert.ok(ctx.getCalendarPostgres_({knownRecordVersion:past.recordVersion}).csv);
+  ctx.carePgWrite_('intake',intake,2,{4:'Complete',14:'{"food":"new sample"}'});
+  assert.ok(ctx.getGuestsPostgres_(knownActive).bookings);
+  assert.equal(ctx.getGuestsPostgres_(knownPast).unchanged,true);
+  assert.equal(ctx.getCalendarPostgres_(knownCalendar).unchanged,true);
+  ctx.carePgWrite_('care',care,2,{7:'purple'});
+  assert.ok(ctx.getGuestsPostgres_(knownPast).bookings);
+  assert.equal(ctx.getCalendarPostgres_(knownCalendar).unchanged,true);
+  ctx.carePgWrite_('care',care,2,{7:'green'});
   const firstToday=ctx.getTodayPostgres_();
   const known={knownTodayVersion:firstToday.todayVersion};
   assert.match(known.knownTodayVersion,/^[A-Za-z0-9_-]{43}$/);
@@ -936,6 +961,8 @@ function postgresBookingHarness(options = {}) {
   ctx.bookingPgQuery_=originalQuery;
   ctx.bookingRecordWrite_('operations',operations,2,{2:'Checked Out'});
   assert.notEqual(ctx.getTodayPostgres_(known).todayVersion,known.knownTodayVersion);
+  assert.ok(ctx.getGuestsPostgres_(knownActive).bookings);
+  assert.ok(ctx.getGuestsPostgres_(knownPast).bookings);
   ctx.bookingRecordWrite_('operations',operations,2,{2:'Checked In'});
   const current={knownTodayVersion:ctx.getTodayPostgres_().todayVersion};
   ctx.bookingPgQuery_=()=>{throw Error('Sample offline');};

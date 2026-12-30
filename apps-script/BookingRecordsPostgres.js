@@ -501,19 +501,27 @@ function bookingRecordScope_(scope) {
   return {records:['bookings','pets','operations'],care:scope ? ['care','intake','legacy'] : []};
 }
 
-// Read just the two latest identities. No encrypted payload or key is needed.
-function todayRecordHeads_(store) {
+// Each head identifies the last committed edit in a requested table. Care
+// revisions are per row, so the latest sequence covers changes to any row.
+function bookingRecordHeads_(store,scope,care) {
   var rows = bookingRecordQuery_(
     "SELECT DISTINCT ON (split_part(mutation_id,'_',2)) mutation_id FROM palz_booking_writes.revisions "+
-    "WHERE epoch=$1 AND split_part(mutation_id,'_',2) IN ('bookings','operations') "+
-    "ORDER BY split_part(mutation_id,'_',2),seq DESC",[store.epoch],true);
-  if (rows.length !== 2 || !rows[0].mutation_id.startsWith('grid_bookings_') ||
-      !rows[1].mutation_id.startsWith('grid_operations_')) throw Error('Missing Today record revision.');
-  return rows.map(function(row){return row.mutation_id;});
+    "WHERE (epoch=$1 AND split_part(mutation_id,'_',2)=ANY(string_to_array($2,','))) "+
+    "OR (epoch=$3 AND split_part(mutation_id,'_',2)=ANY(string_to_array($4,','))) "+
+    "ORDER BY split_part(mutation_id,'_',2),seq DESC",
+    [store.epoch,scope.records.join(','),care ? care.epoch : store.epoch,scope.care.join(',')],true);
+  var heads = {};
+  rows.forEach(function(row) {
+    var kind = row.mutation_id.split('_')[1];
+    if (!scope.records.concat(scope.care).includes(kind) || heads[kind]) throw Error('Invalid record revision.');
+    heads[kind] = row.mutation_id;
+  });
+  if (scope.records.some(function(kind){return !heads[kind];})) throw Error('Missing booking record revision.');
+  return scope.records.concat(scope.care).map(function(kind){return heads[kind] || null;});
 }
 
 function bookingRecordSnapshot_(store,scope,backup,includeHeads) {
-  var grids = {}, targets = {};
+  var grids = {}, targets = {}, careHeads = {};
   var latest = backup || !scope.records.length ? null : bookingRecordLatest_(store,scope.records);
   var tables = backup ? bookingRecordTables_() : null;
   scope.records.forEach(function(kind) {
@@ -542,13 +550,20 @@ function bookingRecordSnapshot_(store,scope,backup,includeHeads) {
     if (!backup) {
       var records = bookingRecordQuery_(
         "SELECT DISTINCT ON (split_part(mutation_id,'_',2),split_part(mutation_id,'_',3)) "+
-        "mutation_id,public.pgp_sym_decrypt(payload,$2) AS plan FROM palz_booking_writes.revisions "+
+        "mutation_id,seq,public.pgp_sym_decrypt(payload,$2) AS plan FROM palz_booking_writes.revisions "+
         "WHERE epoch=$1 AND split_part(mutation_id,'_',2)=ANY(string_to_array($3,',')) "+
         "ORDER BY split_part(mutation_id,'_',2),split_part(mutation_id,'_',3),seq DESC",[care.epoch,scope.care.join(',')]);
       records.forEach(function(record) {
         var plan = JSON.parse(record.plan), grid = grids[plan.kind];
         if (!scope.care.includes(plan.kind) || plan.id !== record.mutation_id || plan.row < 2 || grid[plan.row-1] ||
             plan.id.indexOf(carePgPrefix_(plan.kind,plan.row)) !== 0) throw new Error('Care record identity conflict.');
+        if (includeHeads) {
+          var seq = Number(record.seq);
+          if (!Number.isSafeInteger(seq)) throw Error('Invalid care revision sequence.');
+          if (!careHeads[plan.kind] || seq > careHeads[plan.kind].seq) {
+            careHeads[plan.kind] = {seq:seq,id:record.mutation_id};
+          }
+        }
         if (plan.kind === 'care' && plan.cells.length === headers.care.length+2) {
           grid[0] = headers.care.concat([CARE_RECORD_STAY_ID_HEADER_,CARE_RECORD_DOG_ID_HEADER_]);
         }
@@ -563,7 +578,10 @@ function bookingRecordSnapshot_(store,scope,backup,includeHeads) {
     }
   }
   var snapshot = {grids:grids,targets:targets};
-  if (includeHeads && latest) snapshot.heads = [latest.bookings.id,latest.operations.id];
+  if (includeHeads && latest) {
+    snapshot.heads = scope.records.map(function(kind){return latest[kind].id;})
+      .concat(scope.care.map(function(kind){return careHeads[kind] ? careHeads[kind].id : null;}));
+  }
   return snapshot;
 }
 
@@ -661,25 +679,31 @@ function bookingRecordRead_(store,includeCare,build,request) {
   var care = scope.care.length ? carePgSettings_('records') : null;
   var details = care && bookingRecordProofState_(props,care.key,care.epoch);
   var today = request && request.action === 'get_today_postgres';
-  var day = today && todayPostgresToday_();
-  function versionForToday(heads) {
-    return canonicalStayMutationPayloadV11225_([day,baseline,heads]).replace(/=+$/,'');
+  var conditional = today || (request && ['get_calendar_postgres','get_guest_roster_postgres'].includes(request.action));
+  var day = conditional && todayPostgresToday_();
+  var known = conditional && (today ? request.knownTodayVersion : request.knownRecordVersion);
+  var field = today ? 'todayVersion' : 'recordVersion';
+  function recordVersion(heads) {
+    // The full baseline still fences concurrent writes. For other views only
+    // requested heads invalidate a cached payload, not unrelated table edits.
+    var generation = today ? baseline : [store.epoch,care && care.epoch];
+    return canonicalStayMutationPayloadV11225_([request.action,request.roster || '',day,generation,heads]).replace(/=+$/,'');
   }
   var snapshot;
   if (outage) {
     snapshot = bookingRecordSnapshot_(store,scope,true);
     backup = true;
   } else try {
-    if (today && typeof request.knownTodayVersion === 'string' &&
-        /^[A-Za-z0-9_-]{43}$/.test(request.knownTodayVersion)) {
-      var marker = versionForToday(todayRecordHeads_(store));
-      if (baseline !== version() || day !== todayPostgresToday_()) throw Error('Today changed during verification.');
-      if (marker === request.knownTodayVersion) {
-        return {result:'success',source:'postgres',verified:true,unchanged:true,
-          todayVersion:marker,capturedAt:Date.now()};
+    if (typeof known === 'string' && /^[A-Za-z0-9_-]{43}$/.test(known)) {
+      var marker = recordVersion(bookingRecordHeads_(store,scope,care));
+      if (baseline !== version() || day !== todayPostgresToday_()) throw Error('Records changed during verification.');
+      if (marker === known) {
+        var unchanged = {result:'success',source:'postgres',verified:true,unchanged:true,capturedAt:Date.now()};
+        unchanged[field] = marker;
+        return unchanged;
       }
     }
-    snapshot = bookingRecordSnapshot_(store,scope,false,today);
+    snapshot = bookingRecordSnapshot_(store,scope,false,conditional);
   }
   catch (error) {
     // Only the exact generation verified against PostgreSQL is eligible.
@@ -734,8 +758,8 @@ function bookingRecordRead_(store,includeCare,build,request) {
       }
     }
     if (result && result.result === 'success') {
-      if (today && !backup && result.payload && result.payload.day === day && day === todayPostgresToday_()) {
-        result.todayVersion = versionForToday(snapshot.heads);
+      if (conditional && !backup && day === todayPostgresToday_() && (!today || result.payload && result.payload.day === day)) {
+        result[field] = recordVersion(snapshot.heads);
       }
       result.source = backup ? 'sheets' : 'postgres';
       result.verified = true;
