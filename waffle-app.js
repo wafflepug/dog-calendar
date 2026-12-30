@@ -1497,15 +1497,27 @@ function readTodayPostgres() {
     if (WAFFLE_PAGE !== 'calendar' || document.hidden || !document.getElementById('v10TodayAgenda') ||
         todayPostgres.pending || Date.now() < todayPostgres.nextRead) return;
     todayPostgres.nextRead = Date.now() + 30_000;
-    todayPostgres.pending = queryAppsScript({ action: 'get_today_postgres', includeMeetDone: true }, {maxAttempts:1, timeoutMs:15000, dedupe:false})
+    const previous = todayPostgres.snapshot;
+    const request = { action: 'get_today_postgres', includeMeetDone: true };
+    if (previous?.source === 'postgres' && previous.todayVersion && previous.day === getLocalTodayDateString()) {
+        request.knownTodayVersion = previous.todayVersion;
+    }
+    todayPostgres.pending = queryAppsScript(request, {maxAttempts:1, timeoutMs:15000, dedupe:false})
         .then(response => {
             const value = response?.payload;
             const status = response?.meetDone;
             if (status?.mode === 'local' || (['postgres','sheets','rollback'].includes(status?.mode) && Array.isArray(status.keys))) {
                 todayPostgres.meetDone = status;
             }
+            if (response?.result === 'success' && response.unchanged === true && response.verified === true &&
+                response.source === 'postgres' && request.knownTodayVersion &&
+                response.todayVersion === request.knownTodayVersion && previous === todayPostgres.snapshot &&
+                previous.day === getLocalTodayDateString() && Number.isFinite(response.capturedAt)) {
+                todayPostgres.snapshot = { ...previous, capturedAt: response.capturedAt };
+                return;
+            }
             todayPostgres.snapshot = (response?.source === 'postgres' || (response?.source === 'sheets' && response.verified === true)) && value &&
-                Number.isFinite(value.capturedAt) && Array.isArray(value.bookings) && Array.isArray(value.operations) ? { ...value, source: response.source } : null;
+                Number.isFinite(value.capturedAt) && Array.isArray(value.bookings) && Array.isArray(value.operations) ? { ...value, source: response.source, todayVersion: response.todayVersion } : null;
         })
         .catch(() => { todayPostgres.snapshot = null; })
         .finally(() => {

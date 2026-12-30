@@ -9,18 +9,26 @@ function todayPostgresQuery_(password, query, params) {
 
 function waffleNeonQuery_(role, password, query, params) {
   var connection = 'postgresql://' + role + ':' + password + '@' + TODAY_POSTGRES_HOST_ + '/neondb?sslmode=require';
-  var result = UrlFetchApp.fetch('https://' + TODAY_POSTGRES_HOST_ + '/sql', {
-    method: 'post',
-    contentType: 'application/json',
-    payload: JSON.stringify({query:query, params:params}),
-    headers: {'Neon-Connection-String':connection, 'Neon-Raw-Text-Output':'true', 'Neon-Array-Mode':'false'},
-    followRedirects: false,
-    muteHttpExceptions: true
-  });
-  if (result.getResponseCode() !== 200) throw new Error('PostgreSQL read unavailable');
-  var data = JSON.parse(result.getContentText());
-  if (!Array.isArray(data.rows)) throw new Error('Invalid PostgreSQL response');
-  return data.rows;
+  var result, success = false;
+  try {
+    result = UrlFetchApp.fetch('https://' + TODAY_POSTGRES_HOST_ + '/sql', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({query:query, params:params}),
+      headers: {'Neon-Connection-String':connection, 'Neon-Raw-Text-Output':'true', 'Neon-Array-Mode':'false'},
+      followRedirects: false,
+      muteHttpExceptions: true
+    });
+    if (result.getResponseCode() !== 200) throw new Error('PostgreSQL read unavailable');
+    var data = JSON.parse(result.getContentText());
+    if (!Array.isArray(data.rows)) throw new Error('Invalid PostgreSQL response');
+    success = true;
+    return data.rows;
+  } finally {
+    if (typeof neonTransferRecord_ === 'function') {
+      try { neonTransferRecord_(role,result,success); } catch (_) { /* Best effort. */ }
+    }
+  }
 }
 
 function todayPostgresVersions_(properties) {
@@ -81,13 +89,13 @@ function projectPostgresToday_(values, operations, day, startedAt) {
   return {day:day, capturedAt:startedAt, bookings:bookings, operations:projectedOperations};
 }
 
-function getTodayPostgres_() {
+function getTodayPostgres_(request) {
   var properties = PropertiesService.getScriptProperties();
   var password = properties.getProperty('PALZ_TODAY_POSTGRES_PASSWORD') || '';
   var fallback = {result:'success', source:'sheets'};
   try {
     var store = typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
-    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings','operations'],care:[]},bookingRecordToday_) : bookingRecordUnavailable_();
+    if (store) return store.mode === 'postgres' ? bookingRecordRead_(store,{records:['bookings','operations'],care:[]},bookingRecordToday_,{action:'get_today_postgres',knownTodayVersion:request && request.knownTodayVersion}) : bookingRecordUnavailable_();
     // The full records store has its own configuration and verified fallback.
     // The retired Today cache credentials only apply to the standalone cache.
     if (properties.getProperty('PALZ_TODAY_POSTGRES_ENABLED') !== 'true' || !/^[a-f0-9]{64}$/.test(password)) return fallback;

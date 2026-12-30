@@ -81,8 +81,8 @@ function bookingRecordSource_(tables) {
 
 // A failed transport may use a verified backup. A malformed or inconsistent
 // journal must fail closed even if an older backup is available.
-function bookingRecordQuery_(sql,params) {
-  try { return bookingPgQuery_(sql,params); }
+function bookingRecordQuery_(sql,params,metadataOnly) {
+  try { return bookingPgQuery_(sql,params,metadataOnly); }
   catch (_) {
     var error = new Error('PostgreSQL record read unavailable.');
     error.backupEligible = true;
@@ -501,7 +501,18 @@ function bookingRecordScope_(scope) {
   return {records:['bookings','pets','operations'],care:scope ? ['care','intake','legacy'] : []};
 }
 
-function bookingRecordSnapshot_(store,scope,backup) {
+// Read just the two latest identities. No encrypted payload or key is needed.
+function todayRecordHeads_(store) {
+  var rows = bookingRecordQuery_(
+    "SELECT DISTINCT ON (split_part(mutation_id,'_',2)) mutation_id FROM palz_booking_writes.revisions "+
+    "WHERE epoch=$1 AND split_part(mutation_id,'_',2) IN ('bookings','operations') "+
+    "ORDER BY split_part(mutation_id,'_',2),seq DESC",[store.epoch],true);
+  if (rows.length !== 2 || !rows[0].mutation_id.startsWith('grid_bookings_') ||
+      !rows[1].mutation_id.startsWith('grid_operations_')) throw Error('Missing Today record revision.');
+  return rows.map(function(row){return row.mutation_id;});
+}
+
+function bookingRecordSnapshot_(store,scope,backup,includeHeads) {
   var grids = {}, targets = {};
   var latest = backup || !scope.records.length ? null : bookingRecordLatest_(store,scope.records);
   var tables = backup ? bookingRecordTables_() : null;
@@ -551,7 +562,9 @@ function bookingRecordSnapshot_(store,scope,backup) {
       });
     }
   }
-  return {grids:grids,targets:targets};
+  var snapshot = {grids:grids,targets:targets};
+  if (includeHeads && latest) snapshot.heads = [latest.bookings.id,latest.operations.id];
+  return snapshot;
 }
 
 function bookingRecordViewFor_(store,includeCare,snapshot) {
@@ -647,11 +660,27 @@ function bookingRecordRead_(store,includeCare,build,request) {
   var records = bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch);
   var care = scope.care.length ? carePgSettings_('records') : null;
   var details = care && bookingRecordProofState_(props,care.key,care.epoch);
+  var today = request && request.action === 'get_today_postgres';
+  var day = today && todayPostgresToday_();
+  function versionForToday(heads) {
+    return canonicalStayMutationPayloadV11225_([day,baseline,heads]).replace(/=+$/,'');
+  }
   var snapshot;
   if (outage) {
     snapshot = bookingRecordSnapshot_(store,scope,true);
     backup = true;
-  } else try { snapshot = bookingRecordSnapshot_(store,scope,false); }
+  } else try {
+    if (today && typeof request.knownTodayVersion === 'string' &&
+        /^[A-Za-z0-9_-]{43}$/.test(request.knownTodayVersion)) {
+      var marker = versionForToday(todayRecordHeads_(store));
+      if (baseline !== version() || day !== todayPostgresToday_()) throw Error('Today changed during verification.');
+      if (marker === request.knownTodayVersion) {
+        return {result:'success',source:'postgres',verified:true,unchanged:true,
+          todayVersion:marker,capturedAt:Date.now()};
+      }
+    }
+    snapshot = bookingRecordSnapshot_(store,scope,false,today);
+  }
   catch (error) {
     // Only the exact generation verified against PostgreSQL is eligible.
     if (!error.backupEligible) throw error;
@@ -705,6 +734,9 @@ function bookingRecordRead_(store,includeCare,build,request) {
       }
     }
     if (result && result.result === 'success') {
+      if (today && !backup && result.payload && result.payload.day === day && day === todayPostgresToday_()) {
+        result.todayVersion = versionForToday(snapshot.heads);
+      }
       result.source = backup ? 'sheets' : 'postgres';
       result.verified = true;
       result.capturedAt = Date.now();
