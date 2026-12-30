@@ -81,7 +81,7 @@ test('disabled, stale, broken, incomplete, or raced reads fall back without publ
 
 test('Calendar accepts only current PostgreSQL or verified Sheets snapshots', async () => {
   let response;
-  const slice = frontend.slice(frontend.indexOf('    async function readCalendarSnapshot()'),frontend.indexOf('    let calendarRefreshCount'));
+  const slice = frontend.slice(frontend.indexOf('    async function readCalendarSnapshot('),frontend.indexOf('    let calendarRefreshCount'));
   const ctx = vm.createContext({
     window:{WaffleCsv},
     queryAppsScript: async payload => {
@@ -90,7 +90,8 @@ test('Calendar accepts only current PostgreSQL or verified Sheets snapshots', as
       return response;
     }
   });
-  vm.runInContext(slice, ctx);
+  const helper = frontend.slice(frontend.indexOf('const bookingViewSnapshots ='),frontend.indexOf('const bookingReadNotices ='));
+  vm.runInContext(helper + slice, ctx);
   const snapshot = {result:'success',capturedAt:Date.now(),csv,potentialStays};
   for (response of [null, fallback, {...snapshot,source:'sheets'}, {...snapshot,source:'postgres',csv:'wrong,header'}]) {
     await assert.rejects(ctx.readCalendarBookingCsv());
@@ -101,4 +102,23 @@ test('Calendar accepts only current PostgreSQL or verified Sheets snapshots', as
     assert.deepEqual(plain(await ctx.readCalendarBookingCsv()),{source,csv});
     assert.deepEqual(plain(await ctx.readCalendarPotentialWithFallback()),{result:'success',source,records:potentialStays});
   }
+});
+
+test('Calendar shares a verified snapshot across booking and potential reads and retries a mismatched marker', async()=>{
+  const calls=[];
+  let marker='calendar-sample';
+  const ctx=vm.createContext({window:{WaffleCsv},queryAppsScript:async request=>{
+    calls.push(request);
+    const status={result:'success',source:'postgres',verified:true,capturedAt:Date.now(),recordVersion:marker};
+    return request.knownRecordVersion ? {...status,unchanged:true} : {...status,csv,potentialStays};
+  }});
+  vm.runInContext(frontend.slice(frontend.indexOf('const bookingViewSnapshots ='),frontend.indexOf('const bookingReadNotices ='))+
+    frontend.slice(frontend.indexOf('    async function readCalendarSnapshot('),frontend.indexOf('    let calendarRefreshCount')),ctx);
+  await ctx.readCalendarBookingCsv();
+  assert.deepEqual(plain((await ctx.readCalendarPotentialWithFallback()).records),potentialStays);
+  assert.equal(calls[1].knownRecordVersion,marker);
+  marker='changed';
+  assert.equal((await ctx.readCalendarBookingCsv()).csv,csv);
+  assert.equal(calls.length,4);
+  assert.equal(calls[3].knownRecordVersion,undefined);
 });
