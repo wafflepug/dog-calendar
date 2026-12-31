@@ -285,6 +285,11 @@ function outageMaintenance_() {
     try { carePgRecoverPending_(scope); }
     catch (_) { console.warn('Care recovery deferred for '+scope+'.'); }
   });
+  if (props.getProperty('PALZ_BOOKING_RECORDS_STORAGE_PENDING') ||
+      props.getProperty('PALZ_BOOKING_RECORDS_STORAGE_RECEIPT_PENDING')) {
+    try { recoverLiveBookingRecordsPostgres(true); }
+    catch (_) { console.warn('Booking recovery deferred for verification.'); }
+  }
   if (props.getProperty(STAY_OP_OUTAGE_)) {
     try { reconcileLiveStayOperationsOutage(); }
     catch (_) { console.warn('Stay reconciliation deferred.'); }
