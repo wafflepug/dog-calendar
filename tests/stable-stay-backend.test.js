@@ -1502,6 +1502,26 @@ const meetDelete = {action:'delete',clientMutationId:'meet-delete',originalDogNa
   assert.ok(bookings.rows[1][3] instanceof Date);
   assert.equal(bookings.rows[1][4]-bookings.rows[1][3],23*3600000);
   const originalStart = bookings.rows[1][3].getTime();
+  vm.runInContext(fs.readFileSync('apps-script/OutageMirrors.js','utf8'),ctx);
+  ctx.OUTAGE_MIRRORS_=[];
+  ctx.STAY_OP_OUTAGE_='sample-outage';
+  ctx.console.warn=()=>{};
+  vm.runInContext(code.slice(code.indexOf('var INTAKE_HEADERS_'),code.indexOf('function getIntakeSubmissionReceiptsSheet_'))+
+    code.slice(code.indexOf('function migrateIntakeIdentitiesForGuest_'),code.indexOf('var INTAKE_SUBMISSION_RECEIPT_HEADERS_'))+
+    code.slice(code.indexOf('function intakeSubmissionTokenHash_'),code.indexOf('function findIntakeSubmissionReceiptsForToken_'))+
+    code.slice(code.indexOf('function intakeRowToObject_'),code.indexOf('function findIntakeRecordByStableStayId_'))+
+    code.slice(code.indexOf('function findIntakeRecordByToken_'),code.indexOf('function findIntakeRecordByStayKey_'))+
+    code.slice(code.indexOf('function intakeBookingRowByStableIds_'),code.indexOf('function findIntakeBookingRow_')),ctx);
+  ctx.normalizeIntakeDateValue_=ctx.normalizeDateValue_;
+  const intake=h.ss.insertSheet('Dog_Intake_Records');
+  intake.appendRow(ctx.INTAKE_HEADERS_);
+  const linked=Array(20).fill('');
+  linked[4]='sample-original-token'; linked[5]='milo|2026-10-04|2026-10-05'; linked[7]='Milo';
+  linked[9]='2026-10-04'; linked[10]='2026-10-05'; linked[18]=stayA; linked[19]=created.dogId;
+  intake.appendRow(linked);
+  ctx.getIntakeSheet_=()=>intake;
+  ctx.getLegacyIntakeSheet_=()=>h.ss.insertSheet('Legacy');
+
   const extend = {action:'update_boarding_dates',clientMutationId:'date-extend',stayId:stayA,
     dogId:created.dogId,startDate:'2026-10-04',endDate:'2026-11-09'};
   const project = ctx.bookingRecordProject_;
@@ -1509,7 +1529,29 @@ const meetDelete = {action:'delete',clientMutationId:'meet-delete',originalDogNa
   assert.throws(()=>save(extend),/pending/);
   ctx.bookingRecordProject_ = project;
   const committedCount = journal.length;
+  intake.rows[1][4]='sample-replaced-token';
+  ctx.outageMaintenance_();
+  assert.equal(ctx.normalizeDateValue_(bookings.rows[1][4]),'2026-10-05');
+  assert.ok(props.has('PALZ_BOOKING_RECORDS_STORAGE_PENDING'));
+  intake.rows[1][4]='sample-original-token';
   assert.throws(()=>save({...extend,endDate:'2026-11-10'}),/retry ID/);
+  const migrate=ctx.migrateIntakeIdentitiesForGuest_;
+  ctx.migrateIntakeIdentitiesForGuest_=()=>{throw Error('Interrupted intake update');};
+  ctx.outageMaintenance_();
+  ctx.migrateIntakeIdentitiesForGuest_=migrate;
+  const pendingKey='PALZ_BOOKING_RECORDS_STORAGE_RECEIPT_PENDING';
+  intake.rows[1][4]='sample-replaced-token';
+  ctx.outageMaintenance_();
+  assert.equal(props.get(pendingKey),extend.clientMutationId);
+  assert.equal(intake.rows[1][4],'sample-replaced-token');
+  intake.rows[1][4]='sample-original-token';
+  ctx.outageMaintenance_();
+  ctx.outageMaintenance_();
+  assert.equal(props.has(pendingKey),false);
+  assert.equal(intake.rows[1][4],'sample-original-token');
+  assert.equal(intake.rows[1][5],'milo|2026-10-04|2026-11-09');
+  assert.equal(intake.rows[1][18],stayA);
+  assert.equal(intake.rows[1][19],created.dogId);
   assert.equal(save(extend).duplicate,true);
   assert.equal(bookings.rows[1][3].getTime(),originalStart);
   assert.equal(ctx.normalizeDateValue_(bookings.rows[1][4]),'2026-11-09');

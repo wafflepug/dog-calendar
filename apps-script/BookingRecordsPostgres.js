@@ -208,7 +208,7 @@ function bookingRecordProject_(sheet,plan) {
 
 // Called under the writer lock, before looking up a row or replaying a receipt.
 // A missing commit, an unapplied commit and a lost acknowledgement are distinct.
-function bookingRecordRecoverPending_(props,store) {
+function bookingRecordRecoverPending_(props,store,scheduled) {
   var key = BOOKING_RECORDS_KEY_+'_PENDING', raw = props.getProperty(key);
   if (!raw) return null;
   var pending = JSON.parse(raw);
@@ -235,11 +235,18 @@ function bookingRecordRecoverPending_(props,store) {
         op.row > plan.grid.length + (op.type === 'delete' ? 1 : 0)) {
       throw new Error('The pending booking revision conflicts with the saved operation.');
     }
+    if (pending.receipt) {
+      var original = bookingRecordReceiptPlan_(pending.mutationId);
+      if (original.plan.action === 'update_boarding_dates') {
+        bookingRecordVerifyIntake_(sheet,original.plan,original.receipt,false,true);
+      }
+    }
     bookingRecordValidate_(pending.kind,plan.grid);
     bookingRecordProject_(sheet,plan);
   } else if (plan.id !== pending.prior || plan.fingerprint !== pending.before) {
     throw new Error('The pending booking revision has an unexpected predecessor.');
   }
+  if (scheduled && !committed) throw Error('Booking commit is unconfirmed. Writes remain paused.');
   bookingRecordCompare_(store,tables);
   var verified = {};
   Object.keys(latest).forEach(function(kind){verified[kind] = latest[kind].grid;});
@@ -260,9 +267,32 @@ function bookingRecordRecoverPending_(props,store) {
 
 // The grid checkpoint is only one part of an appointment or stay save.
 // Reuse the original journal and receipt to finish linked records exactly once.
-function bookingRecordFinishReceipt_(props) {
-  var key = BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING', id = props.getProperty(key);
-  if (!id) return;
+function bookingRecordVerifyIntake_(sheet,plan,receipt,finished,beforeProjection) {
+  if (!['create_boarding','update_boarding_dates','confirm_potential','update_potential'].includes(plan.action)) return;
+  var row = findStayRowByIdV11225_(sheet,plan.stayId);
+  if (row < 2) throw Error('The original booking is missing.');
+  var current = auditBookingSnapshotFromSheetRow_(sheet,row);
+  var datesMatch = normalizeDateValue_(current.startDate) === plan.dates[0] && normalizeDateValue_(current.endDate) === plan.dates[1];
+  var originalDates = beforeProjection && current.startDate === plan.snapshot.start && current.endDate === plan.snapshot.end;
+  if (current.stayId !== plan.stayId || String(current.dogId || '') !== plan.snapshot.dogId || (!datesMatch && !originalDates)) {
+    throw Error('The original booking identity or dates changed. Writes remain paused.');
+  }
+  var expected = plan.snapshot.intakeProof;
+  var result = JSON.parse(receipt.responseJson || '{}');
+  if (finished && plan.action === 'create_boarding' && result.intake && result.intake.token) {
+    expected = intakeSubmissionTokenHash_(result.intake.token);
+  }
+  var name = PropertiesService.getScriptProperties().getProperty('INTAKE_SHEET_NAME') || 'Dog_Intake_Records';
+  var intake = sheet.getParent().getSheetByName(name.trim());
+  if (!expected && (!intake || !intake.getLastRow()) && !(finished && plan.action === 'create_boarding')) return;
+  var prior = !finished && result.recoveryPlan && result.recoveryPlan.before;
+  var actual = guestPgCheckLinks_(sheet,current,prior);
+  if ((expected !== undefined && expected !== actual) || (finished && plan.action === 'create_boarding' && !actual)) {
+    throw Error('The original intake link did not verify. Writes remain paused.');
+  }
+}
+
+function bookingRecordReceiptPlan_(id) {
   var receipts = stayMutationReceiptSheetV11225_();
   var receipt = bookingPgReadReceipt_(receipts,id);
   if (!receipt) throw new Error('The original booking receipt is missing. Writes remain paused.');
@@ -270,10 +300,20 @@ function bookingRecordFinishReceipt_(props) {
   if (store.mode !== 'postgres' || (receipt.state === 'pending' && bookingPgEpochForReceipt_(receipt) !== store.epoch)) {
     throw new Error('The pending booking receipt belongs to a different checkpoint.');
   }
-  var plan = bookingPgRead_(store,receipt.id)[0], sheet = getTargetSheet_();
+  var plan = bookingPgRead_(store,receipt.id)[0];
   if (!plan || plan.action !== receipt.action || plan.stayId !== receipt.stayId || plan.digest !== receipt.digest) {
     throw new Error('The original booking receipt could not be verified.');
   }
+  return {receipts:receipts,receipt:receipt,plan:plan};
+}
+
+function bookingRecordFinishReceipt_(props) {
+  var key = BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING', id = props.getProperty(key);
+  if (!id) return;
+  var original = bookingRecordReceiptPlan_(id);
+  var receipts = original.receipts, receipt = original.receipt, plan = original.plan, sheet = getTargetSheet_();
+  bookingRecordCompare_(bookingRecordsStore_(),bookingRecordTables_());
+  bookingRecordVerifyIntake_(sheet,plan,receipt,false);
   if (receipt.state === 'pending') {
     bookingRecordFinishingReceipt_ = true;
     try {
@@ -287,6 +327,7 @@ function bookingRecordFinishReceipt_(props) {
     SpreadsheetApp.flush();
     receipt = bookingPgReadReceipt_(receipts,id);
   }
+  bookingRecordVerifyIntake_(sheet,plan,receipt,true);
   if (!bookingPgVerifyReceipt_(receipt,plan)) throw new Error('The recovered booking receipt did not verify.');
   bookingRecordCompare_(bookingRecordsStore_(),bookingRecordTables_());
   props.deleteProperty(key);
@@ -305,11 +346,11 @@ function bookingRecordResumeBeforeMutation_(id) {
   return true;
 }
 
-function recoverLiveBookingRecordsPostgres() {
+function recoverLiveBookingRecordsPostgres(scheduled) {
   return bookingPgOwnerLock_(function(props) {
     var store = bookingRecordsStore_();
     if (!store || store.mode !== 'postgres') throw new Error('PostgreSQL booking records are inactive.');
-    var recovery = bookingRecordRecoverPending_(props,store);
+    var recovery = bookingRecordRecoverPending_(props,store,scheduled === true);
     var receipt = bookingRecordFinishReceipt_(props);
     return {mode:store.mode,recovered:recovery !== null || !!receipt,verified:bookingRecordCompare_(store,bookingRecordTables_())};
   });

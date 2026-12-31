@@ -213,6 +213,7 @@ function bookingPgConfirm_(store,sheet,row,stayId,data,changes) {
   });
   var plan = bookingPgRecord_(store,sheet,'confirm_potential',stayId,String(data.clientMutationId || ''),dates,{
     marker:String(before[cols.mutationId-1] || ''),priorDogId:priorDogId,dogId:dogId,
+    intakeProof:bookingPgIntakeProof_(sheet,row),
     before:bookingPgConfirmationCells_(before),after:expectedCells,changes:changes
   });
   bookingPgProject_(sheet,plan);
@@ -229,6 +230,12 @@ function bookingPgCreate_(sheet,cells,stayId,id,dogId,requestSource) {
     [cells[3],cells[4]],{cells:cells,dogId:dogId}));
 }
 
+function bookingPgIntakeProof_(sheet,row) {
+  var name = PropertiesService.getScriptProperties().getProperty('INTAKE_SHEET_NAME') || 'Dog_Intake_Records';
+  var intake = sheet.getParent().getSheetByName(name.trim());
+  return intake && intake.getLastRow() ? guestPgCheckLinks_(sheet,auditBookingSnapshotFromSheetRow_(sheet,row)) : '';
+}
+
 function bookingPgDatePlan_(sheet,row,stayId,data,start,end) {
   var store = bookingPgStore_();
   if (store.mode === 'sheets') return null;
@@ -241,6 +248,7 @@ function bookingPgDatePlan_(sheet,row,stayId,data,start,end) {
     throw new Error('The stay dates changed. Refresh before editing them.');
   }
   return bookingPgRecord_(store,sheet,'update_boarding_dates',stayId,String(data.clientMutationId || ''),[start,end],{
+    intakeProof:bookingPgIntakeProof_(sheet,row),
     marker:String(current[cols.mutationId-1] || ''), dogName:String(current[1] || ''),type:String(current[11] || ''),
     start:beforeStart,end:beforeEnd,
     dogId:v108DogIdentityAt_(rows,row-1).dogId
@@ -620,6 +628,7 @@ function potentialLifecycleWrite_(sheet,data,row,changes) {
   }
   var snapshot = {before:before,after:remove ? null : after,type:String(target[11]),
     dogId:create ? '' : String(auditBookingSnapshotFromSheetRow_(sheet,row).dogId || '')};
+  if (action === 'update_potential') snapshot.intakeProof = bookingPgIntakeProof_(sheet,row);
   return bookingPgProject_(sheet,bookingPgRecord_(store,sheet,action,stayId,id,dates,snapshot));
 }
 
