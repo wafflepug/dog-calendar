@@ -21,6 +21,7 @@
   let editorRevision = '';
   let showing = 'due', calendarMonth = '', isMaster = false, masterCsv;
   let sharedRecords = null, sharedKey = '', committing = false;
+  let failedCommit = null;
 
   function readLocal() {
     const records = JSON.parse(localStorage.getItem(storageKey) || '{}');
@@ -46,9 +47,13 @@
     if (committing) throw Error('A Sales update is already saving.');
     committing = true;
     try {
-      const changeId = crypto.randomUUID();
+      const sameChange = sharedRecords && failedCommit && failedCommit.entries === JSON.stringify(entries);
+      const changeId = sameChange ? failedCommit.changeId : crypto.randomUUID();
       if (sharedRecords) {
+        // Keep the original ID only in memory while the user retries this edit.
+        failedCommit = {entries:JSON.stringify(entries), changeId};
         sharedRecords = await sharedRequest('commit', {entries, changeId});
+        failedCommit = null;
       } else {
         const write = () => {
           const records = readLocal();
@@ -195,6 +200,7 @@
       if (committing) return;
       sharedRecords = null;
       sharedKey = '';
+      failedCommit = null;
       shareStatus.textContent = '';
       syncMode();
     };

@@ -418,6 +418,34 @@ test('Private Sales rejects an offline refund and a retry after recovery commits
   assert.deepEqual(JSON.parse(JSON.stringify(saved.payments)),[pay,refund]);
 });
 
+test('Sales retries the original batch after an interrupted insert and rejects competing edits',()=>{
+  const {ctx,props,history,sheet,commit,pay,refund,initial}=salesMigrationFixture();
+  ctx.cutoverLivePrivateSalesPostgres();
+  const request=commit(initial.revision,[pay,refund]);
+  const query=ctx.waffleNeonQuery_;
+  let original;
+  ctx.waffleNeonQuery_=(role,password,sql,args)=>{
+    if (sql.startsWith('INSERT')) {
+      original=args[2];
+      throw Error('Sample connection lost before insert');
+    }
+    return query(role,password,sql,args);
+  };
+  assert.throws(()=>ctx.privateSalesLedger_(request),/unavailable/);
+  ctx.waffleNeonQuery_=query;
+  assert.throws(()=>ctx.privateSalesLedger_(commit(initial.revision,[pay])),/paused/);
+  assert.throws(()=>ctx.privateSalesLedger_({...request,entries:commit(initial.revision,[pay]).entries}),/paused/);
+  assert.equal(sheet.getLastRow(),2);
+  assert.equal(history.length,1);
+  const saved=ctx.privateSalesLedger_(request).records[stayId];
+  assert.deepEqual(JSON.parse(original),[JSON.parse(history[1].row_data)]);
+  assert.equal(ctx.privateSalesLedger_(request).records[stayId].revision,saved.revision);
+  assert.equal(history.length,2);
+  assert.equal(sheet.getLastRow(),3);
+  assert.equal(JSON.parse(props.get(ctx.SALES_PG_STORE_)).pending,undefined);
+  assert.equal(ctx.verifyLivePrivateSalesPostgres().refunds,1);
+});
+
 test('private Sales verifies each historical payment and refund, recovers an interrupted save and rolls back once', () => {
   const {ctx,props,history,sheet,commit,pay,refund,initial} = salesMigrationFixture();
   assert.equal(ctx.verifyLivePrivateSalesPostgres().storage,'sheets');
