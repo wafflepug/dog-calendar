@@ -88,16 +88,40 @@ function salesPgSaveState_(store) {
   PropertiesService.getScriptProperties().setProperty(SALES_PG_STORE_,JSON.stringify(store));
 }
 
+// A private, temporary copy survives a closed tab. Only the verified ledger
+// is visible to readers. The script lock serialises staging and recovery.
+function salesPgStage_(book,changes) {
+  var name = 'Palz_Private_Sales_Pending';
+  var sheet = book.getSheetByName(name) || book.insertSheet(name);
+  if (sheet.getLastRow()) sheet.getRange(1,1,sheet.getLastRow(),1).clearContent();
+  sheet.getRange(1,1,changes.length,1).setValues(changes.map(function(row){return [JSON.stringify(row)];}));
+  SpreadsheetApp.flush();
+}
+
+function salesPgStagedRows_(book,rows,pending) {
+  var sheet = book.getSheetByName('Palz_Private_Sales_Pending');
+  var count = pending.count - rows.length;
+  if (!sheet || count < 1 || count > 200 || sheet.getLastRow() !== count) {
+    throw Error('Private Sales recovery copy is missing. Writes remain paused.');
+  }
+  var changes = sheet.getRange(1,1,count,1).getValues().map(function(cell){return JSON.parse(cell[0]);});
+  var expected = rows.concat(changes);
+  if (salesPgHash_(expected) !== pending.hash) throw Error('Private Sales recovery copy changed. Writes remain paused.');
+  salesPgVerify_(expected);
+  return changes;
+}
+
 function salesPgReconcile_(store,book,sheet,request) {
   var rows = salesPgRead_(store);
   var summary = salesPgVerify_(rows);
   var pending = store.pending;
   var committed = pending && rows.length === pending.count && salesPgHash_(rows) === pending.hash;
-  // Keep the pending proof until the exact batch is confirmed. Only the
-  // original request can retry when Neon still has the previous ledger.
+  // An authenticated read may resume the staged batch. A competing write
+  // must wait until the previous batch has been verified.
+  var recover = pending && !committed && pending.staged && request && request.operation === 'read';
   if (pending && !committed) {
-    if (!request || request.operation !== 'commit' || !pending.retry ||
-        pending.retry.digest !== salesPgHash_([request.changeId,request.entries]) ||
+    if ((!recover && (!request || request.operation !== 'commit' || !pending.retry ||
+        pending.retry.digest !== salesPgHash_([request.changeId,request.entries]))) ||
         rows.length !== store.count || salesPgHash_(rows) !== store.hash) {
       throw Error('Private Sales commit is unconfirmed. Retry the original change. Other writes remain paused.');
     }
@@ -110,6 +134,11 @@ function salesPgReconcile_(store,book,sheet,request) {
       salesPgHash_(projection) !== salesPgHash_(rows.slice(0,projection.length))) {
     throw Error('Competing private Sales edit. Existing rows preserved.');
   }
+  if (recover) {
+    var changes = salesPgStagedRows_(book,rows,pending);
+    salesPgInsert_(store.epoch,rows.length,changes);
+    return salesPgReconcile_(store,book,sheet);
+  }
   if (projection.length < rows.length) {
     privateSalesAppend_(book,sheet,rows.slice(projection.length).map(function(row) {
       return [row[0],row[1],row[2],new Date(row[3].date),row[4]];
@@ -119,6 +148,13 @@ function salesPgReconcile_(store,book,sheet,request) {
     throw Error('Private Sales readback failed. Writes are paused.');
   }
   if (committed) {
+    if (pending.staged) {
+      var staged = book.getSheetByName('Palz_Private_Sales_Pending');
+      if (staged && staged.getLastRow()) {
+        staged.getRange(1,1,staged.getLastRow(),1).clearContent();
+        SpreadsheetApp.flush();
+      }
+    }
     store.count = rows.length;
     store.hash = salesPgHash_(rows);
     delete store.pending;
@@ -143,11 +179,13 @@ function salesPgLedger_(request,book,sheet) {
       }
     } else {
       // Retain only the digest and generated metadata, never payment details.
-      store.pending = {count:expected.length,hash:hash,retry:{
+      salesPgStage_(book,changes);
+      store.pending = {count:expected.length,hash:hash,staged:true,retry:{
         digest:salesPgHash_([request.changeId,request.entries]),
         revisions:changes.map(function(row){return row[1];}),
         savedAt:changes[0][3].date
       }};
+      salesPgStagedRows_(book,rows,store.pending);
       salesPgSaveState_(store);
     }
     salesPgInsert_(store.epoch,rows.length,changes);

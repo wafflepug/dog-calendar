@@ -418,6 +418,42 @@ test('Private Sales rejects an offline refund and a retry after recovery commits
   assert.deepEqual(JSON.parse(JSON.stringify(saved.payments)),[pay,refund]);
 });
 
+test('Reopening Sales recovers a pending refund without the original browser request',()=>{
+  const {ctx,props,history,sheet,commit,pay,refund,initial}=salesMigrationFixture();
+  ctx.cutoverLivePrivateSalesPostgres();
+  const query=ctx.waffleNeonQuery_;
+  ctx.waffleNeonQuery_=(...args)=>{
+    if (args[2].startsWith('INSERT')) throw Error('Sample offline');
+    return query(...args);
+  };
+  assert.throws(()=>ctx.privateSalesLedger_(commit(initial.revision,[pay,refund])),/unavailable/);
+  ctx.waffleNeonQuery_=query;
+  const staged=ctx.palzPrivateWorkbook_().getSheetByName('Palz_Private_Sales_Pending');
+  const original=staged.getRange(1,1,1,1).getValues();
+  staged.getRange(1,1,1,1).setValues([[original[0][0].replace('2500','2400')]]);
+  assert.throws(()=>ctx.privateSalesLedger_({operation:'read'}),/copy changed/);
+  assert.equal(history.length,1);
+  staged.getRange(1,1,1,1).setValues(original);
+  const reopen=()=>ctx.privateSalesLedger_({operation:'read'}).records[stayId];
+  // The first recovery commits but loses its acknowledgement. The next
+  // unlock must project the committed rows without issuing another insert.
+  ctx.waffleNeonQuery_=(...args)=>{
+    const result=query(...args);
+    if (args[2].startsWith('INSERT')) throw Error('Lost response');
+    return result;
+  };
+  assert.throws(reopen,/unavailable/);
+  assert.equal(history.length,2);
+  ctx.waffleNeonQuery_=query;
+  const saved=reopen();
+  assert.equal(reopen().revision,saved.revision);
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.payments)),[pay,refund]);
+  assert.equal(history.length,2);
+  assert.equal(sheet.getLastRow(),3);
+  assert.equal(staged.getRange(1,1,1,1).getValues()[0][0],'');
+  assert.equal(JSON.parse(props.get(ctx.SALES_PG_STORE_)).pending,undefined);
+});
+
 test('Sales retries the original batch after an interrupted insert and rejects competing edits',()=>{
   const {ctx,props,history,sheet,commit,pay,refund,initial}=salesMigrationFixture();
   ctx.cutoverLivePrivateSalesPostgres();

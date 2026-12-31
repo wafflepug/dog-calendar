@@ -63,6 +63,56 @@ test('desktop and phone see the same shared balance and skip duplicate browser e
   } finally { await mobile.close(); }
 });
 
+test('Shared Sales unlock recovers after a refresh and after closing the tab',async ({browser,baseURL})=>{
+  const context=await browser.newContext({serviceWorkers:'block'});
+  let pending, saves=0;
+  let record={dogName:'Maple',startDate:'2026-11-24',endDate:'2026-11-26',dueDate:'2026-11-26',
+    channel:'direct',priceType:'fixed',rate:12500,total:12500,expenses:0,payments:[],bookkeepingNote:'',revision:'r1'};
+  try {
+    await context.route('https://docs.google.com/**',route=>route.fulfill({body:csv,contentType:'text/csv'}));
+    await context.route('https://script.google.com/**',async route=>{
+      const body=new URLSearchParams(route.request().postData() || '');
+      if (body.get('action') !== 'private_sales') return route.abort();
+      const request=JSON.parse(body.get('payloadJson'));
+      const headers={'Access-Control-Allow-Origin':'*'};
+      if (request.operation==='commit') {
+        pending=request.entries[0].record;
+        return route.fulfill({headers,json:{result:'error',error:'Sample offline'}});
+      }
+      if (pending) {
+        record={...pending,revision:'r'+(++saves+1)};
+        pending=null;
+      }
+      await route.fulfill({headers,json:{result:'success',records:{[stayId]:record}}});
+    });
+    let page=await context.newPage();
+    const unlock=async(amount)=>{
+      await page.getByRole('rowheader',{name:/Maple/}).waitFor();
+      await page.getByText('Shared Sales',{exact:true}).click();
+      await page.getByLabel('Owner access key').fill('a-fixture-owner-access-key-32-characters');
+      await page.getByRole('button',{name:'Unlock'}).click();
+      await expect(page.getByRole('row',{name:/Maple/})).toContainText('$'+amount);
+    };
+    await page.goto(baseURL+'/sales-master.html');
+    await unlock('125.00');
+    for (const amount of ['135.50','145.50']) {
+      await page.getByRole('button',{name:'Edit Maple'}).click();
+      const editor=page.getByRole('dialog',{name:'Manage a stay'});
+      await editor.getByLabel('Price (AUD)',{exact:true}).fill(amount);
+      await editor.getByRole('button',{name:'Save price'}).click();
+      await expect(editor).toContainText('Sample offline');
+      if (amount==='135.50') await page.reload();
+      else {
+        await page.close();
+        page=await context.newPage();
+        await page.goto(baseURL+'/sales-master.html');
+      }
+      await unlock(amount);
+    }
+    expect(saves).toBe(2);
+  } finally { await context.close(); }
+});
+
 test('Sales template can be edited in spreadsheet format and imported after preview', async ({page,baseURL}) => {
   await page.route('https://docs.google.com/**',route=>route.fulfill({body:csv,contentType:'text/csv'}));
   await page.route('https://script.google.com/**',route=>route.abort());
