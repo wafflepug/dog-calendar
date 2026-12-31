@@ -7307,6 +7307,110 @@ function intakeSubmissionReceiptMatchesIdentity_(receipt, identity) {
 }
 
 
+// Keep only proof of the final signed row, never the signature or answers.
+function intakeRecoveryKey_(receipt) {
+  return "intake_recovery_" + intakeSubmissionTokenHash_(receipt.tokenHash + ":" + receipt.submissionId);
+}
+
+function intakeCompletedRow_(completedValues,identity,answers,files) {
+  var bookingAfter = identity.booking;
+  completedValues[1] = new Date(files.updatedAt);
+  completedValues[2] = new Date(files.submittedAt);
+  completedValues[3] = "Complete";
+  completedValues[5] = makeGuestStayKey_(bookingAfter.dogName,bookingAfter.startDate,bookingAfter.endDate);
+  completedValues[6] = bookingAfter.bookingType || "Boarding";
+  completedValues[7] = bookingAfter.dogName || "";
+  completedValues[8] = bookingAfter.breed || "";
+  completedValues[9] = bookingAfter.startDate || "";
+  completedValues[10] = bookingAfter.endDate || "";
+  completedValues[11] = bookingAfter.ownerName || "";
+  completedValues[12] = bookingAfter.phone || "";
+  completedValues[13] = JSON.stringify(answers);
+  completedValues[14] = files.pdfFileId;
+  completedValues[15] = files.pdfUrl;
+  completedValues[16] = files.signatureFileId;
+  completedValues[17] = identity.bookingRow;
+  completedValues[18] = identity.stayId;
+  completedValues[19] = identity.dogId;
+  return completedValues;
+}
+
+function recoverIntakeReceipt_(key,answers) {
+  var props = PropertiesService.getScriptProperties();
+  var raw = props.getProperty(key);
+  if (!raw) return;
+  var proof = JSON.parse(raw);
+  var receipts = getIntakeSubmissionReceiptsSheet_();
+  var receipt = findIntakeSubmissionReceipt_(receipts, proof.tokenHash, proof.submissionId);
+  var sheet = getIntakeSheet_(), main = getTargetSheet_();
+  if (!receipt || receipt.digest !== proof.digest || intakeRecoveryKey_(receipt) !== key ||
+      !["Pending","Complete"].includes(receipt.state)) throw Error("Intake receipt changed.");
+  var row = sheet.getRange(proof.row,1,1,INTAKE_HEADERS_.length).getValues()[0];
+  var token = String(row[4] || "");
+  if (!token || intakeSubmissionTokenHash_(token) !== receipt.tokenHash) throw Error("Intake token changed.");
+  var record = findIntakeRecordByToken_(sheet,token);
+  var identity = intakeSubmissionCurrentIdentity_(main,main.getDataRange().getValues(),record);
+  if (!intakeSubmissionReceiptMatchesIdentity_(receipt,identity) || record.row !== proof.row ||
+      intakeSubmissionTokenHash_(JSON.stringify(identity.booking)) !== proof.bookingHash) {
+    throw Error("Intake booking identity changed.");
+  }
+  // If the form row never committed, only an identical signed resubmission
+  // can supply the answers. No new document or photo is generated.
+  if (receipt.state === "Pending" && intakeSubmissionTokenHash_(JSON.stringify(row)) === proof.beforeHash) {
+    if (!answers) return;
+    var replacement = intakeCompletedRow_(row.slice(),identity,answers,proof.files);
+    if (intakeSubmissionTokenHash_(JSON.stringify(replacement)) !== proof.rowHash) throw Error("Signed intake changed.");
+    carePgWrite_('intake',sheet,proof.row,replacement);
+    SpreadsheetApp.flush();
+    row = sheet.getRange(proof.row,1,1,INTAKE_HEADERS_.length).getValues()[0];
+  }
+  if (intakeSubmissionTokenHash_(JSON.stringify(row)) !== proof.rowHash || row[3] !== "Complete" ||
+      !row[14] || !row[15] || !row[16] || !row[2]) throw Error("Signed intake needs verification.");
+  if (row[18] !== identity.stayId ||
+      row[19] !== identity.dogId || row[17] !== identity.bookingRow ||
+      row[5] !== makeGuestStayKey_(identity.booking.dogName,identity.booking.startDate,identity.booking.endDate)) {
+    throw Error("Intake booking identity changed.");
+  }
+  if (receipt.state === "Pending") {
+    receipt.updatedAt = new Date();
+    receipt.state = "Complete";
+    receipt.bookingRow = identity.bookingRow;
+    receipt.dogName = identity.booking.dogName;
+    receipt.stayKey = row[5];
+    receipt.pdfFileId = row[14];
+    receipt.pdfUrl = row[15];
+    receipt.signatureFileId = row[16];
+    receipt.submittedAt = row[2];
+    receipt.profilePhotoStatus = proof.profilePhotoStatus;
+    writeIntakeSubmissionReceipt_(receipts,receipt);
+    SpreadsheetApp.flush();
+    receipt = findIntakeSubmissionReceipt_(receipts,proof.tokenHash,proof.submissionId);
+  }
+  if (!receipt || receipt.state !== "Complete" || receipt.pdfFileId !== row[14] ||
+      receipt.pdfUrl !== row[15] || receipt.signatureFileId !== row[16] ||
+      !intakeSubmissionReceiptMatchesIdentity_(receipt,identity)) throw Error("Intake receipt readback failed.");
+  props.deleteProperty(key);
+  return receipt;
+}
+
+function recoverPendingMedia_() {
+  var props = PropertiesService.getScriptProperties();
+  var all = props.getProperties();
+  Object.keys(all).forEach(function(key) {
+    var photo = key.indexOf("photo_upload_receipt_") === 0;
+    if (!photo && key.indexOf("intake_recovery_") !== 0) return;
+    try {
+      if (photo && JSON.parse(all[key]).state !== "attaching") return;
+      intakeSubmissionWithScriptLock_(function() {
+        if (!photo) return recoverIntakeReceipt_(key);
+        var id = key.slice("photo_upload_receipt_".length);
+        var receipt = getPhotoUploadReceiptRecord_(id);
+        if (receipt && receipt.state === "attaching") recoverProfilePhoto_(id,receipt);
+      });
+    } catch (_) { console.warn("Pending media needs verification."); }
+  });
+}
+
 function getIntakeSubmissionStatusForHtml(token, submissionId) {
   token = String(token || "").trim();
   submissionId = String(submissionId || "").trim();
@@ -7339,6 +7443,9 @@ function getIntakeSubmissionStatusForHtml(token, submissionId) {
     return { result: "success", state: intakeSubmissionReceiptMatchesIdentity_(pending, identity) ? "pending-other" : "identity-conflict" };
   }
   if (!intakeSubmissionReceiptMatchesIdentity_(receipt, identity)) return { result: "success", state: "identity-conflict" };
+  if (receipt.state === "Pending" && PropertiesService.getScriptProperties().getProperty(intakeRecoveryKey_(receipt))) {
+    receipt = intakeSubmissionWithScriptLock_(function() { return recoverIntakeReceipt_(intakeRecoveryKey_(receipt)); }) || receipt;
+  }
   if (receipt.state === "Complete") {
     if (!receipt.digest || !receipt.submittedAt || !receipt.pdfFileId || !receipt.pdfUrl || !receipt.signatureFileId) {
       return { result: "success", state: "identity-conflict" };
@@ -13404,7 +13511,8 @@ function processIntakeSubmissionLocked_(prepared) {
         if ((prior.stayId && prior.stayId !== identity.stayId) || (prior.dogId && prior.dogId !== identity.dogId)) {
           throw new Error("This pending submission no longer matches its exact booking identity. No save was repeated.");
         }
-        return { replay: "pending", receipt: prior };
+        var recovered = recoverIntakeReceipt_(intakeRecoveryKey_(prior),answers);
+        return recovered ? { replay: "complete", receipt: recovered } : { replay: "pending", receipt: prior };
       }
       if (!intakeSubmissionReceiptMatchesIdentity_(prior, identity)) {
         throw new Error("This intake submission no longer matches its exact booking identity. No save was repeated.");
@@ -13567,26 +13675,20 @@ function processIntakeSubmissionLocked_(prepared) {
     if (answers.dropOffTime || answers.pickUpTime) saveIntakeHandoverTimes_(current, answers,reservation.handoverRevision);
     var row = currentIntake.row;
     var completedValues = getIntakeSheet_().getRange(row, 1, 1, INTAKE_HEADERS_.length).getValues()[0];
-    completedValues[1] = new Date();
-    completedValues[2] = submittedAt;
-    completedValues[3] = "Complete";
-    completedValues[5] = newStayKey;
-    completedValues[6] = bookingAfter.bookingType || "Boarding";
-    completedValues[7] = bookingAfter.dogName || "";
-    completedValues[8] = bookingAfter.breed || "";
-    completedValues[9] = bookingAfter.startDate || "";
-    completedValues[10] = bookingAfter.endDate || "";
-    completedValues[11] = bookingAfter.ownerName || "";
-    completedValues[12] = bookingAfter.phone || "";
-    completedValues[13] = JSON.stringify(answers);
-    completedValues[14] = pdfFileId;
-    completedValues[15] = pdfUrl;
-    completedValues[16] = signatureFileId;
-    completedValues[17] = bookingRow;
-    completedValues[18] = mutationStayId;
-    completedValues[19] = identity.dogId;
+    var beforeHash = intakeSubmissionTokenHash_(JSON.stringify(completedValues));
+    var files = {updatedAt:new Date(),submittedAt:submittedAt,pdfFileId:pdfFileId,pdfUrl:pdfUrl,signatureFileId:signatureFileId};
+    completedValues = intakeCompletedRow_(completedValues,current,answers,files);
     var completedSheet = getIntakeSheet_();
     phoneTextCell_(completedSheet, row, 13);
+    var recoveryKey = intakeRecoveryKey_(receipt);
+    var recoveryProps = PropertiesService.getScriptProperties();
+    recoveryProps.setProperty(recoveryKey,JSON.stringify({
+      tokenHash:receipt.tokenHash,submissionId:submissionId,digest:submissionDigest,row:row,
+      beforeHash:beforeHash,files:files,
+      rowHash:intakeSubmissionTokenHash_(JSON.stringify(completedValues)),
+      bookingHash:intakeSubmissionTokenHash_(JSON.stringify(current.booking)),
+      profilePhotoStatus:receipt.profilePhotoStatus || ""
+    }));
     carePgWrite_('intake',completedSheet,row,completedValues);
 
     receipt.updatedAt = new Date();
@@ -13602,6 +13704,7 @@ function processIntakeSubmissionLocked_(prepared) {
     receipt.submittedAt = submittedAt;
     writeIntakeSubmissionReceipt_(receiptSheet, receipt);
     SpreadsheetApp.flush();
+    recoveryProps.deleteProperty(recoveryKey);
     return receipt;
   }, "Another update is being saved. The intake remains pending for manual review.");
 
@@ -16099,7 +16202,8 @@ function uploadBelongingsPhotoLocked_(data) {
         (data.endDate && belongingsPhotoDateKey_(identity[3]) !== belongingsPhotoDateKey_(data.endDate))) {
       throw new Error("The selected stay identity changed. Refresh the stay and try again.");
     }
-    row = assertCareRecordWriteIdentity_(sheet, data).row;
+    var verifiedPhoto = assertCareRecordWriteIdentity_(sheet, data);
+    row = verifiedPhoto.row;
 
     var photoType = String(data.photoType || "belongings").trim();
     var isDogProfile = photoType === "dogProfile";
@@ -16108,6 +16212,10 @@ function uploadBelongingsPhotoLocked_(data) {
     var receipt = clientUploadId ? getPhotoUploadReceiptRecord_(clientUploadId) : null;
     if (receipt) {
       if (receipt.stayKey !== stayKey || receipt.photoType !== photoType) throw new Error("Photo upload ID belongs to another stay or photo type.");
+      if (receipt.stayId && (receipt.stayId !== verifiedPhoto.identity.stayId || receipt.dogId !== verifiedPhoto.identity.dogId)) {
+        throw Error("Photo upload belongs to a different stay or dog.");
+      }
+      if (receipt.state === "attaching") receipt = recoverProfilePhoto_(clientUploadId,receipt);
       if (receipt.state === "saved") return { result: "success", row: row, stayKey: stayKey, photoType: photoType, photo: receipt.photo, idempotent: true };
       if (receipt.state === "expired") throw new Error("This photo upload receipt expired. Check the stay photos before creating a new upload.");
     }
@@ -16120,7 +16228,8 @@ function uploadBelongingsPhotoLocked_(data) {
     carePgCheckSubmission_(false);
     var uploadSuffix = clientUploadId ? "_upload_" + clientUploadId : "";
     if (clientUploadId && !receipt) {
-      receipt = { state: "creating", stayKey: stayKey, photoType: photoType, createdAt: Date.now() };
+      receipt = { state: "creating", stayKey: stayKey, photoType: photoType, createdAt: Date.now(),
+        stayId: verifiedPhoto.identity.stayId, dogId: verifiedPhoto.identity.dogId };
       setPhotoUploadReceipt_(clientUploadId, receipt);
     }
     var photo = saveBelongingsPhoto_({
@@ -16163,26 +16272,7 @@ function uploadBelongingsPhotoLocked_(data) {
 
     var media = {1:new Date()};
     if (isDogProfile) {
-      var dogPhotoGallery =
-        normalizeV108DogPhotoGallery_(
-          parseV108DogPhotoGalleryJson_(
-            sheet.getRange(row, 33).getValue()
-          ),
-          previousDogPhoto
-        );
-
-      var dogPhotoAlreadyAttached = clientUploadId && dogPhotoGallery.some(function(item) { return String(item.id) === String(photo.id); });
-      if (data.reposition && previousDogPhoto && previousDogPhoto.id) {
-        var replacedCurrent = false;
-        dogPhotoGallery = dogPhotoGallery.reduce(function(next, item) {
-          var sameSource = previousDogPhoto.sourcePhoto && item.sourcePhoto && String(item.sourcePhoto.id) === String(previousDogPhoto.sourcePhoto.id);
-          if (String(item.id || "") !== String(previousDogPhoto.id) && !sameSource) { next.push(item); return next; }
-          if (!replacedCurrent) { next.push(photo); replacedCurrent = true; }
-          return next;
-        }, []);
-        if (!replacedCurrent) dogPhotoGallery.push(photo);
-      } else if (!dogPhotoAlreadyAttached) dogPhotoGallery.push(photo);
-
+      var dogPhotoGallery = profileGalleryForUpload_(sheet,row,previousDogPhoto,photo,!!data.reposition);
       media[30] = JSON.stringify(photo);
       media[33] = JSON.stringify(dogPhotoGallery);
       // V10.6 deliberately retains previous dog profile images.
@@ -16196,6 +16286,16 @@ function uploadBelongingsPhotoLocked_(data) {
       media[24] = JSON.stringify(photos);
     }
 
+    if (isDogProfile && clientUploadId && verifiedPhoto.identity.stayId && verifiedPhoto.identity.dogId) {
+      receipt.state = "attaching";
+      receipt.stayId = verifiedPhoto.identity.stayId;
+      receipt.dogId = verifiedPhoto.identity.dogId;
+      receipt.photo = photo;
+      receipt.before = intakeSubmissionTokenHash_(JSON.stringify(sheet.getRange(row,30,1,4).getValues()[0]));
+      receipt.gallery = intakeSubmissionTokenHash_(media[33]);
+      receipt.reposition = !!data.reposition;
+      setPhotoUploadReceipt_(clientUploadId,receipt);
+    }
     carePgWrite_('care',sheet,row,media);
     SpreadsheetApp.flush();
 
@@ -16237,7 +16337,8 @@ function uploadBelongingsPhotoLocked_(data) {
       "directory"
     );
 
-    if (clientUploadId) setPhotoUploadReceipt_(clientUploadId, { state: "saved", stayKey: stayKey, photoType: photoType, photo: photo });
+    if (clientUploadId) setPhotoUploadReceipt_(clientUploadId, { state: "saved", stayKey: stayKey, photoType: photoType, photo: photo,
+      stayId:verifiedPhoto.identity.stayId, dogId:verifiedPhoto.identity.dogId });
 
     return {
       result: "success",
@@ -16276,7 +16377,7 @@ function getPhotoUploadReceiptRecord_(id) {
     return created && Date.now() - created > 24 * 60 * 60 * 1000 ? { state: "expired" } : null;
   }
   var value; try { value = JSON.parse(raw); } catch (_) { return { state: "expired" }; }
-  if (Date.now() - Number(value.createdAt || 0) > 24 * 60 * 60 * 1000) {
+  if (value.state !== "attaching" && Date.now() - Number(value.createdAt || 0) > 24 * 60 * 60 * 1000) {
     return { state: "expired" };
   }
   return value;
@@ -16284,17 +16385,76 @@ function getPhotoUploadReceiptRecord_(id) {
 function setPhotoUploadReceipt_(id, receipt) {
   var props = PropertiesService.getScriptProperties(), key = getPhotoUploadReceiptKey_(id);
   var all = props.getProperties(), prefix = "photo_upload_receipt_", keys = Object.keys(all).filter(function(k) { return k.indexOf(prefix) === 0; });
-  keys.forEach(function(k) { try { if (Date.now() - Number(JSON.parse(all[k]).createdAt || 0) > 24 * 60 * 60 * 1000) props.deleteProperty(k); } catch (_) { props.deleteProperty(k); } });
+  keys.forEach(function(k) { try { if (JSON.parse(all[k]).state !== "attaching" && Date.now() - Number(JSON.parse(all[k]).createdAt || 0) > 24 * 60 * 60 * 1000) props.deleteProperty(k); } catch (_) { props.deleteProperty(k); } });
   var active = Object.keys(props.getProperties()).filter(function(k) { return k.indexOf(prefix) === 0; });
   if (!props.getProperty(key) && active.length >= 450) throw new Error("Photo upload receipt storage is full. Please try again later.");
   receipt.createdAt = Date.now();
   props.setProperty(key, JSON.stringify(receipt));
 }
+function profileGalleryForUpload_(sheet,row,previousDogPhoto,photo,reposition) {
+  var dogPhotoGallery =
+    normalizeV108DogPhotoGallery_(
+      parseV108DogPhotoGalleryJson_(
+        sheet.getRange(row, 33).getValue()
+      ),
+      previousDogPhoto
+    );
+  var dogPhotoAlreadyAttached = dogPhotoGallery.some(function(item) { return String(item.id) === String(photo.id); });
+  if (reposition && previousDogPhoto && previousDogPhoto.id) {
+    var replacedCurrent = false;
+    dogPhotoGallery = dogPhotoGallery.reduce(function(next, item) {
+      var sameSource = previousDogPhoto.sourcePhoto && item.sourcePhoto && String(item.sourcePhoto.id) === String(previousDogPhoto.sourcePhoto.id);
+      if (String(item.id || "") !== String(previousDogPhoto.id) && !sameSource) { next.push(item); return next; }
+      if (!replacedCurrent) { next.push(photo); replacedCurrent = true; }
+      return next;
+    }, []);
+    if (!replacedCurrent) dogPhotoGallery.push(photo);
+  } else if (!dogPhotoAlreadyAttached) dogPhotoGallery.push(photo);
+  return dogPhotoGallery;
+}
+
+function recoverProfilePhoto_(id,receipt) {
+  var sheet = getBelongingsSheet_();
+  var resolved = resolveCareRecordIdentityForWrite_(sheet,receipt);
+  var row = resolved.row ? resolved.row.rowNumber : findBelongingsRow_(sheet,receipt.stayKey);
+  if (row < 2 || !receipt.stayId || !receipt.dogId || receipt.stayId !== resolved.identity.stayId ||
+      receipt.dogId !== resolved.identity.dogId || receipt.photoType !== "dogProfile" || !receipt.photo.id) {
+    throw Error("Profile photo identity changed.");
+  }
+  var values = sheet.getRange(row,30,1,4).getValues()[0];
+  if (intakeSubmissionTokenHash_(JSON.stringify(values)) === receipt.before) {
+    var gallery = JSON.stringify(profileGalleryForUpload_(sheet,row,parseDogPhotoJson_(values[0]),receipt.photo,receipt.reposition));
+    if (intakeSubmissionTokenHash_(gallery) !== receipt.gallery) throw Error("Profile gallery changed.");
+    carePgCheckSubmission_(false);
+    carePgWrite_('care',sheet,row,{1:new Date(),30:JSON.stringify(receipt.photo),33:gallery});
+    SpreadsheetApp.flush();
+    values = sheet.getRange(row,30,1,4).getValues()[0];
+  }
+  if (values[0] !== JSON.stringify(receipt.photo) || intakeSubmissionTokenHash_(String(values[3])) !== receipt.gallery) {
+    throw Error("Profile photo attachment needs verification.");
+  }
+  touchWaffleDataVersion_("directory");
+  delete receipt.before;
+  delete receipt.gallery;
+  delete receipt.reposition;
+  receipt.state = "saved";
+  setPhotoUploadReceipt_(id,receipt);
+  return receipt;
+}
+
 function getBelongingsPhotoUploadReceipt(data) {
   data = data || {};
   var receipt = getPhotoUploadReceiptRecord_(String(data.clientUploadId || ""));
   if (!receipt) return { state: "unknown" };
-  if (receipt.state === "saved" && (receipt.stayKey !== String(data.stayKey || "").trim() || receipt.photoType !== String(data.photoType || "belongings"))) return { state: "identity_mismatch" };
+  if (["saved","attaching"].includes(receipt.state) && (receipt.stayKey !== String(data.stayKey || "").trim() || receipt.photoType !== String(data.photoType || "belongings"))) return { state: "identity_mismatch" };
+  if (receipt.stayId && ((data.stayId && receipt.stayId !== data.stayId) ||
+      (data.dogId && receipt.dogId !== data.dogId))) return { state: "identity_mismatch" };
+  if (receipt.state === "attaching") {
+    receipt = intakeSubmissionWithScriptLock_(function() {
+      var latest = getPhotoUploadReceiptRecord_(data.clientUploadId);
+      return latest.state === "attaching" ? recoverProfilePhoto_(data.clientUploadId,latest) : latest;
+    });
+  }
   return receipt.state === "saved" ? { state: "saved", photo: receipt.photo } : { state: receipt.state };
 }
 
