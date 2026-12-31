@@ -7335,6 +7335,51 @@ function intakeCompletedRow_(completedValues,identity,answers,files) {
   return completedValues;
 }
 
+// The private owner workbook already enforces restricted Drive access.
+// Store only the answer JSON, never a signature, token or image. The proof
+// binds this exact cell to the submission and its expected final row.
+function intakeRecoveryStage_(proof,answers) {
+  var book = palzOwnerCareWorkbook_(true);
+  if (!book) return;
+  var name = "Palz_Intake_Recovery";
+  var sheet = book.getSheetByName(name);
+  if (!sheet) {
+    sheet = book.insertSheet(name);
+    sheet.appendRow(["Recovery ID","Signed answers"]);
+  }
+  if (JSON.stringify(sheet.getRange(1,1,1,2).getValues()[0]) !== '["Recovery ID","Signed answers"]') {
+    throw Error("Intake recovery worksheet needs review.");
+  }
+  var row = sheet.getLastRow()+1;
+  if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(),1);
+  var value = JSON.stringify(answers);
+  proof.stage = {book:book.getId(),sheet:sheet.getSheetId(),row:row,hash:intakeSubmissionTokenHash_(value)};
+  var range = sheet.getRange(row,1,1,2);
+  range.setValues([[proof.digest,value]]);
+  SpreadsheetApp.flush();
+  if (JSON.stringify(range.getValues()[0]) !== JSON.stringify([proof.digest,value])) {
+    throw Error("Intake recovery copy could not be verified.");
+  }
+}
+
+function intakeRecoveryAnswers_(proof,clear) {
+  var stage = proof.stage;
+  var book = palzOwnerCareWorkbook_(false);
+  var sheet = book && book.getSheetByName("Palz_Intake_Recovery");
+  if (!sheet || book.getId() !== stage.book || sheet.getSheetId() !== stage.sheet ||
+      !Number.isSafeInteger(stage.row) || stage.row < 2) throw Error("Intake recovery location changed.");
+  var range = sheet.getRange(stage.row,1,1,2);
+  var values = range.getValues()[0];
+  if (clear && !values[0] && !values[1]) return;
+  if (values[0] !== proof.digest || intakeSubmissionTokenHash_(String(values[1])) !== stage.hash) {
+    throw Error("Intake recovery copy changed.");
+  }
+  if (!clear) return JSON.parse(values[1]);
+  range.clearContent();
+  SpreadsheetApp.flush();
+  if (range.getValues()[0].some(Boolean)) throw Error("Intake recovery cleanup failed.");
+}
+
 function recoverIntakeReceipt_(key,answers) {
   var props = PropertiesService.getScriptProperties();
   var raw = props.getProperty(key);
@@ -7354,9 +7399,9 @@ function recoverIntakeReceipt_(key,answers) {
       intakeSubmissionTokenHash_(JSON.stringify(identity.booking)) !== proof.bookingHash) {
     throw Error("Intake booking identity changed.");
   }
-  // If the form row never committed, only an identical signed resubmission
-  // can supply the answers. No new document or photo is generated.
+  // Older checkpoints without an answer copy still accept the same signed retry.
   if (receipt.state === "Pending" && intakeSubmissionTokenHash_(JSON.stringify(row)) === proof.beforeHash) {
+    if (proof.stage) answers = intakeRecoveryAnswers_(proof,false);
     if (!answers) return;
     var replacement = intakeCompletedRow_(row.slice(),identity,answers,proof.files);
     if (intakeSubmissionTokenHash_(JSON.stringify(replacement)) !== proof.rowHash) throw Error("Signed intake changed.");
@@ -7386,9 +7431,11 @@ function recoverIntakeReceipt_(key,answers) {
     SpreadsheetApp.flush();
     receipt = findIntakeSubmissionReceipt_(receipts,proof.tokenHash,proof.submissionId);
   }
-  if (!receipt || receipt.state !== "Complete" || receipt.pdfFileId !== row[14] ||
+  if (!receipt || receipt.state !== "Complete" || receipt.digest !== proof.digest || !receipt.submittedAt ||
+      receipt.pdfFileId !== row[14] ||
       receipt.pdfUrl !== row[15] || receipt.signatureFileId !== row[16] ||
       !intakeSubmissionReceiptMatchesIdentity_(receipt,identity)) throw Error("Intake receipt readback failed.");
+  if (proof.stage) intakeRecoveryAnswers_(proof,true);
   props.deleteProperty(key);
   return receipt;
 }
@@ -13682,30 +13729,19 @@ function processIntakeSubmissionLocked_(prepared) {
     phoneTextCell_(completedSheet, row, 13);
     var recoveryKey = intakeRecoveryKey_(receipt);
     var recoveryProps = PropertiesService.getScriptProperties();
-    recoveryProps.setProperty(recoveryKey,JSON.stringify({
+    var proof = {
       tokenHash:receipt.tokenHash,submissionId:submissionId,digest:submissionDigest,row:row,
       beforeHash:beforeHash,files:files,
       rowHash:intakeSubmissionTokenHash_(JSON.stringify(completedValues)),
       bookingHash:intakeSubmissionTokenHash_(JSON.stringify(current.booking)),
       profilePhotoStatus:receipt.profilePhotoStatus || ""
-    }));
+    };
+    intakeRecoveryStage_(proof,answers);
+    recoveryProps.setProperty(recoveryKey,JSON.stringify(proof));
     carePgWrite_('intake',completedSheet,row,completedValues);
 
-    receipt.updatedAt = new Date();
-    receipt.state = "Complete";
-    receipt.stayId = mutationStayId;
-    receipt.dogId = identity.dogId;
-    receipt.bookingRow = bookingRow;
-    receipt.dogName = bookingAfter.dogName || "";
-    receipt.stayKey = newStayKey;
-    receipt.pdfFileId = pdfFileId;
-    receipt.pdfUrl = pdfUrl;
-    receipt.signatureFileId = signatureFileId;
-    receipt.submittedAt = submittedAt;
-    writeIntakeSubmissionReceipt_(receiptSheet, receipt);
-    SpreadsheetApp.flush();
-    recoveryProps.deleteProperty(recoveryKey);
-    return receipt;
+    // Use the same readback checks for the normal write and an interrupted one.
+    return recoverIntakeReceipt_(recoveryKey);
   }, "Another update is being saved. The intake remains pending for manual review.");
 
   var changedFields = auditObjectChangedFields_(bookingBefore, bookingAfter, auditBookingFieldLabels_());

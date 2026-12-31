@@ -21,6 +21,8 @@ function sheet(name, rows, parent, max = null, stats = null) {
     getName() { return name; },
     getParent() { return parent; },
     getLastRow() { return rows.length; },
+    getSheetId() { return name; },
+    getMaxRows() { return 1000; },
     getMaxColumns() { return maxColumns; },
     insertColumnsAfter(after, count) { maxColumns += count; rows.forEach(row => { for (let i = 0; i < count; i++) row.splice(after + i, 0, ''); }); },
     appendRow(row) { rows.push(row.slice()); },
@@ -30,6 +32,7 @@ function sheet(name, rows, parent, max = null, stats = null) {
     getRange(row, col, height = 1, width = 1) {
       return {
         getValues: () => { countRead(); return Array.from({ length: height }, (_, r) => Array.from({ length: width }, (_, c) => rows[row + r - 1]?.[col + c - 1] ?? '')); },
+        clearContent() { for (let i=0;i<width;i++) rows[row-1][col-1+i]=''; },
         setNumberFormat(format) { assert.equal(format, '@'); return this; },
         setValue(value) { if (!rows[row - 1]) rows[row - 1] = []; rows[row - 1][col - 1] = value; },
         setValues(values) { values.forEach((line, r) => line.forEach((value, c) => { if (!rows[row + r - 1]) rows[row + r - 1] = []; rows[row + r - 1][col + c - 1] = value; })); },
@@ -303,6 +306,13 @@ function setupIntakeSubmissionHarness(options = {}) {
     'cino|2026-11-01|2026-11-11', 'Potential Stay', 'Cino', 'Jack Russell', '2026-11-01', '2026-11-10', 'Owner One', '0400000000',
     JSON.stringify({ additionalInstructions: 'Blue harness.' }), '', '', '', 2, stayIdA, dogIdA]);
   h.context.getIntakeSheet_ = () => intake;
+  let staging;
+  const ownerBook = {
+    getId:()=> 'sample-private',
+    getSheetByName:name=>name==='Palz_Intake_Recovery' ? staging : null,
+    insertSheet:name=>{staging=sheet(name,[],ownerBook);return staging;}
+  };
+  h.context.palzOwnerCareWorkbook_=()=>options.legacy ? null : ownerBook;
   const counts = { flags: 0, profiles: 0, pdf: 0, audit: 0, touch: 0, push: 0 };
   Object.assign(h.context, {
     ensureStableStayIdV11225_: () => { assert.equal(h.lockStats.depth, 0, 'stable-ID helper runs outside the submission lock'); if (options.onStable) options.onStable(); return stayIdA; },
@@ -544,8 +554,53 @@ test('booking date changes during PDF work leave the receipt pending without sta
   assert.deepEqual(counts, { flags: 1, profiles: 1, pdf: 1, audit: 0, touch: 0, push: 0 });
 });
 
-test('An identical signed retry after PDF creation finishes the missing form row without regenerating files',()=>{
+test('Maintenance restores a missing intake row from the private copy without resubmission',()=>{
   const {h,token,counts,intake}=setupIntakeSubmissionHarness();
+  const ctx=h.context;
+  vm.runInContext(fs.readFileSync('apps-script/OutageMirrors.js','utf8'),ctx);
+  ctx.OUTAGE_MIRRORS_=[];
+  ctx.STAY_OP_OUTAGE_='sample-outage';
+  const payload=intakeSubmissionPayload(token,'submission-auto-recovery');
+  const write=ctx.carePgWrite_;
+  ctx.carePgWrite_=(kind,...args)=>{
+    if (kind==='intake') throw Error('Interrupted form row');
+    return write(kind,...args);
+  };
+  assert.throws(()=>ctx.processIntakeSubmission_(payload),/Interrupted form row/);
+  ctx.carePgWrite_=write;
+  const staged=ctx.palzOwnerCareWorkbook_().getSheetByName('Palz_Intake_Recovery');
+  const answers=staged.rows[1][1];
+  const properties=ctx.PropertiesService.getScriptProperties();
+  assert.ok(!JSON.stringify(properties.getProperties()).includes('Owner One'));
+  assert.ok(!answers.includes(token));
+  assert.ok(!answers.includes(payload.signatureData));
+  staged.rows[1][1]='{}';
+  ctx.outageMaintenance_();
+  assert.equal(h.receiptSheet.rows[1][5],'Pending');
+  staged.rows[1][1]=answers;
+  const original=intake.rows[1][13];
+  intake.rows[1][13]='competing changes';
+  ctx.outageMaintenance_();
+  assert.equal(intake.rows[1][13],'competing changes');
+  assert.equal(h.receiptSheet.rows[1][5],'Pending');
+  intake.rows[1][13]=original;
+  ctx.outageMaintenance_();
+  ctx.outageMaintenance_();
+  assert.equal(intake.rows[1][3],'Complete');
+  assert.equal(intake.rows[1][13],answers);
+  assert.equal(intake.rows[1][18],stayIdA);
+  assert.equal(intake.rows[1][19],dogIdA);
+  assert.equal(h.receiptSheet.rows[1][5],'Complete');
+  assert.equal(h.receiptSheet.rows[1][11],intake.rows[1][14]);
+  assert.equal(h.receiptSheet.rows[1][13],intake.rows[1][16]);
+  assert.equal(counts.pdf,1);
+  assert.equal(h.receiptSheet.rows.length,2);
+  assert.deepEqual(staged.rows[1],['','']);
+  assert.equal(Object.keys(properties.getProperties()).filter(key=>key.startsWith('intake_recovery_')).length,0);
+});
+
+test('An older checkpoint can still finish on an identical signed retry',()=>{
+  const {h,token,counts,intake}=setupIntakeSubmissionHarness({legacy:true});
   const ctx=h.context;
   const payload=intakeSubmissionPayload(token,'submission-id-form-retry');
   const write=ctx.carePgWrite_;
