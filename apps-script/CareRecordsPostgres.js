@@ -345,26 +345,58 @@ function carePgCutover_(scope) {
   });
 }
 
+// Recover only a committed row. An absent insert or a conflicting Sheet
+// remains fenced for review. Healthy checks need no database traffic.
+function carePgRecoverPending_(scope) {
+  return bookingPgOwnerLock_(function(props) {
+    var store = carePgSettings_(scope);
+    var key = store.key+'_PENDING', pending = props.getProperty(key);
+    if (!pending || store.mode !== 'postgres') return false;
+    var tables = carePgTables_(scope);
+    carePgVerifyProjection_(store,tables,pending);
+    if (scope === 'records' && typeof bookingRecordsStore_ === 'function') {
+      var booking = bookingRecordsStore_();
+      if (booking && booking.mode === 'postgres') {
+        var grids = {};
+        ['care','intake','legacy'].forEach(function(kind) {
+          if (tables[kind].sheet) grids[kind] = bookingRecordGrid_(tables[kind].sheet);
+        });
+        bookingRecordPublishProofs_(props,store.key,bookingRecordProofState_(props,store.key,store.epoch),grids);
+      }
+    }
+    if (props.getProperty(key) !== pending) throw Error('Care recovery changed during verification.');
+    props.deleteProperty(key);
+    return true;
+  });
+}
+
+function carePgVerifyProjection_(store,tables,pending) {
+  carePgCheckTables_(store,tables);
+  var saved = carePgSavedRows_(store,tables);
+  var plan = saved.find(function(entry){return entry.id === pending;});
+  if (plan) {
+    var sheet = tables[plan.kind].sheet;
+    carePgCheckTarget_(store,plan.kind,sheet);
+    carePgProjection_(sheet,plan);
+  } else if (pending && store.mode === 'postgres') {
+    throw Error('Care commit is unconfirmed. Edits remain paused.');
+  }
+  var proof = carePgProof_(saved);
+  if (JSON.stringify(proof) !== JSON.stringify(carePgProof_(carePgSnapshot_(tables))) ||
+      JSON.stringify(proof) !== JSON.stringify(carePgProof_(carePgSavedRows_(store,tables)))) {
+    throw Error('Care verification found competing edits. Writes remain paused.');
+  }
+  return proof;
+}
+
 function carePgRollback_(scope) {
   return bookingPgOwnerLock_(function(properties) {
     var store = carePgSettings_(scope);
     if (!store.epoch) return {mode:'sheets'};
     store.mode = 'rollback';
     properties.setProperty(store.key,JSON.stringify(store));
-    var tables = carePgTables_(scope), saved = carePgSavedRows_(store,tables);
-    carePgCheckTables_(store,tables);
-    var pendingKey = store.key+'_PENDING', pending = properties.getProperty(pendingKey);
-    var plan = saved.find(function(entry){return entry.id === pending;});
-    if (plan) {
-      var sheet = tables[plan.kind].sheet;
-      carePgCheckTarget_(store,plan.kind,sheet);
-      carePgProjection_(sheet,plan);
-    }
-    var proof = carePgProof_(saved);
-    if (JSON.stringify(proof) !== JSON.stringify(carePgProof_(carePgSnapshot_(tables))) ||
-        JSON.stringify(proof) !== JSON.stringify(carePgProof_(carePgSavedRows_(store,tables)))) {
-      throw new Error('Care rollback found competing edits. Writes remain paused.');
-    }
+    var tables = carePgTables_(scope), pendingKey = store.key+'_PENDING';
+    var proof = carePgVerifyProjection_(store,tables,properties.getProperty(pendingKey));
     properties.deleteProperty(pendingKey);
     properties.deleteProperty(store.key);
     var result = {mode:'sheets',verified:proof};

@@ -279,6 +279,12 @@ function outageSyncStatus_() {
 
 function outageMaintenance_() {
   var props = PropertiesService.getScriptProperties();
+  ['records','handover'].forEach(function(scope) {
+    var key = scope === 'records' ? 'PALZ_CARE_RECORDS_STORAGE' : 'PALZ_HANDOVER_STORAGE';
+    if (!props.getProperty(key+'_PENDING')) return;
+    try { carePgRecoverPending_(scope); }
+    catch (_) { console.warn('Care recovery deferred for '+scope+'.'); }
+  });
   if (props.getProperty(STAY_OP_OUTAGE_)) {
     try { reconcileLiveStayOperationsOutage(); }
     catch (_) { console.warn('Stay reconciliation deferred.'); }
