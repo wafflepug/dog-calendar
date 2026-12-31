@@ -88,12 +88,20 @@ function salesPgSaveState_(store) {
   PropertiesService.getScriptProperties().setProperty(SALES_PG_STORE_,JSON.stringify(store));
 }
 
-function salesPgReconcile_(store,book,sheet) {
+function salesPgReconcile_(store,book,sheet,request) {
   var rows = salesPgRead_(store);
   var summary = salesPgVerify_(rows);
   var pending = store.pending;
   var committed = pending && rows.length === pending.count && salesPgHash_(rows) === pending.hash;
-  if (pending && !committed) throw Error('Private Sales commit is unconfirmed. Writes remain paused.');
+  // Keep the pending proof until the exact batch is confirmed. Only the
+  // original request can retry when Neon still has the previous ledger.
+  if (pending && !committed) {
+    if (!request || request.operation !== 'commit' || !pending.retry ||
+        pending.retry.digest !== salesPgHash_([request.changeId,request.entries]) ||
+        rows.length !== store.count || salesPgHash_(rows) !== store.hash) {
+      throw Error('Private Sales commit is unconfirmed. Retry the original change. Other writes remain paused.');
+    }
+  }
   if (!pending && (rows.length !== store.count || salesPgHash_(rows) !== store.hash)) {
     throw Error('Private Sales history changed. Writes are paused.');
   }
@@ -110,7 +118,7 @@ function salesPgReconcile_(store,book,sheet) {
   if (projection.length < rows.length && salesPgHash_(salesPgSheetRows_(sheet)) !== salesPgHash_(rows)) {
     throw Error('Private Sales readback failed. Writes are paused.');
   }
-  if (pending) {
+  if (committed) {
     store.count = rows.length;
     store.hash = salesPgHash_(rows);
     delete store.pending;
@@ -122,16 +130,29 @@ function salesPgReconcile_(store,book,sheet) {
 function salesPgLedger_(request,book,sheet) {
   var store = salesPgState_(book,sheet);
   if (store.mode !== 'postgres') throw Error('Private Sales rollback is in progress.');
-  var rows = salesPgReconcile_(store,book,sheet).rows;
+  var rows = salesPgReconcile_(store,book,sheet,request).rows;
+  var retry = store.pending && store.pending.retry;
   return privateSalesApply_(request,[PRIVATE_SALES_HEADERS_].concat(rows),function(pending) {
     var changes = pending.map(carePgCells_);
     var expected = rows.concat(changes);
     salesPgVerify_(expected);
-    store.pending = {count:expected.length,hash:salesPgHash_(expected)};
-    salesPgSaveState_(store);
+    var hash = salesPgHash_(expected);
+    if (retry) {
+      if (expected.length !== store.pending.count || hash !== store.pending.hash) {
+        throw Error('Private Sales retry differs from the pending change. Review the original booking.');
+      }
+    } else {
+      // Retain only the digest and generated metadata, never payment details.
+      store.pending = {count:expected.length,hash:hash,retry:{
+        digest:salesPgHash_([request.changeId,request.entries]),
+        revisions:changes.map(function(row){return row[1];}),
+        savedAt:changes[0][3].date
+      }};
+      salesPgSaveState_(store);
+    }
     salesPgInsert_(store.epoch,rows.length,changes);
     salesPgReconcile_(store,book,sheet);
-  });
+  },retry);
 }
 
 function salesPgPreflight_() {

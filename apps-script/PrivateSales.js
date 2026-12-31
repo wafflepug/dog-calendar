@@ -88,7 +88,7 @@ function privateSalesLedger_(request) {
   });
 }
 
-function privateSalesApply_(request, rows, append) {
+function privateSalesApply_(request, rows, append, retryMetadata) {
   var records = {}, changes = {};
   if (rows.length) {
     if (JSON.stringify(rows[0]) !== JSON.stringify(PRIVATE_SALES_HEADERS_)) throw new Error('Sales ledger needs review.');
@@ -111,6 +111,7 @@ function privateSalesApply_(request, rows, append) {
   var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   var seen = {};
   var pending = [];
+  var savedAt = retryMetadata ? new Date(retryMetadata.savedAt) : new Date();
   request.entries.forEach(function(entry) {
     var id = String(entry.stayId || '').toLowerCase(), previous = records[id], booking = inventory.byId[id];
     if (!careRoutineLogUuidValid_(id) || seen[id] || !booking || inventory.idCounts[id] !== 1) throw new Error('An entry did not match one confirmed stay.');
@@ -126,8 +127,8 @@ function privateSalesApply_(request, rows, append) {
     }
     var priceChanged = entry.record.rate !== previous?.rate || entry.record.priceType !== previous?.priceType || entry.record.total !== previous?.total;
     var sale = privateSalesRecord_(entry.record, booking, now, priceChanged && !entry.importLocal);
-    var revision = Utilities.getUuid();
-    pending.push([id, revision, request.changeId, new Date(), JSON.stringify(sale)]);
+    var revision = retryMetadata ? retryMetadata.revisions[pending.length] : Utilities.getUuid();
+    pending.push([id, revision, request.changeId, savedAt, JSON.stringify(sale)]);
     records[id] = Object.assign({revision:revision}, sale);
   });
   if (pending.length) append(pending);

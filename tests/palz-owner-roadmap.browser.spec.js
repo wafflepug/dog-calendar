@@ -13,6 +13,7 @@ test('desktop and phone see the same shared balance and skip duplicate browser e
   const initial = {dogName:'Maple',startDate:'2026-11-24',endDate:'2026-11-26',dueDate:'2026-11-26',
     channel:'direct',priceType:'fixed',rate:12500,total:12500,expenses:0,payments:[],bookkeepingNote:''};
   let records = {[stayId]:{...initial,revision:'r1'}}, saves = 0;
+  let interruptedId;
   const key = 'a-fixture-owner-access-key-32-characters';
   try {
     await page.addInitScript(({id,entry}) => localStorage.setItem('palz-stay:sales:v1',JSON.stringify({[id]:entry})),
@@ -25,6 +26,11 @@ test('desktop and phone see the same shared balance and skip duplicate browser e
         const payload = JSON.parse(body.get('payloadJson'));
         expect(payload.key).toBe(key);
         if (payload.operation === 'commit') {
+          if (!interruptedId) {
+            interruptedId = payload.changeId;
+            return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{result:'error',error:'Sample offline'}});
+          }
+          expect(payload.changeId).toBe(interruptedId);
           const [entry] = payload.entries;
           expect(entry.expectedRevision).toBe(records[stayId].revision);
           records = {[entry.stayId]:{...entry.record,revision:'r2'}};
@@ -47,6 +53,8 @@ test('desktop and phone see the same shared balance and skip duplicate browser e
     await page.getByRole('button',{name:'Edit Maple'}).click();
     const editor = page.getByRole('dialog',{name:'Manage a stay'});
     await editor.getByLabel('Price (AUD)',{exact:true}).fill('135.50');
+    await editor.getByRole('button',{name:'Save price'}).click();
+    await expect(editor).toContainText('Sample offline');
     await editor.getByRole('button',{name:'Save price'}).click();
     await expect.poll(()=>saves).toBe(1);
     await phone.getByRole('button',{name:'Refresh ledger'}).click();
