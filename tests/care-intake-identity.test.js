@@ -72,6 +72,7 @@ function fixture({ end = '2026-11-11', bookingType = 'Confirmed Boarding', recor
     ...extraBookings
   ], spreadsheet, null, reads);
   const auditSheet = sheet('Audit_Log', [['Timestamp', 'Event ID', 'Category', 'Action', 'Dog Name', 'Booking Type', 'Reference', 'Summary', 'Changed Fields', 'Before JSON', 'After JSON', 'Source', 'Actor'], ...audit], spreadsheet, null, reads);
+  const properties = new Map();
   const context = {
     console,
     Date,
@@ -94,7 +95,12 @@ function fixture({ end = '2026-11-11', bookingType = 'Confirmed Boarding', recor
     LockService: { getScriptLock: () => ({ tryLock() { lockStats.depth++; lockStats.acquired++; return true; }, waitLock() {}, releaseLock() { lockStats.depth--; lockStats.released++; } }) },
     SpreadsheetApp: { flush() {} },
     Session: { getScriptTimeZone: () => 'UTC' },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: key => properties.get(key) || null,
+      setProperty: (key,value) => properties.set(key,value),
+      deleteProperty: key => properties.delete(key),
+      getProperties: () => Object.fromEntries(properties)
+    }) },
     AUDIT_LOG_HEADERS_: Array(13).fill(''),
     getTargetSheet_: () => bookings,
     normalizeDateValue_: value => value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10),
@@ -536,6 +542,62 @@ test('booking date changes during PDF work leave the receipt pending without sta
   assert.equal(intake.rows[1][10], '2026-11-10');
   assert.equal(h.context.getIntakeSubmissionStatusForHtml(token, payload.submissionId).state, 'pending');
   assert.deepEqual(counts, { flags: 1, profiles: 1, pdf: 1, audit: 0, touch: 0, push: 0 });
+});
+
+test('An identical signed retry after PDF creation finishes the missing form row without regenerating files',()=>{
+  const {h,token,counts,intake}=setupIntakeSubmissionHarness();
+  const ctx=h.context;
+  const payload=intakeSubmissionPayload(token,'submission-id-form-retry');
+  const write=ctx.carePgWrite_;
+  ctx.carePgWrite_=(kind,...args)=>{
+    if (kind==='intake') throw Error('Interrupted form row');
+    return write(kind,...args);
+  };
+  assert.throws(()=>ctx.processIntakeSubmission_(payload),/Interrupted form row/);
+  ctx.carePgWrite_=write;
+  ctx.recoverPendingMedia_();
+  assert.equal(h.receiptSheet.rows[1][5],'Pending');
+  assert.throws(()=>ctx.processIntakeSubmission_({...payload,answers:{...payload.answers,breed:'Other'}}),/different answers/);
+  assert.equal(ctx.processIntakeSubmission_(payload).result,'success');
+  assert.equal(intake.rows[1][3],'Complete');
+  assert.equal(intake.rows[1][18],stayIdA);
+  assert.equal(intake.rows[1][19],dogIdA);
+  assert.equal(counts.pdf,1);
+  assert.equal(h.receiptSheet.rows.length,2);
+});
+
+test('Maintenance completes a signed intake once after a lost receipt write and rejects mismatched identity',()=>{
+  const {h,token,counts,intake}=setupIntakeSubmissionHarness();
+  const ctx=h.context;
+  const payload=intakeSubmissionPayload(token,'submission-id-recover');
+  const write=ctx.writeIntakeSubmissionReceipt_;
+  ctx.writeIntakeSubmissionReceipt_=(sheet,receipt)=>{
+    if (receipt.state==='Complete') throw Error('Interrupted receipt');
+    return write(sheet,receipt);
+  };
+  assert.throws(()=>ctx.processIntakeSubmission_(payload),/Interrupted receipt/);
+  ctx.writeIntakeSubmissionReceipt_=write;
+  assert.equal(intake.rows[1][3],'Complete');
+  const signed=intake.rows[1].slice();
+  for (const column of [12,14]) {
+    const prior=h.bookings.rows[1][column];
+    h.bookings.rows[1][column]='wrong-id';
+    ctx.recoverPendingMedia_();
+    assert.equal(h.receiptSheet.rows[1][5],'Pending');
+    h.bookings.rows[1][column]=prior;
+  }
+  intake.rows[1][14]='wrong-file';
+  ctx.recoverPendingMedia_();
+  assert.equal(h.receiptSheet.rows[1][5],'Pending');
+  intake.rows[1]=signed;
+  ctx.recoverPendingMedia_();
+  ctx.recoverPendingMedia_();
+  assert.equal(ctx.getIntakeSubmissionStatusForHtml(token,payload.submissionId).state,'complete');
+  assert.equal(ctx.processIntakeSubmission_(payload).result,'success');
+  assert.equal(counts.pdf,1);
+  assert.equal(h.receiptSheet.rows.length,2);
+  assert.equal(h.receiptSheet.rows[1][11],signed[14]);
+  assert.equal(h.receiptSheet.rows[1][13],signed[16]);
 });
 
 test('lost response after receipt commit replays complete without repeating push or document work', () => {

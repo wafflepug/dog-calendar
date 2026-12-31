@@ -290,6 +290,10 @@ function outageMaintenance_() {
     try { recoverLiveBookingRecordsPostgres(true); }
     catch (_) { console.warn('Booking recovery deferred for verification.'); }
   }
+  if (typeof recoverPendingMedia_ === 'function' && !props.getProperty('PALZ_CARE_RECORDS_STORAGE_PENDING') &&
+      !props.getProperty('PALZ_BOOKING_RECORDS_STORAGE_PENDING') && !props.getProperty('PALZ_BOOKING_RECORDS_STORAGE_RECEIPT_PENDING')) {
+    recoverPendingMedia_();
+  }
   if (props.getProperty(STAY_OP_OUTAGE_)) {
     try { reconcileLiveStayOperationsOutage(); }
     catch (_) { console.warn('Stay reconciliation deferred.'); }

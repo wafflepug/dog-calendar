@@ -93,7 +93,7 @@ function uploadHarness(failFirstSheetWrite = false) {
       getProperties: () => ({ ...receipts }),
       deleteProperty: key => { delete receipts[key]; }
     }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ tryLock:()=>true, waitLock() {}, releaseLock() {} }) },
     getBelongingsSheet_: () => sheet,
     findBelongingsRow_: (_sheet, key) => key === stayKey ? 2 : -1,
     getBelongingsHeaders_: () => careHeaders.slice(0, 34),
@@ -110,7 +110,8 @@ function uploadHarness(failFirstSheetWrite = false) {
       context.driveFiles.push(photo);
       return photo;
     },
-    driveFiles: [],
+    intakeSubmissionTokenHash_: value => require('node:crypto').createHash('sha256').update(value).digest('hex'),
+    console, driveFiles: [],
     parsePhotosJson_: value => JSON.parse(value || '[]'),
     SpreadsheetApp: { flush() {} },
     logAuditEvent_() {},
@@ -121,7 +122,9 @@ function uploadHarness(failFirstSheetWrite = false) {
     fs.readFileSync('apps-script/CareRecordsPostgres.js', 'utf8'), identitySource,
     extract('getPhotoUploadReceiptKey_'), extract('getPhotoUploadReceiptRecord_'), extract('setPhotoUploadReceipt_'),
     extract('parseDogPhotoJson_'), extract('parseV108DogPhotoGalleryJson_'), extract('normalizeV108DogPhotoGallery_'),
-    extract('uploadBelongingsPhotoFromHtml'), extract('uploadBelongingsPhotoLocked_')
+    extract('uploadBelongingsPhotoFromHtml'), extract('uploadBelongingsPhotoLocked_'),
+    extract('profileGalleryForUpload_'), extract('recoverProfilePhoto_'), extract('getBelongingsPhotoUploadReceipt'),
+    extract('intakeSubmissionWithScriptLock_'), extract('recoverPendingMedia_')
   ].join('\n'), context);
   return { context, rows, stayKey, get created() { return created; }, get writes() { return writes; } };
 }
@@ -260,6 +263,45 @@ test('An offline profile upload stops before creating a Drive file or claiming t
   assert.equal(ctx.uploadBelongingsPhotoFromHtml(payload).result,'success');
   assert.equal(ctx.uploadBelongingsPhotoFromHtml(payload).idempotent,true);
   assert.equal(h.created,2);
+});
+
+test('Profile recovery reuses the original files and refuses competing photos or different IDs',()=>{
+  for (const committed of [false,true]) {
+    const h=uploadHarness(), ctx=h.context;
+    const payload={stayKey:h.stayKey,dogName:'Milo',photoType:'dogProfile',
+      clientUploadId:Date.now().toString(36)+'_1234567890abcdef',photoData:'sample-crop',sourcePhotoData:'sample-source'};
+    const write=ctx.carePgWrite_;
+    ctx.carePgWrite_=(...args)=>{
+      if (committed) write(...args);
+      throw Error('Interrupted photo');
+    };
+    assert.throws(()=>ctx.uploadBelongingsPhotoFromHtml(payload),/Interrupted photo/);
+    ctx.carePgWrite_=write;
+    const receipt=()=>ctx.getPhotoUploadReceiptRecord_(payload.clientUploadId);
+    assert.equal(receipt().state,'attaching');
+    const sheet=ctx.getBelongingsSheet_();
+    const previous=sheet.getRange(2,30).getValue();
+    sheet.getRange(2,30).setValue('{"id":"competing"}');
+    ctx.recoverPendingMedia_();
+    assert.equal(receipt().state,'attaching');
+    assert.equal(sheet.getRange(2,30).getValue(),'{"id":"competing"}');
+    sheet.getRange(2,30).setValue(previous);
+    const booking=ctx.getTargetSheet_().getDataRange().getValues()[1];
+    for (const index of [12,13]) {
+      const saved=booking[index];
+      booking[index]='10000000-0000-4000-8000-000000000099';
+      ctx.recoverPendingMedia_();
+      assert.equal(receipt().state,'attaching');
+      booking[index]=saved;
+    }
+    ctx.recoverPendingMedia_();
+    ctx.recoverPendingMedia_();
+    assert.equal(receipt().state,'saved');
+    assert.equal(ctx.uploadBelongingsPhotoFromHtml(payload).idempotent,true);
+    assert.equal(h.created,2);
+    assert.equal(JSON.parse(h.rows[33]).length,1);
+    assert.equal(JSON.parse(h.rows[30]).id,receipt().photo.id);
+  }
 });
 
 test('new profile photos retain one private original; reposition replaces the current gallery item and receipts stay idempotent', () => {
