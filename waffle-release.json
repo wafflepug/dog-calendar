@@ -1,6 +1,6 @@
 {
   "release": "phase3d-2026.08.28.01",
-  "currentRelease": "2027.01.01.01",
+  "currentRelease": "2027.01.01.02",
   "currentReleaseName": "Care Profile Recovery",
   "currentImprovements": ["Open verified guest bookings and photos from Sheets", "Show unavailable care details with a retry option"],
   "latestMergedSha": "41c7d27",

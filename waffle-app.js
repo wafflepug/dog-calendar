@@ -14963,6 +14963,7 @@ registerWaffleServiceWorker();
 
         renderDirectoryCareProfile(
             card,
+            record?.limitedCare ? record :
             careRiskRecordsCache[
                 card.dataset.stayKey
             ] ||
@@ -14994,6 +14995,11 @@ registerWaffleServiceWorker();
         if (!host) return;
         if (record?.limitedCare) {
             setDirectorySummaryHtml(host, '<div class="intake-profile-empty">Safety status unavailable</div>', 'directoryProfileSafetyGeneratedHtml');
+            const summary = host.closest('[data-care-category]')?.querySelector('[data-care-category-summary="safety"]');
+            if (summary) {
+                setDirectorySummaryText(summary, 'Safety status unavailable');
+                setDirectorySummaryData(summary, 'state', 'unknown');
+            }
             return;
         }
 
