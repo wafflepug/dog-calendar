@@ -20,6 +20,7 @@ function harness(response, cached) {
     window: { WAFFLE_CARE_STARTUP: { settled() {} } }, console: { error() {} },
     updateDirectoryEmptyState: () => states.push(dashboard.dataset.directoryRosterLoadState),
     applyGuestDirectoryResponse(data, options) { applied.push(data); dashboard.dataset.directoryRosterLoadState = options.fromCache ? 'cached' : 'success'; },
+    hydrateMissingDirectoryPortraits() {},
     async queryAppsScriptSWR(payload, options) {
       assert.equal(options.read, context.readGuestRosterWithFallback);
       if (cached && options.shouldCacheResponse(cached)) await options.onCached?.(cached);
