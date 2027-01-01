@@ -113,11 +113,14 @@ export async function startPushPilot(devices) {
   }
   await db.transaction(tx=>save(tx,{devices:[],deliveries:[]},grid));
 
-  async function transact(work) {
+  async function transact(work, readOnly = false) {
     return db.transaction(async tx => {
-      const onSheets = (await tx.query('SELECT store FROM gate FOR UPDATE')).rows[0].store === 'sheets';
+      const mode = (await tx.query('SELECT store FROM gate FOR UPDATE')).rows[0].store;
+      if (mode === 'sealed' && !readOnly) throw Error('Sample push rollback is sealed');
+      const onSheets = mode === 'sheets';
       const before = onSheets ? structuredClone(sheet) : await snapshot(tx);
       validate(before);
+      if (readOnly) return structuredClone(before);
       const next = structuredClone(before);
       const result = work(next);
       if (onSheets) {
@@ -201,9 +204,12 @@ export async function startPushPilot(devices) {
   }
 
   async function rollback(readBack = () => structuredClone(sheet)) {
+    // Commit the freeze before any external write. A failed readback must
+    // leave the same generation sealed until a successful retry.
+    await seal();
     return db.transaction(async tx=>{
       const state = await tx.query('SELECT store FROM gate FOR UPDATE');
-      if (state.rows[0].store !== 'postgres') throw Error('Already restored');
+      if (state.rows[0].store !== 'sealed') throw Error('Already restored');
       const source = await snapshot(tx);
       validate(source);
       for (const tab of ['devices','deliveries']) {
@@ -221,5 +227,17 @@ export async function startPushPilot(devices) {
       return {devices:source.devices.length-1, deliveries:source.deliveries.length-1, receipts:receipts.size};
     });
   }
-  return {send, update, rollback, read:()=>transact(data=>data), sheet, sends, close:()=>db.close()};
+  // Export only a committed, frozen sample. The bound Sheets script consumes
+  // this snapshot without a database credential or access to a live project.
+  async function seal() {
+    return db.transaction(async tx=>{
+      const {store} = (await tx.query('SELECT store FROM gate FOR UPDATE')).rows[0];
+      if (store === 'sheets') throw Error('Already restored');
+      const source = await snapshot(tx);
+      validate(source);
+      await tx.query("UPDATE gate SET store='sealed'");
+      return structuredClone(source);
+    });
+  }
+  return {send, update, rollback, seal, read:()=>transact(null,true), sheet, sends, close:()=>db.close()};
 }

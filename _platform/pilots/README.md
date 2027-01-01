@@ -55,3 +55,25 @@ cells and verified the date-change evidence and both pets' history. Run
 can bypass sheet protection directly, so replay also checks the saved prefix
 and refuses unexpected cells. The production intake resolver was tested
 separately against the saved sample grid.
+
+## Automated sample push rollback
+
+The [private sample workbook](https://docs.google.com/spreadsheets/d/1B5yrb48Fuqg7n-Ko9c5Fe9PUvoU0nIMa1g0_wPup5IM/edit)
+uses a sealed PGlite snapshot from `push-rollback/build-sample.mjs`. The script
+reads its embedded sample export and needs only the current spreadsheet and
+the owner's email. It has no Firebase or network sender.
+
+To create a new drill, use a fresh bound Apps Script directory for a private
+workbook named `Palz Stay sample push rollback drill`. From `_platform`, run
+`node pilots/push-rollback/build-sample.mjs BOOK_ID SCRIPT_DIRECTORY` and push
+that directory to the new sample project. The generated snapshot is bound to
+that workbook ID. Run `restorePushRollback` to protect and restore both tabs.
+Replaying the same snapshot checks the saved rows and receipts without adding
+duplicates. A partial restore resumes only from an exact prefix. An owner can
+still edit a protected sheet directly, so conflicting rows stop the replay.
+
+The hosted drill restored three subscriptions and five attempts. Two deliveries
+were confirmed, one remains uncertain and one failed delivery is retryable.
+The second run added zero rows. `tryPushEdit` confirmed that edits were blocked.
+Run `node --test pilots/push-subscriptions.test.mjs` to exercise the simulated
+senders, failed retries, lost acknowledgements and interrupted Sheets writes.
