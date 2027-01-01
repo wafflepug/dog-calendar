@@ -89,11 +89,11 @@
   async function fallbackPhoto(event, key) {
     // Care's single-stay record also exposes the stay gallery and inherited photo.
     const props = event.extendedProps || {};
-    const response = await queryAppsScript({ action: 'get_guest_profile', stayKey: key, stayId: props.stayId, dogId: props.dogId }, { maxAttempts: 1, timeoutMs: 20000 });
+    const response = await queryAppsScript({ action: 'get_guest_profile', stayKey: key, stayId: props.stayId, dogId: props.dogId, background:true }, { maxAttempts: 1, timeoutMs: 20000 });
     const record = response?.record;
     const url = portraitMatches(record?.identity || record, props) ? photoUrl(record) : '';
     if (url) return url;
-    const master = await queryAppsScript({ action: 'get_dog_master_profile', dogId: props.dogId, dogName: props.dogName || event.title, breed: props.breed || '' }, { maxAttempts: 1, timeoutMs: 20000 });
+    const master = await queryAppsScript({ action: 'get_dog_master_profile', dogId: props.dogId, dogName: props.dogName || event.title, breed: props.breed || '', background:true }, { maxAttempts: 1, timeoutMs: 20000 });
     return portraitMatches(master?.record,props) ? photoUrl(master?.record) : '';
   }
   function portraitMatches(record, pet = {}) {
@@ -105,7 +105,7 @@
     const missing = [...unique].filter(([identity]) => !photos.has(identity) && !photoRequests.has(identity));
     if (missing.length && typeof queryAppsScript === 'function') {
       const stayKeys = [...new Set(missing.map(([, event]) => keyFor(event)))];
-      const recordsTask = queryAppsScript({ action: 'get_belongings', stayKeys }, { maxAttempts: 2, timeoutMs: 30000 }).then(response => {
+      const recordsTask = queryAppsScript({ action: 'get_belongings', stayKeys, background:true }, { maxAttempts: 1, timeoutMs: 30000 }).then(response => {
         if (!Array.isArray(response?.records)) throw new Error('Photo records unavailable');
         return new Map(response.records.map(record => [String(record.stayKey), record]));
       });

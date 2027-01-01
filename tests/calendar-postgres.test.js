@@ -52,6 +52,7 @@ function server({mode = 'hit', enabled = true} = {}) {
       return [{snapshot: params[2]}];
     }
   });
+  vm.runInContext(fs.readFileSync('apps-script/NeonTransfer.js','utf8'),ctx);
   vm.runInContext(backend, ctx);
   return {calls, read: () => plain(ctx.getCalendarPostgres_())};
 }

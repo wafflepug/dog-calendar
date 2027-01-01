@@ -290,7 +290,7 @@ function waffleAiGeminiDecision_(apiKey, model, system, transcript) {
     }
   };
 
-  var response = UrlFetchApp.fetch(url, {
+  var response = waffleFetch_(url, {
     method: 'post',
     contentType: 'application/json',
     payload: JSON.stringify(payload),
@@ -549,7 +549,7 @@ function waffleAiGeminiGenerateTextV11148_(apiKey, model, prompt, temperature, m
     }
   };
 
-  var response = UrlFetchApp.fetch(url, {
+  var response = waffleFetch_(url, {
     method: 'post',
     contentType: 'application/json',
     payload: JSON.stringify(payload),
@@ -994,7 +994,7 @@ function waffleAiGroqSafeToolOutputV11157_(value, properties) {
 }
 
 function waffleAiCallGroqV11157_(apiKey, payload) {
-  var response = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', {
+  var response = waffleFetch_('https://api.groq.com/openai/v1/chat/completions', {
     method: 'post',
     contentType: 'application/json',
     headers: {

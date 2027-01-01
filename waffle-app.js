@@ -2428,7 +2428,7 @@ function hydrateTodayGuestPhotos(host) {
             portrait.classList.add('wh-home-portrait');
             applyPhoto(portrait, url);
         };
-        void queryAppsScriptSWR({action:'get_dog_master_profile', dogId}, {
+        void queryAppsScriptSWR({action:'get_dog_master_profile', dogId, background:true}, {
             cacheKey:'today:dog-photo:' + dogId.toLowerCase(), maxAttempts:1, timeoutMs:12000, onCached:apply
         }).then(({data}) => apply(data)).catch(() => {});
     };
@@ -2450,7 +2450,7 @@ function hydrateTodayGuestPhotos(host) {
             applyPhoto(portrait, url);
         }
     };
-    queryAppsScriptSWR({ action: 'get_belongings', stayKeys }, {
+    queryAppsScriptSWR({ action: 'get_belongings', stayKeys, background:true }, {
         cacheKey: 'today:guest-photos:' + JSON.stringify(stayKeys),
         maxAttempts: 1, timeoutMs: 12000, onCached: applyPhotos
     }).then(({data}) => applyPhotos(data)).catch(() => { /* Keep cached portraits if the stay read fails. */ }).then(() => {

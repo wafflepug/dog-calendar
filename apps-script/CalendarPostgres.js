@@ -2,7 +2,7 @@ var CALENDAR_SOURCE_CSV_ = "https://docs.google.com/spreadsheets/d/e/2PACX-1vT63
 
 function readCalendarSnapshotFromSheets_() {
   // Mirror the existing published feed, preserving physical row order and display formatting.
-  var response = UrlFetchApp.fetch(CALENDAR_SOURCE_CSV_ + "&_ts=" + Date.now(), {muteHttpExceptions: true});
+  var response = waffleFetch_(CALENDAR_SOURCE_CSV_ + "&_ts=" + Date.now(), {muteHttpExceptions: true});
   if (response.getResponseCode() !== 200) throw new Error("Calendar feed unavailable");
   var csv = response.getContentText("UTF-8");
   var headings = Utilities.parseCsv(csv.split(/\r?\n/, 1)[0].replace(/^\uFEFF/, ""))[0] || [];

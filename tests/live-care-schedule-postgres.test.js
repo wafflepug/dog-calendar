@@ -155,6 +155,36 @@ test('an empty checkpoint can roll back and a verified interrupted restore does 
   assert.equal(state.writes,0);
 });
 
+test('A low quota pauses background rounds but permits a real sample schedule edit and read-back',()=>{
+  const {ctx,state}=fixture();
+  ctx.cutoverLiveCareSchedulePostgres();
+  const code=readFileSync('apps-script/Code.js','utf8');
+  runInContext(readFileSync('apps-script/NeonTransfer.js','utf8'),ctx);
+  runInContext(code.slice(code.indexOf('var READ_ONLY_SHEET_ACTIONS_'),code.indexOf('/* ========================================================================',code.indexOf('var READ_ONLY_SHEET_ACTIONS_'))),ctx);
+  runInContext(code.slice(code.indexOf('function processSheetActionWithV108Receipt_'),code.indexOf('function processSheetActionReceiptCore_')),ctx);
+  const cache=new Map();
+  ctx.CacheService={getScriptCache:()=>({get:k=>cache.get(k),put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)})};
+  ctx.LockService={getUserLock:()=>({tryLock:()=>true,releaseLock(){}}),getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})};
+  state.properties[ctx.WAFFLE_FETCH_LEDGER_]=JSON.stringify({[Math.floor(Date.now()/3600000)]:16000});
+  const query=ctx.waffleNeonQuery_;
+  let calls=0;
+  ctx.waffleNeonQuery_=(...args)=>{
+    assert.equal(ctx.waffleReserveFetch_(),true);
+    calls++;
+    return query(...args);
+  };
+  ctx.processSheetActionReceiptCore_=data=>data.action==='save_care_schedule' ? ctx.careScheduleSave_(data) : ctx.careScheduleToday_();
+  const dispatch=ctx.processSheetActionWithV108Receipt_;
+  assert.equal(dispatch({action:'get_today_care_schedule',background:true}).result,'error');
+  assert.equal(calls,0);
+  const saved=dispatch({...first,action:'save_care_schedule',background:true,expectedRevision:revision,
+    slots:[feed,medicine],medicationConfirmed:true}).schedule;
+  assert.ok(calls>0);
+  assert.notEqual(saved.revision,revision);
+  assert.equal(ctx.careScheduleGet_(first).schedule.revision,saved.revision);
+  assert.equal(dispatch({action:'get_today_care_schedule',background:true}).result,'error');
+});
+
 test('mirrored schedules survive failed probes, competing revisions and a lost reply',()=>{
   const {ctx,state}=fixture();
   ctx.cutoverLiveCareSchedulePostgres();

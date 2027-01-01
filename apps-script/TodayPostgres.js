@@ -10,6 +10,7 @@ function todayPostgresQuery_(password, query, params) {
 function waffleNeonQuery_(role, password, query, params) {
   var connection = 'postgresql://' + role + ':' + password + '@' + TODAY_POSTGRES_HOST_ + '/neondb?sslmode=require';
   if (typeof neonPauseActive_ === 'function' && neonPauseActive_()) throw Error('Background database refresh paused.');
+  if (typeof waffleReserveFetch_ === 'function' && !waffleReserveFetch_()) throw Error('Background database refresh paused.');
   var result, success = false, status = 0;
   try {
     result = UrlFetchApp.fetch('https://' + TODAY_POSTGRES_HOST_ + '/sql', {

@@ -283,7 +283,7 @@ function legacyIntakeCallGroqOnceV11203_(apiKey, model, imageDataUrls, pageOffse
       : { type: 'json_object' }
   };
 
-  var response = UrlFetchApp.fetch(
+  var response = waffleFetch_(
     'https://api.groq.com/openai/v1/chat/completions',
     {
       method: 'post',

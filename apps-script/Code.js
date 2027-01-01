@@ -4866,7 +4866,12 @@ function saveV108MutationReceipt_(id) {
 function processSheetActionWithV108Receipt_(data) {
   if (typeof neonTransferMeasure_ === 'function') {
     var background = data && data.background === true && isReadOnlySheetAction_(data.action);
-    return neonTransferMeasure_(data && data.action,function(){return processSheetActionReceiptCore_(data);},background);
+    return neonTransferMeasure_(data && data.action,function(){
+      if (background && waffleBackgroundQuotaLow_()) {
+        return {result:'error',source:'unavailable',message:'Background refresh paused to reserve capacity for saves.'};
+      }
+      return processSheetActionReceiptCore_(data);
+    },background);
   }
   return processSheetActionReceiptCore_(data);
 }
@@ -9683,7 +9688,7 @@ function callGeminiLegacyIntakeExtraction_(
   };
 
   function fetchGemini_(requestPayload) {
-    return UrlFetchApp.fetch(
+    return waffleFetch_(
       url,
       {
         method: "post",
@@ -11106,7 +11111,7 @@ function testWaffleHouseGeminiLegacyIntake() {
     ":generateContent";
 
   var response =
-    UrlFetchApp.fetch(
+    waffleFetch_(
       url,
       {
         method:
@@ -18741,7 +18746,7 @@ function getFirebaseMessagingAccessToken_() {
     );
 
   var response =
-    UrlFetchApp.fetch(
+    waffleFetch_(
       "https://oauth2.googleapis.com/token",
       {
         method:
@@ -18947,7 +18952,7 @@ function sendFirebaseMessageToFid_(
   };
 
   var response =
-    UrlFetchApp.fetch(
+    waffleFetch_(
       "https://fcm.googleapis.com/v1/projects/" +
       encodeURIComponent(
         config.projectId

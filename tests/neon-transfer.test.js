@@ -27,7 +27,8 @@ function sample() {
     CacheService:{getScriptCache:()=>({get:key=>cache.get(key),put:(key,value)=>cache.set(key,value),remove:key=>cache.delete(key)})},
     console:{log:s=>logs.push(s)},
     PropertiesService:{getScriptProperties:()=>({getProperty:key=>props.get(key)||null,setProperty:(key,value)=>props.set(key,value)})},
-    LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
+    LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}}),
+      getUserLock:()=>({tryLock:()=>true,releaseLock(){}})},
     canonicalStayMutationPayloadV11225_:hash,
     getWaffleDataVersionPropertyKey_:key=>key,
     UrlFetchApp:{fetch:(_,options)=>{
@@ -167,7 +168,7 @@ test('A paused Neon project suppresses background calls but permits manual and r
   ctx.UrlFetchApp.fetch=()=>{calls++;return {getResponseCode:()=>402,getContent:()=>Buffer.from('paused')};};
   const request=(action,background)=>ctx.neonTransferMeasure_(action,()=>ctx.waffleNeonQuery_('palz_booking_writes_app','sample','SELECT sample',[]),background);
   assert.throws(()=>request('get_today_postgres',true),/unavailable/);
-  assert.equal(cache.size,1);
+  assert.ok(cache.has(ctx.NEON_PAUSE_KEY_));
   for (const action of ['get_calendar_postgres','get_guest_roster_postgres','get_today_care_schedule']) {
     assert.throws(()=>request(action,true),/paused/);
   }
@@ -176,7 +177,7 @@ test('A paused Neon project suppresses background calls but permits manual and r
   assert.equal(calls,2);
   ctx.UrlFetchApp.fetch=fetch;
   request('outage_maintenance',false);
-  assert.equal(cache.size,0);
+  assert.ok(!cache.has(ctx.NEON_PAUSE_KEY_));
   request('get_prearrival_checks',true);
   assert.equal(ctx.getNeonTransferReport().workflows.prearrival.calls,1);
 });
@@ -232,6 +233,75 @@ test('A single profile fetches only its care row after checking booking fingerpr
   assert.ok(scopedBytes<fullBytes);
   console.log('Profile sample',{fullBytes,scopedBytes,savedPercent:((1-scopedBytes/fullBytes)*100).toFixed(2)});
   assert.equal(read({action:'get_guest_profile',stayKey:'Pet 2'}).source,'postgres');
+});
+
+test('Two devices share one profile download, scoped by identity and committed revision',()=>{
+  const first=sample(), second=sample();
+  const phone=first.context, desktop=second.context;
+  desktop.CacheService=phone.CacheService;
+  desktop.PropertiesService=phone.PropertiesService;
+  desktop.LockService=phone.LockService;
+  const request={action:'get_guest_profile',stayKey:'Pet 2',stayId:'sample-stay',dogId:'sample-dog'};
+  for (const ctx of [phone,desktop]) {
+    ctx.validStayIdV11225_=()=>true;
+    const original=ctx.bookingRecordSnapshot_;
+    ctx.bookingRecordSnapshot_=(store,scope,backup,heads)=>backup ?
+      {grids:{bookings:JSON.parse(first.rows[0].plan).grid},targets:{bookings:{}}} : original(store,scope,backup,heads);
+  }
+  let downloads=0;
+  const read=(ctx,data=request)=>ctx.neonTransferMeasure_(data.action,()=>ctx.bookingRecordRoute_(data,()=>{
+    downloads++;
+    return {result:'success',record:{dogId:data.dogId,stayId:data.stayId}};
+  }));
+  const fetch=phone.UrlFetchApp.fetch;
+  let concurrent;
+  phone.UrlFetchApp.fetch=(...args)=>{
+    if (!concurrent) concurrent=read(desktop);
+    return fetch(...args);
+  };
+  assert.equal(read(phone).source,'postgres');
+  assert.equal(concurrent.source,'unavailable','unverified Sheets must not substitute during a pending download');
+  const before=phone.getNeonTransferReport().workflows.profiles.calls;
+  assert.equal(read(desktop).record.dogId,request.dogId);
+  assert.equal(phone.getNeonTransferReport().workflows.profiles.calls,before);
+  assert.equal(downloads,1);
+  assert.equal(read(desktop,{...request,dogId:'another-dog'}).record.dogId,'another-dog');
+  assert.equal(read(desktop,{...request,stayId:'another-stay'}).record.stayId,'another-stay');
+  first.props.set('PALZ_CARE_RECORDS_STORAGE_REVISION','new-care');
+  assert.equal(read(phone).source,'postgres');
+  first.props.set('PALZ_BOOKING_RECORDS_STORAGE_REVISION','new-booking');
+  assert.equal(read(desktop).source,'postgres');
+  assert.equal(downloads,5);
+  first.props.set('PALZ_CARE_RECORDS_STORAGE_PENDING','pending');
+  assert.equal(read(phone).source,'unavailable');
+  assert.equal(downloads,5);
+});
+
+test('Rolling quota stops background requests across devices and preserves save capacity',()=>{
+  const first=sample(), phone=first.context, desktop=sample().context;
+  desktop.CacheService=phone.CacheService;
+  desktop.PropertiesService=phone.PropertiesService;
+  desktop.LockService=phone.LockService;
+  let now=Date.UTC(2027,0,2,1);
+  phone.Date=desktop.Date=class extends Date {static now(){return now;}};
+  const hour=now/3600000;
+  first.props.set(phone.WAFFLE_FETCH_LEDGER_,JSON.stringify({[hour-24]:15999}));
+  let calls=0;
+  const fetch=phone.UrlFetchApp.fetch;
+  phone.UrlFetchApp.fetch=desktop.UrlFetchApp.fetch=(...args)=>{calls++;return fetch(...args);};
+  const query=(ctx,action,background)=>ctx.neonTransferMeasure_(action,
+    ()=>ctx.waffleNeonQuery_('palz_booking_writes_app','sample','SELECT sample',[]),background);
+  query(phone,'get_guest_profile',true);
+  assert.equal(phone.getNeonTransferReport().fetchBudget.estimatedCalls,16000);
+  assert.throws(()=>query(desktop,'get_guest_profile',true),/paused/);
+  assert.equal(calls,1);
+  query(desktop,'save_care_schedule',false);
+  assert.equal(calls,2);
+  first.cache.clear();
+  assert.throws(()=>query(phone,'get_today_postgres',true),/paused/);
+  now+=3600000;
+  query(desktop,'get_today_postgres',true);
+  assert.equal(calls,3);
 });
 
 test('Sample list and activity views transfer only current rows and needed events',()=>{
