@@ -45,6 +45,37 @@ function syntheticPhoto(width) {
   syntheticPhotos.set(width,photo);return photo;
 }
 
+test('missing portraits use one batch and reject a different dog on the same stay key', async ({ page }) => {
+  await setup(page);
+  await page.addScriptTag({content: source.slice(source.indexOf('function packingKey('),source.indexOf('function rememberTodayPacking(')) +
+    source.slice(source.indexOf('const directoryPortraitChecks'),photoStart)});
+  const result = await page.evaluate(async () => {
+    const card = document.querySelector('.directory-card');
+    const grid = document.createElement('div');
+    grid.id = 'directory-grid';
+    document.body.append(grid);
+    grid.append(card);
+    Object.assign(card.dataset,{directoryStayId:'s1',directoryDogId:'d1'});
+    const second = card.cloneNode(true);
+    Object.assign(second.dataset,{directoryStayKey:'other',directoryStayId:'s2',directoryDogId:'d2'});
+    grid.append(second);
+    const calls = [];
+    window.queryAppsScript = async payload => {
+      calls.push(payload.stayKeys);
+      const dogPhoto = {previewUrl:'https://example.test/portrait.jpg'};
+      return {result:'success',records:[
+        {stayKey:card.dataset.directoryStayKey,stayId:'s1',dogId:'d1',dogPhoto},
+        {stayKey:'other',stayId:'s2',dogId:'wrong',dogPhoto}
+      ]};
+    };
+    await hydrateMissingDirectoryPortraits();
+    await hydrateMissingDirectoryPortraits();
+    return {calls,images:[...grid.querySelectorAll('.directory-card')].map(el=>!!el.querySelector('[data-directory-tile-photo] img'))};
+  });
+  expect(result.calls).toEqual([['milo|2026-10-17|2026-10-20','other']]);
+  expect(result.images).toEqual([true,false]);
+});
+
 test('roster tile uses a measured Drive rendition while profile photo stays full-size and unchanged renders reuse nodes', async ({ page }) => {
   await setup(page);
   const deliveries = [];
