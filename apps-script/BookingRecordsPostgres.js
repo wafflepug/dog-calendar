@@ -463,6 +463,17 @@ function verifyCareSheetsFallback() {
   if (!owner || Session.getActiveUser().getEmail() !== owner) throw Error('Owner authentication required.');
   var store = bookingRecordsStore_();
   var result = {};
+  var props = PropertiesService.getScriptProperties();
+  var proof = bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch);
+  var records = bookingRecordSnapshot_(store,{records:['bookings','operations'],care:[]},true);
+  ['bookings','operations'].forEach(function(kind) {
+    result[kind] = !proof.hashes[kind] ? 'missing' :
+      proof.hashes[kind] === canonicalStayMutationPayloadV11225_(records.grids[kind]) ? 'matched' : 'different';
+  });
+  var baseline = JSON.stringify([props.getProperty(BOOKING_RECORDS_KEY_),props.getProperty(BOOKING_RECORDS_KEY_+'_REVISION'),
+    0,0,todayPostgresVersions_(props)]);
+  result.exactRosterProof = props.getProperty(BOOKING_RECORDS_KEY_+'_PROOF_bookings_operations') ===
+    canonicalStayMutationPayloadV11225_([baseline,records]);
   ['active','past'].forEach(function(roster) {
     var scope = {records:['bookings','operations'],care:roster === 'past' ? ['care'] : ['care','intake','legacy']};
     var request = {action:'get_guest_roster_postgres',roster:roster};
@@ -989,8 +1000,11 @@ function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
   var currentProof = scope.records.every(function(kind) {
     return bookingProof.hashes[kind] === canonicalStayMutationPayloadV11225_(snapshot.grids[kind]);
   });
-  if (!outage && !currentProof && (props.getProperty(BOOKING_RECORDS_KEY_+'_TABLE_PROOFS') ||
-      props.getProperty('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS'))) throw Error('Care verification required.');
+  // A missing per-table proof can use the exact same-generation, booking-only
+  // seal. A conflicting hash must never be bypassed by a legacy seal.
+  if (!outage && !currentProof && scope.records.some(function(kind) {
+    return bookingProof.hashes[kind] && bookingProof.hashes[kind] !== canonicalStayMutationPayloadV11225_(snapshot.grids[kind]);
+  })) throw Error('Care verification required.');
   var records = {grids:{},targets:{}};
   scope.records.forEach(function(kind) {
     records.grids[kind] = snapshot.grids[kind];

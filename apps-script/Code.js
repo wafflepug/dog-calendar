@@ -19679,7 +19679,7 @@ function readFutureCapacityAlerts_(
 function checkWaffleHousePushNotifications() {
   if (typeof outageMaintenance_ === 'function') {
     try {
-      if (typeof neonTransferMeasure_ === 'function') neonTransferMeasure_('outage_maintenance',outageMaintenance_);
+      if (typeof neonTransferMeasure_ === 'function') neonTransferMeasure_('outage_maintenance',outageMaintenance_,true);
       else outageMaintenance_();
     }
     catch (_) { console.warn('Outage recovery will retry on the next scheduled check.'); }
