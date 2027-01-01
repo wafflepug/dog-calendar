@@ -47,10 +47,18 @@ function verifyNeonConnection() {
   var owner = String(Session.getEffectiveUser().getEmail() || '');
   if (!owner || Session.getActiveUser().getEmail() !== owner) throw Error('Owner authentication required.');
   var started = Date.now();
-  var result = {connected:false};
+  var result = {connected:false,careReadable:false};
   try {
     var rows = bookingPgQuery_('SELECT 1 AS ready',[],true);
     result.connected = rows.length === 1 && Number(rows[0].ready) === 1;
+    if (result.connected) {
+      var care = carePgSettings_('records');
+      if (care.mode === 'postgres') {
+        var journal = bookingPgQuery_('SELECT EXISTS (SELECT 1 FROM palz_booking_writes.revisions WHERE epoch=$1) AS present',[care.epoch],true);
+        result.careReadable = journal.length === 1;
+        result.careHasRows = result.careReadable && ['t','true'].indexOf(String(journal[0].present)) !== -1;
+      }
+    }
   } catch (_) { /* The transport logs only its sanitised failure category. */ }
   result.elapsedMs = Date.now()-started;
   console.log(JSON.stringify(result));
