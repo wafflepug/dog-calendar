@@ -1021,7 +1021,12 @@ function postgresBookingHarness(options = {}) {
   for (const reader of readers) assert.equal(reader().source,'unavailable');
   sheet.rows[1][9]='Sample note';
   care.rows[1][30]='Changed care';
-  assert.equal(readers[1]().source,'unavailable');
+  const limitedRoster = readers[1]();
+  assert.equal(limitedRoster.source,'sheets-review');
+  assert.equal(limitedRoster.careVerified,false);
+  assert.equal(limitedRoster.bookingVerified,true);
+  assert.equal(limitedRoster.bookings[0][9],'Sample note');
+  assert.doesNotMatch(JSON.stringify(limitedRoster),/Changed care/);
   assert.equal(readers[0]().source,'sheets');
   care.rows[1][30]='{"feedingTimes":"8am"}';
   props.set('PALZ_BOOKING_RECORDS_STORAGE_PENDING','sample');
