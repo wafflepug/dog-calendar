@@ -442,9 +442,9 @@ async function v110PhotoForStay(stayKey,event){
       record=response?.data?.record;
       if(!record||!window.WAFFLE_CARE_PROFILE_READS.matches(cards[0],record))return'';
     }else{
-      // Home/calendar tiles have no Care card to supply stable identity; retain
-      // their established legacy photo fallback while directory reads stay scoped.
-      const response=await queryAppsScript({action:'get_guest_profile',stayKey:key},{maxAttempts:1,timeoutMs:20000});
+      const props=event?.extendedProps||{};
+      const response=await queryAppsScript({action:'get_guest_profile',stayKey:key,stayId:props.stayId,
+        dogId:props.dogId,background:true},{maxAttempts:1,timeoutMs:20000});
       record=response?.record||null;
     }
     const photo=record?.dogPhoto||(Array.isArray(record?.dogPhotoGallery)?record.dogPhotoGallery[record.dogPhotoGallery.length-1]:null);

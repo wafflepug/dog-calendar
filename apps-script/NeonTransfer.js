@@ -4,6 +4,71 @@ var neonTransferWorkflow_ = '';
 var neonTransferBatch_ = null;
 var neonBackgroundRead_ = false;
 var NEON_PAUSE_KEY_ = 'PALZ_NEON_BACKGROUND_PAUSE';
+// Apps Script exposes no remaining URL Fetch balance. Count attempted calls
+// across devices and leave 4,000 of the consumer account's 20,000 for
+// foreground work, including saves and requests outside this project.
+var WAFFLE_FETCH_RESERVE_AT_ = 16000;
+var WAFFLE_FETCH_LEDGER_ = 'PALZ_FETCH_HOURS';
+var WAFFLE_FETCH_BLOCK_ = 'PALZ_FETCH_BLOCK';
+
+function waffleFetchBudget_(reload) {
+  var cache = CacheService.getScriptCache();
+  var hour = Math.floor(Date.now()/3600000);
+  var block = reload ? null : JSON.parse(cache.get(WAFFLE_FETCH_BLOCK_) || 'null');
+  if (block && block.hour === hour) return block;
+  var ledger = JSON.parse(PropertiesService.getScriptProperties().getProperty(WAFFLE_FETCH_LEDGER_) || '{}');
+  var total = 0;
+  Object.keys(ledger).forEach(function(key) {
+    // Include the partial hour at the start of the rolling 24-hour window.
+    if (Number(key) < hour-24) delete ledger[key];
+    else total += ledger[key];
+  });
+  return {hour:hour,total:total,left:0,ledger:ledger};
+}
+
+function waffleBackgroundQuotaLow_() {
+  if (!neonBackgroundRead_) return false;
+  try {
+    var block = waffleFetchBudget_();
+    return block.total - block.left >= WAFFLE_FETCH_RESERVE_AT_;
+  }
+  catch (_) { return true; }
+}
+
+function waffleReserveFetch_() {
+  // Use the executing owner's lock, independent of the script lock for saves.
+  // Reserve small durable blocks so cache loss can only overestimate usage.
+  var lock;
+  try {
+    lock = LockService.getUserLock();
+    if (!lock.tryLock(100)) return !neonBackgroundRead_;
+    try {
+      var block = waffleFetchBudget_();
+      if (neonBackgroundRead_ && block.total - block.left >= WAFFLE_FETCH_RESERVE_AT_) return false;
+      if (!block.left) {
+        var ledger = block.ledger;
+        if (!ledger) {
+          block = waffleFetchBudget_(true);
+          ledger = block.ledger;
+        }
+        block.left = 32;
+        block.total += block.left;
+        ledger[block.hour] = (ledger[block.hour] || 0) + block.left;
+        PropertiesService.getScriptProperties().setProperty(WAFFLE_FETCH_LEDGER_,JSON.stringify(ledger));
+        delete block.ledger;
+      }
+      block.left--;
+      CacheService.getScriptCache().put(WAFFLE_FETCH_BLOCK_,JSON.stringify(block),3600);
+      return true;
+    } finally { lock.releaseLock(); }
+  } catch (_) { return !neonBackgroundRead_; }
+}
+
+// Other outbound calls share the same Google allowance as Neon.
+function waffleFetch_(url, options) {
+  if (!waffleReserveFetch_()) throw Error('Background refresh paused to reserve capacity for saves.');
+  return UrlFetchApp.fetch(url,options);
+}
 
 function neonReadCooldown_() {
   try { return !!CacheService.getScriptCache().get('PALZ_NEON_READ_COOLDOWN'); }
@@ -12,6 +77,7 @@ function neonReadCooldown_() {
 
 function neonPauseActive_() {
   if (!neonBackgroundRead_) return false;
+  if (waffleBackgroundQuotaLow_()) return true;
   try { return !!CacheService.getScriptCache().get(NEON_PAUSE_KEY_); }
   catch (_) { return false; }
 }
@@ -155,6 +221,8 @@ function getNeonTransferReport() {
     savingsBasis:'Matched full downloads less change checks for the same version, within six hours',
     estimatedSavedBytes:Object.keys(workflows).reduce(function(sum,key){return sum+(workflows[key].estimatedSavedBytes || 0);},0),
     bytes:Object.keys(workflows).reduce(function(sum,key){return sum+workflows[key].bytes;},0)};
+  var budget = waffleFetchBudget_();
+  result.fetchBudget = {estimatedCalls:budget.total-budget.left,backgroundStopAt:WAFFLE_FETCH_RESERVE_AT_};
   console.log(JSON.stringify(result));
   return result;
 }

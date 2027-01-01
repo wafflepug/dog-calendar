@@ -288,7 +288,7 @@ function waffleAiToolDefinitions_() {
 }
 
 function waffleAiCallOpenAI_(apiKey, payload) {
-  var response = UrlFetchApp.fetch('https://api.openai.com/v1/responses', {
+  var response = waffleFetch_('https://api.openai.com/v1/responses', {
     method: 'post',
     contentType: 'application/json',
     headers: {

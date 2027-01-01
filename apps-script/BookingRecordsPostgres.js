@@ -804,6 +804,34 @@ function bookingRecordSeedProofs_(props,store,care) {
   return state;
 }
 
+// Share only verified, identity-scoped reads for the same committed generation.
+// A pending read can use the verified Sheets path instead of starting another
+// download. Keep the lock out of both the database query and the save path.
+function bookingProfileReadSlot_(request, baseline) {
+  if (!request || request.verifySavedStatus || !request.dogId) return null;
+  var action = request.action;
+  var stayProfile = action === 'get_guest_profile' || action === 'get_guest_belongings';
+  if (stayProfile ? !request.stayId || !request.stayKey :
+      action !== 'get_dog_master_profile' && action !== 'get_dog_history') return null;
+  var key = 'PALZ_PROFILE_'+canonicalStayMutationPayloadV11225_([baseline, todayPostgresToday_(),
+    action,request.stayKey,request.stayId,request.dogId,request.dogName,request.breed,request.masterKey,request.limit]);
+  try {
+    var cache = CacheService.getScriptCache(), lock = LockService.getUserLock();
+    if (!lock.tryLock(100)) return {pending:true};
+    try {
+      var value = cache.get(key);
+      if (value === 'pending') return {pending:true};
+      if (value) {
+        var result = JSON.parse(value);
+        if (result.result === 'success' && result.source === 'postgres' && result.verified === true &&
+            Date.now() - result.capturedAt >= 0 && Date.now() - result.capturedAt < 30000) return {result:result};
+      }
+      cache.put(key,'pending',30);
+      return {key:key,cache:cache};
+    } finally { lock.releaseLock(); }
+  } catch (_) { return null; }
+}
+
 function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
   var props = PropertiesService.getScriptProperties(), scope = bookingRecordScope_(includeCare);
   function version() {
@@ -840,7 +868,12 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
   // Use the same verified backup path as a transport failure during cooldown.
   var paused = (typeof neonPauseActive_ === 'function' && neonPauseActive_()) ||
     (typeof neonReadCooldown_ === 'function' && neonReadCooldown_());
-  if (outage || paused || sheetsOnly === true) {
+  var slot = !outage && !paused && !sheetsOnly && bookingProfileReadSlot_(request,baseline);
+  if (slot && slot.result) {
+    if (version() !== baseline) throw Error('Records changed during the read.');
+    return slot.result;
+  }
+  if (outage || paused || sheetsOnly === true || (slot && slot.pending)) {
     snapshot = bookingRecordSnapshot_(store,scope,true);
     backup = true;
   } else try {
@@ -922,6 +955,10 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
       result.source = backup ? 'sheets' : 'postgres';
       result.verified = true;
       result.capturedAt = Date.now();
+      if (slot && slot.key && !backup && version() === baseline) {
+        try { slot.cache.put(slot.key,JSON.stringify(result),30); }
+        catch (_) { /* Oversized profiles still return normally. */ }
+      }
     }
     return result;
   } finally {bookingRecordView_ = previous;}
