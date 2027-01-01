@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2026.12.31.02",
-  "releaseName": "Private Sales Retry Recovery",
+  "assetRevision": "2027.01.01.01",
+  "releaseName": "Care Profile Recovery",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,
