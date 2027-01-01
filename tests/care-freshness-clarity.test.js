@@ -12,6 +12,9 @@ const record = { updatedAt: '2026-10-15T08:30:00.000Z', retrievedAt: '2026-10-17
 const updated = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(record.updatedAt));
 
 test('one Care indicator describes loading, refreshing, saved, offline and failed states truthfully', () => {
+  assert.deepEqual(freshness({limitedCare:true}, 'saved', 'resolved'), {
+    text: 'Booking verified · care details unavailable', state: 'error'
+  });
   assert.equal(freshness(null, 'loading', 'resolved').state, 'loading');
   assert.equal(freshness(record, 'refreshing', 'resolved').text, `Refreshing · saved record · updated ${updated}`);
   assert.equal(freshness(record, 'saved', 'resolved').text, `Saved record · updated ${updated}`);

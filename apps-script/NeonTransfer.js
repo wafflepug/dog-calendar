@@ -28,7 +28,7 @@ function neonUpdatePause_(status, failure) {
       var seconds = status === 402 ? Math.min(21600, Math.ceil((next-now)/1000)) : 300;
       cache.put(NEON_PAUSE_KEY_,'paused',Math.max(1,seconds));
       if (status === 0 || status >= 500) {
-        var throttled = ['quota','bandwidth','service-limit'].includes(failure);
+        var throttled = failure === 'quota' || failure === 'bandwidth' || /-limit$/.test(failure);
         cache.put('PALZ_NEON_READ_COOLDOWN','paused',throttled ? 300 : 30);
       }
     }

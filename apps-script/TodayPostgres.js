@@ -30,7 +30,9 @@ function waffleNeonQuery_(role, password, query, params) {
     // Keep diagnostics free of URLs, credentials, SQL and record contents.
     var message = String(error && error.message || '');
     var failure = status ? 'HTTP_'+status : /bandwidth/i.test(message) ? 'bandwidth' :
-      /too many times|limit exceeded/i.test(message) ? 'service-limit' : /quota/i.test(message) ? 'quota' :
+      /too many times|limit exceeded/i.test(message) ?
+        (/one day|daily/i.test(message) ? 'daily-limit' : /short time|per second/i.test(message) ? 'rate-limit' :
+          /urlfetch|url fetch/i.test(message) ? 'urlfetch-limit' : 'service-limit') : /quota/i.test(message) ? 'quota' :
       /timed out|timeout/i.test(message) ? 'timeout' : /dns|host not found/i.test(message) ? 'dns' :
       /ssl|certificate/i.test(message) ? 'tls' : /permission|authoriz/i.test(message) ? 'permission' : 'transport';
     if (typeof console !== 'undefined' && console.warn) console.warn('Neon connection failure: '+failure);

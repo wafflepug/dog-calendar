@@ -10820,6 +10820,7 @@ registerWaffleServiceWorker();
     }
 
     function getDirectoryCareBriefFreshness(record, readState, identityState, presentation = {}) {
+        if (record?.limitedCare) return { text: 'Booking verified · care details unavailable', state: 'error' };
         if (identityState === 'missing' || readState === 'not-found') return { text: 'No saved care record', state: 'missing' };
         if (identityState === 'unresolved' || readState === 'identity-conflict') return { text: 'Care record identity needs review', state: 'unresolved' };
         const updatedDate = record?.updatedAt ? new Date(record.updatedAt) : null;
@@ -10925,10 +10926,11 @@ registerWaffleServiceWorker();
         const malformedSafetyFlags = !!safetyCandidate && safetyFlags !== undefined && !validSafetyFlags;
         const safetyRecord = validSafetyFlags ? safetyCandidate : null;
         const attributes =
-            profileRecord?.intakeAttributes && typeof profileRecord.intakeAttributes === 'object'
+            !profileRecord?.limitedCare && profileRecord?.intakeAttributes && typeof profileRecord.intakeAttributes === 'object'
                 ? profileRecord.intakeAttributes
                 : null;
-        const profileReadState = card.querySelector('[data-directory-detail="profile"]')?.dataset.profileReadState || (attributes ? 'saved' : 'loading');
+        const profileReadState = profileRecord?.limitedCare ? 'error' :
+            card.querySelector('[data-directory-detail="profile"]')?.dataset.profileReadState || (attributes ? 'saved' : 'loading');
         const missingProfile = (identityBlocked && card.dataset.profileIdentityBlockedReason === 'missing') || profileReadState === 'not-found';
         const profileIdentityNeedsReview = identityAmbiguous || (identityBlocked && !missingProfile) || profileReadState === 'identity-conflict';
         const activeFlags = safetyRecord ? getActiveCareFlags(safetyRecord) : [];
@@ -12678,7 +12680,12 @@ registerWaffleServiceWorker();
                 (!swr.unchanged || !cachedRendered)
             ) {
                 const applied = applyRecord(swr.data.record);
-                if (applied && readIsCurrent()) setDirectoryProfileReadStatus(details, 'fresh', 'Care details updated');
+                if (applied && readIsCurrent()) {
+                    if (swr.data.record?.limitedCare) {
+                        setDirectoryProfileReadStatus(details, 'error', 'Booking verified. Care details could not be verified.',
+                            () => loadDirectoryProfileDetail(card, details, { force: true }));
+                    } else setDirectoryProfileReadStatus(details, 'fresh', 'Care details updated');
+                }
             } else if (readIsCurrent() && swr.offlineFallback && typeof navigator !== 'undefined' && navigator.onLine === false) {
                 setDirectoryProfileReadStatus(details, 'error', 'Saved details shown · offline refresh unavailable', () => loadDirectoryProfileDetail(card, details, { force: true }), { offline: true, refreshFailed: true });
             } else if (readIsCurrent() && swr.offlineFallback) {
@@ -14829,7 +14836,7 @@ registerWaffleServiceWorker();
         const initialized = card.dataset.profileCareSectionsInitialized === 'true';
         const expandedSubTabs = new Set(String(initialized ? card.dataset.profileSubTabs : (card.dataset.profileSubTabs || selectedSubTab)).split(',').map(value => value.trim()).filter(Boolean));
         const profileDetails = card.querySelector('[data-directory-detail="profile"]');
-        const profileReadState = profileDetails?.dataset.profileReadState || (record ? 'saved' : 'loading');
+        const profileReadState = record?.limitedCare ? 'error' : profileDetails?.dataset.profileReadState || (record ? 'saved' : 'loading');
         const stayKey = String(card.dataset.stayKey || card.dataset.directoryStayKey || '').trim();
         const hasStableIdentity = !!(card.dataset.directoryStayId || card.dataset.directoryDogId);
         const recordIdentity = record?.identity;
@@ -14840,7 +14847,7 @@ registerWaffleServiceWorker();
         const safetyRecord = (card.dataset.profileIdentityBlocked && card.dataset.profileIdentityBlocked === directoryProfileIdentityCacheKey(card)) || hasStableIdentity
             ? (scopedProfileSafety && record?.riskFlags ? record : null)
             : (careRiskRecordsCache[stayKey] || directorySummaryRecordsCache[stayKey] || belongingsRecordsCache[stayKey] || null);
-        const safetyState = directorySafetyReadFailures.has(stayKey) ? 'error' : safetyRecord?.riskFlags && typeof safetyRecord.riskFlags === 'object' ? 'saved' : 'loading';
+        const safetyState = record?.limitedCare || directorySafetyReadFailures.has(stayKey) ? 'error' : safetyRecord?.riskFlags && typeof safetyRecord.riskFlags === 'object' ? 'saved' : 'loading';
         const categoryIdPrefix = String(card.dataset.directorySourceRow || stayKey || card.id || 'profile').replace(/[^a-zA-Z0-9_-]/g, '-');
         const previousSnapshot = directoryIntakeRenderSnapshots.get(host);
         const previousIdentity = previousSnapshot?.identity || '';
@@ -14875,7 +14882,8 @@ registerWaffleServiceWorker();
             }).join('');
             const summary = directoryCareCategorySummary(tab.key, attributes, profileReadState, safetyRecord, safetyState);
             const content = tab.key === 'safety'
-                ? '<div class="directory-profile-care-host" data-directory-profile-care><div class="intake-profile-empty">Loading safety settings…</div></div>'
+                ? '<div class="directory-profile-care-host" data-directory-profile-care><div class="intake-profile-empty">' +
+                    (record?.limitedCare ? 'Safety status unavailable' : 'Loading safety settings…') + '</div></div>'
                 : `${groupsHtml}<div class="intake-profile-read-view" data-intake-read-category="${escapeDashboardHtml(tab.key)}">${intakeAttributeReadViewHtml(categoryFields.filter(field => !field.enhanced || String(attributes[field.key] ?? '').trim()), attributes, profileReadState, tab.key)}</div>`;
             return `
                 <section class="care-category-card${active ? ' is-expanded' : ''}" data-care-category="${escapeDashboardHtml(tab.key)}">
@@ -14984,6 +14992,10 @@ registerWaffleServiceWorker();
             );
 
         if (!host) return;
+        if (record?.limitedCare) {
+            setDirectorySummaryHtml(host, '<div class="intake-profile-empty">Safety status unavailable</div>', 'directoryProfileSafetyGeneratedHtml');
+            return;
+        }
 
         const riskFlags =
             record &&
@@ -15024,7 +15036,7 @@ registerWaffleServiceWorker();
         const safetySummary = host.closest('[data-care-category]')?.querySelector('[data-care-category-summary="safety"]');
         const stayKey = String(card.dataset.stayKey || card.dataset.directoryStayKey || '').trim();
         const savedSafetyRecord = careRiskRecordsCache[stayKey] || directorySummaryRecordsCache[stayKey] || belongingsRecordsCache[stayKey] || (record?.riskFlags ? record : null);
-        const safetyState = directorySafetyReadFailures.has(stayKey) ? 'error' : savedSafetyRecord?.riskFlags && typeof savedSafetyRecord.riskFlags === 'object' ? 'saved' : 'loading';
+        const safetyState = record?.limitedCare || directorySafetyReadFailures.has(stayKey) ? 'error' : savedSafetyRecord?.riskFlags && typeof savedSafetyRecord.riskFlags === 'object' ? 'saved' : 'loading';
         if (safetySummary) {
             const summary = directoryCareCategorySummary('safety', {}, 'saved', savedSafetyRecord, safetyState);
             setDirectorySummaryText(safetySummary, summary.text);
