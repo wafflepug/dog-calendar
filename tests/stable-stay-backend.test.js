@@ -861,6 +861,15 @@ function postgresBookingHarness(options = {}) {
   assert.equal(limitedRead.source,'sheets-review');
   assert.equal(limitedRead.bookingVerified,true);
   assert.equal(limitedRead.verified,false);
+  const tableKey = 'PALZ_BOOKING_RECORDS_STORAGE_TABLE_PROOFS';
+  const proof = ctx.bookingRecordProofState_(ctx.PropertiesService.getScriptProperties(), 'PALZ_BOOKING_RECORDS_STORAGE', store.epoch);
+  proof.hashes.bookings = ctx.canonicalStayMutationPayloadV11225_(ctx.bookingRecordGrid_(sheet));
+  props.set(tableKey,JSON.stringify(proof));
+  assert.equal(readers[1]().source,'sheets-review');
+  proof.hashes.operations = 'mismatch';
+  props.set(tableKey,JSON.stringify(proof));
+  assert.equal(readers[1]().source,'unavailable');
+  props.delete(tableKey);
   vm.runInContext(code.slice(code.indexOf('function normalizeV108Identity_'),updateLookupEnd),ctx);
   vm.runInContext(code.slice(updateLookupEnd,code.indexOf('function getV108ReturningGuestPrefill_',updateLookupEnd)),ctx);
   const history = ctx.bookingRecordRoute_({action:'get_dog_history',dogId},()=>assert.fail('Unverified care'));

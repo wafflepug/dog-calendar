@@ -278,6 +278,7 @@ function outageSyncStatus_() {
 }
 
 function outageMaintenance_() {
+  if (typeof neonPauseActive_ === 'function' && neonPauseActive_()) return;
   var props = PropertiesService.getScriptProperties();
   ['records','handover'].forEach(function(scope) {
     var key = scope === 'records' ? 'PALZ_CARE_RECORDS_STORAGE' : 'PALZ_HANDOVER_STORAGE';
@@ -299,6 +300,7 @@ function outageMaintenance_() {
     catch (_) { console.warn('Stay reconciliation deferred.'); }
   }
   OUTAGE_MIRRORS_.forEach(function(kind) {
+    if (typeof neonPauseActive_ === 'function' && neonPauseActive_()) return;
     try {
       var raw = props.getProperty(outageKey_(kind));
       var proof = JSON.parse(raw);
