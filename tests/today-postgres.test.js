@@ -55,6 +55,7 @@ test('Today reuses only the matching snapshot and still refreshes Meet & Greet s
   const payload = makeBackend({mode:'miss'}).read().payload;
   const ctx = vm.createContext({
     WAFFLE_PAGE:'calendar',document:{hidden:false,getElementById:()=>({}),addEventListener(){}},
+    showMirrorSyncStatus(){},
     setInterval(){},getLocalTodayDateString:()=>day,globalCalendar:{getEvents:()=>[]},
     renderV10OperationsHome(){},queryAppsScript:async request=>{
       requests.push(request);
