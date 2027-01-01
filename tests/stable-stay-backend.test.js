@@ -1006,6 +1006,15 @@ function postgresBookingHarness(options = {}) {
     assert.equal(response.source,'sheets');
     assert.equal(response.verified,true);
   }
+  const proofKey='PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS';
+  const careProof=props.get(proofKey);
+  props.delete(proofKey);
+  const partial=readers[1]();
+  assert.equal(partial.source,'sheets-review');
+  assert.equal(partial.bookingVerified,true);
+  assert.equal(partial.careVerified,false);
+  assert.equal(partial.bookings[0][9],'Sample note');
+  props.set(proofKey,careProof);
   const fallback=ctx.bookingRecordRoute_({action:'get_guest_profile'},()=>({result:'success'}));
   assert.equal(fallback.source,'sheets');
   sheet.rows[1][9]='Changed outside PostgreSQL';

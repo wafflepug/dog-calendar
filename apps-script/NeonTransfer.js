@@ -5,6 +5,11 @@ var neonTransferBatch_ = null;
 var neonBackgroundRead_ = false;
 var NEON_PAUSE_KEY_ = 'PALZ_NEON_BACKGROUND_PAUSE';
 
+function neonReadCooldown_() {
+  try { return !!CacheService.getScriptCache().get('PALZ_NEON_READ_COOLDOWN'); }
+  catch (_) { return false; }
+}
+
 function neonPauseActive_() {
   if (!neonBackgroundRead_) return false;
   try { return !!CacheService.getScriptCache().get(NEON_PAUSE_KEY_); }
@@ -16,11 +21,13 @@ function neonUpdatePause_(status) {
     var cache = CacheService.getScriptCache();
     if (status === 200) {
       if (cache.get(NEON_PAUSE_KEY_)) cache.remove(NEON_PAUSE_KEY_);
+      if (cache.get('PALZ_NEON_READ_COOLDOWN')) cache.remove('PALZ_NEON_READ_COOLDOWN');
     } else if (status === 402 || status === 429 || status >= 500 || status === 0) {
       var now = new Date();
       var next = Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1);
       var seconds = status === 402 ? Math.min(21600, Math.ceil((next-now)/1000)) : 300;
       cache.put(NEON_PAUSE_KEY_,'paused',Math.max(1,seconds));
+      if (status === 0 || status >= 500) cache.put('PALZ_NEON_READ_COOLDOWN','paused',30);
     }
   } catch (_) { /* A cache outage must not affect a foreground request. */ }
 }
