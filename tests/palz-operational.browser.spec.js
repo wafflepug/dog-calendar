@@ -391,6 +391,21 @@ test('Today reviews and accepts only the selected owner request and updates afte
   await expect(page.getByLabel('Owner access key')).toHaveValue('');
 });
 
+test('photo-only stays show the saved photo count on Today and the return checklist',async ({page}) => {
+  await page.setContent('<div id="v10TodayAgenda"><div class="v10-agenda-row" data-today-photo-stay-key="key"><a data-today-stay-id="s" data-today-dog-id="d"><strong>Coco</strong></a><button data-today-view-photos>View belongings</button></div></div><main></main>');
+  await page.addScriptTag({content:section('waffle-app.js','function mountBelongingsReturns','async function openTodayActionPhotos')});
+  await page.evaluate(() => {
+    const id = {stayId:'s',dogId:'d',stayKey:'key'};
+    window.queryAppsScript = async()=>({...id,result:'success',items:[],photos:Array(8).fill({label:'Photo'})});
+    hydrateTodayPacking(document.getElementById('v10TodayAgenda'));
+    mountBelongingsReturns(document.querySelector('main'),id,false,true);
+  });
+  await expect(page.locator('[data-today-view-photos]')).toHaveText('View 8 photos');
+  await expect(page.locator('summary')).toHaveText('View 8 photos');
+  expect(await page.evaluate(()=>[packingSummary([],[]),packingSummary([], [{}]),packingSummary([])]))
+    .toEqual(['No belongings recorded','View 1 photo','View belongings']);
+});
+
 test('packing counts follow verified return marks on the open checklist and the Today row',async ({page}) => {
   await page.route('https://example.test/bed.jpg',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44"><rect width="44" height="44" fill="red"/></svg>'}));
   await page.setContent('<div id="v10TodayAgenda"><div class="v10-agenda-row" data-today-photo-stay-key="key"><a data-today-stay-id="s" data-today-dog-id="d"><strong>Waffle</strong></a><button data-today-view-photos>View belongings</button></div></div><main></main>');

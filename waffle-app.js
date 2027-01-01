@@ -1855,9 +1855,10 @@ function mountBelongingsReturns(host, identity, readOnly = false, packing = fals
         list.replaceChildren();
         const items = record.items, photos = Array.isArray(record.photos) ? record.photos : [];
         heading.textContent = items.length ? 'Return checklist · ' + items.filter(item => item.returned).length + ' of ' + items.length + ' returned' : 'Return checklist';
-        if (packing) heading.textContent = packingSummary(items);
-        rememberTodayPacking(identity, packingSummary(items));
-        if (!items.length) list.textContent = 'No items recorded for this stay.';
+        const summary = packingSummary(items, record.photos);
+        if (packing) heading.textContent = summary;
+        rememberTodayPacking(identity, summary);
+        if (!items.length) list.textContent = photos.length ? 'No checklist items marked. Review the photos before check-out.' : 'No checklist items marked.';
         const normalize = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
         const rows = new Map();
         for (const item of (packing ? items.slice().sort((a,b) => Number(a.returned) - Number(b.returned)) : items)) {
@@ -1921,8 +1922,12 @@ function mountBelongingsReturns(host, identity, readOnly = false, packing = fals
 }
 
 const todayPacking = new Map();
-function packingSummary(items) {
-    if (!items.length) return 'No belongings recorded';
+function packingSummary(items, photos) {
+    if (!items.length) {
+        if (!Array.isArray(photos)) return 'View belongings';
+        if (!photos.length) return 'No belongings recorded';
+        return 'View ' + photos.length + (photos.length === 1 ? ' photo' : ' photos');
+    }
     const left = items.filter(item => !item.returned);
     if (!left.length) return 'All belongings returned';
     const names = left.slice(0,2).map(item => {
@@ -1963,8 +1968,8 @@ function hydrateTodayPacking(agenda) {
         if (cached && Date.now()-cached.at < 60000) continue;
         const loading = {at:Date.now(),text:cached?.text || ''};
         todayPacking.set(key,loading);
-        window.queryAppsScript({action:'get_belongings_returns',...id},{maxAttempts:1}).then(record => {
-            if (todayPacking.get(key) === loading && verifiedPackingRecord(record,id)) rememberTodayPacking(id,packingSummary(record.items));
+        window.queryAppsScript({action:'get_belongings_returns',...id,background:true},{maxAttempts:1}).then(record => {
+            if (todayPacking.get(key) === loading && verifiedPackingRecord(record,id)) rememberTodayPacking(id,packingSummary(record.items,record.photos));
         }).catch(() => {});
     }
 }
@@ -2101,7 +2106,7 @@ async function openTodayActionPhotos(button) {
             record.items?.[item.key]?.present || String(record.items?.[item.key]?.description || '').trim()
         );
         content.removeAttribute('role');
-        content.innerHTML = '<h3>Items</h3><p>No items recorded for this stay.</p><h3>Belongings photos</h3>';
+        content.innerHTML = '<h3>Items</h3><p>No checklist items marked.</p><h3>Belongings photos</h3>';
         if (items.length) {
             const list = document.createElement('ul');
             for (const item of items) {
@@ -13319,6 +13324,7 @@ registerWaffleServiceWorker();
                     ? (swr.data?.source === 'postgres' ? 'postgres' : 'sheets') : 'cached';
             }
             if (typeof showBookingReadSource === 'function') showBookingReadSource('Guests',rosterState === 'success' ? swr.data.source : 'cached');
+            if (rosterState === 'success') void hydrateMissingDirectoryPortraits(options.force);
             if (feedback) feedback.textContent = rosterState === 'success' || rosterState === 'cached' ? ''
                 : navigator.onLine ? 'Refresh failed. Showing saved guests.' : 'Offline. Showing saved guests.';
             updateDirectoryEmptyState();
@@ -19511,6 +19517,38 @@ registerWaffleServiceWorker();
     }
 
 
+    // A roster can omit portraits even when the stay's photo is available.
+    // Use one batch for the visible directory, never an individual profile read per dog.
+    const directoryPortraitChecks = new Map();
+    async function hydrateMissingDirectoryPortraits(force = false) {
+        const targets = new Map();
+        for (const card of document.querySelectorAll('#directory-grid .directory-card[data-directory-stay-key]')) {
+            const {directoryStayKey:stayKey, directoryStayId:stayId, directoryDogId:dogId} = card.dataset;
+            if (!stayKey || !stayId || !dogId || card.querySelector('[data-directory-tile-photo] img')) continue;
+            const key = packingKey({stayKey,stayId,dogId});
+            if (!force && Date.now() - (directoryPortraitChecks.get(key) || 0) < 300000) continue;
+            directoryPortraitChecks.set(key,Date.now());
+            targets.set(stayKey,{card,stayId,dogId,key,checked:directoryPortraitChecks.get(key)});
+        }
+        if (!targets.size) return;
+        try {
+            const response = await queryAppsScript({action:'get_belongings',stayKeys:[...targets.keys()],background:true},
+                {maxAttempts:1,timeoutMs:15000});
+            if (response?.result !== 'success' || !Array.isArray(response.records)) return;
+            for (const record of response.records) {
+                const target = targets.get(record.stayKey);
+                if (!target?.card.isConnected || directoryPortraitChecks.get(target.key) !== target.checked ||
+                    target.card.dataset.directoryStayKey !== record.stayKey ||
+                    target.card.dataset.directoryStayId !== target.stayId || target.card.dataset.directoryDogId !== target.dogId ||
+                    String(record.stayId).toLowerCase() !== target.stayId.toLowerCase() ||
+                    String(record.dogId).toLowerCase() !== target.dogId.toLowerCase() ||
+                    target.card.querySelector('[data-directory-tile-photo] img')) continue;
+                const photo = record.dogPhoto || record.dogPhotoGallery?.at(-1);
+                if (photo) setDirectoryDogPhoto(record.stayKey,{dogPhoto:photo},target.card);
+            }
+        } catch (_) { /* Keep the guest list usable if photos are unavailable. */ }
+    }
+
     function directoryPhotoTilePreviewUrl(previewUrl, tileShell) {
         const originalUrl = String(previewUrl || '').trim();
         if (!originalUrl) return '';
@@ -19673,12 +19711,7 @@ registerWaffleServiceWorker();
                 : null;
 
         const imageUrl =
-            dogPhoto &&
-            dogPhoto.previewUrl
-                ? String(
-                    dogPhoto.previewUrl
-                )
-                : '';
+            String(dogPhoto?.previewUrl || dogPhoto?.url || dogPhoto?.driveUrl || '');
 
         const dogName =
             card.dataset

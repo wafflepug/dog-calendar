@@ -1,7 +1,7 @@
 {
   "build": "2026.08.28.01",
-  "assetRevision": "2027.01.01.02",
-  "releaseName": "Care Profile Recovery",
+  "assetRevision": "2027.01.02.01",
+  "releaseName": "Guest Photos and Belongings",
   "careIteration": {
     "returningDogSuggestions": true,
     "reviewedCareInheritance": true,
