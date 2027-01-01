@@ -457,6 +457,38 @@ function bookingRecordCompare_(store,tables) {
   return proof;
 }
 
+// Exercise the production fallback without a network call or a write.
+function verifyCareSheetsFallback() {
+  var owner = String(Session.getEffectiveUser().getEmail() || '');
+  if (!owner || Session.getActiveUser().getEmail() !== owner) throw Error('Owner authentication required.');
+  var store = bookingRecordsStore_();
+  var result = {};
+  ['active','past'].forEach(function(roster) {
+    var scope = {records:['bookings','operations'],care:roster === 'past' ? ['care'] : ['care','intake','legacy']};
+    var request = {action:'get_guest_roster_postgres',roster:roster};
+    try {
+      var data = bookingRecordRead_(store,scope,function(){return bookingRecordGuests_(roster);},request,true);
+      result[roster] = {source:data.source,count:data.bookings.length};
+      if (roster === 'active') {
+        var guest = data.bookings.find(function(row){return row.stayId && row.dogId;});
+        if (!guest) return;
+        var profile = {action:'get_guest_profile',stayKey:guest.stayKey,stayId:guest.stayId,dogId:guest.dogId};
+        var detail = bookingRecordRead_(store,{records:['bookings'],care:['care']},function(){
+          return {result:'success',record:getGuestProfileDetail_(profile)};
+        },profile,true);
+        result.profile = {source:detail.source,resolved:detail.record.resolution.status === 'resolved',photo:!!detail.record.dogPhoto};
+      }
+    } catch (error) {
+      var message = String(error.message || '');
+      result[roster+'Error'] = /verification|verified|proof/i.test(message) ? 'proof' :
+        /pending|awaiting|changed/i.test(message) ? 'pending' : /identity/i.test(message) ? 'identity' :
+        /sheet|target|backup/i.test(message) ? 'sheet' : /quota|limit|too many/i.test(message) ? 'quota' : 'reader';
+    }
+  });
+  console.log(JSON.stringify(result));
+  return result;
+}
+
 function verifyLiveBookingRecordsPostgres() {
   return bookingPgOwnerLock_(function(props) {
     bookingPgPreflight_();
@@ -761,7 +793,7 @@ function bookingRecordSeedProofs_(props,store,care) {
   return state;
 }
 
-function bookingRecordRead_(store,includeCare,build,request) {
+function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
   var props = PropertiesService.getScriptProperties(), scope = bookingRecordScope_(includeCare);
   function version() {
     if (props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') || props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING') ||
@@ -797,7 +829,7 @@ function bookingRecordRead_(store,includeCare,build,request) {
   // Use the same verified backup path as a transport failure during cooldown.
   var paused = (typeof neonPauseActive_ === 'function' && neonPauseActive_()) ||
     (typeof neonReadCooldown_ === 'function' && neonReadCooldown_());
-  if (outage || paused) {
+  if (outage || paused || sheetsOnly === true) {
     snapshot = bookingRecordSnapshot_(store,scope,true);
     backup = true;
   } else try {
@@ -839,7 +871,8 @@ function bookingRecordRead_(store,includeCare,build,request) {
       // An independently verified booking can still open when a care proof
       // is missing. Never replace a mismatched current proof with an older one.
       var missingCareProof = isCare && !state.hashes[kind] && !legacyProof;
-      if (!request || !scope.care.length || (!legacyProof && !outage && !missingCareProof && request.action !== 'get_dog_history')) {
+      var verifiedRoster = isCare && request && request.action === 'get_guest_roster_postgres';
+      if (!request || !scope.care.length || (!legacyProof && !outage && !missingCareProof && !verifiedRoster && request.action !== 'get_dog_history')) {
         throw new Error('The Sheets backup could not be verified.');
       }
       limited = true;
@@ -988,7 +1021,6 @@ function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
     var result;
     if (roster) {
       result = bookingRecordGuests_(roster);
-
     } else if (history) {
       var stays = getV108DogHistory_({dogId:history});
       if (stays.dogId !== history || !stays.stayCount) throw Error('History identity could not be verified.');

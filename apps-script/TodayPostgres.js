@@ -29,13 +29,14 @@ function waffleNeonQuery_(role, password, query, params) {
   } catch (error) {
     // Keep diagnostics free of URLs, credentials, SQL and record contents.
     var message = String(error && error.message || '');
-    var failure = status ? 'HTTP_'+status : /quota|too many times|limit exceeded/i.test(message) ? 'quota' :
+    var failure = status ? 'HTTP_'+status : /bandwidth/i.test(message) ? 'bandwidth' :
+      /too many times|limit exceeded/i.test(message) ? 'service-limit' : /quota/i.test(message) ? 'quota' :
       /timed out|timeout/i.test(message) ? 'timeout' : /dns|host not found/i.test(message) ? 'dns' :
       /ssl|certificate/i.test(message) ? 'tls' : /permission|authoriz/i.test(message) ? 'permission' : 'transport';
     if (typeof console !== 'undefined' && console.warn) console.warn('Neon connection failure: '+failure);
     throw error;
   } finally {
-    if (typeof neonUpdatePause_ === 'function') neonUpdatePause_(success ? 200 : status || 0);
+    if (typeof neonUpdatePause_ === 'function') neonUpdatePause_(success ? 200 : status || 0, failure);
     if (typeof neonTransferRecord_ === 'function') {
       try { neonTransferRecord_(role,result,success); } catch (_) { /* Best effort. */ }
     }

@@ -16,7 +16,7 @@ function neonPauseActive_() {
   catch (_) { return false; }
 }
 
-function neonUpdatePause_(status) {
+function neonUpdatePause_(status, failure) {
   try {
     var cache = CacheService.getScriptCache();
     if (status === 200) {
@@ -27,7 +27,10 @@ function neonUpdatePause_(status) {
       var next = Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1);
       var seconds = status === 402 ? Math.min(21600, Math.ceil((next-now)/1000)) : 300;
       cache.put(NEON_PAUSE_KEY_,'paused',Math.max(1,seconds));
-      if (status === 0 || status >= 500) cache.put('PALZ_NEON_READ_COOLDOWN','paused',30);
+      if (status === 0 || status >= 500) {
+        var throttled = ['quota','bandwidth','service-limit'].includes(failure);
+        cache.put('PALZ_NEON_READ_COOLDOWN','paused',throttled ? 300 : 30);
+      }
     }
   } catch (_) { /* A cache outage must not affect a foreground request. */ }
 }
