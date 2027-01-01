@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startPushPilot } from './push-subscriptions.mjs';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { bundle, sampleSnapshot } from './push-rollback/build-sample.mjs';
 
 const devices = [
   {id:'sample-a',fid:'sample-install-a',preferences:{departures:false,reminders:false}},
@@ -66,9 +70,86 @@ test('rollback rejects changed cells and failed readback, then resumes without d
     return copy;
   }),/readback failed/);
   assert.deepEqual(await pilot.read(),before);
+  await assert.rejects(pilot.update('sample-a',{},false),/sealed/);
+  await assert.rejects(pilot.send(departure),/sealed/);
   assert.deepEqual(await pilot.rollback(),{devices:3,deliveries:1,receipts:1});
   assert.deepEqual(pilot.sheet,before);
   assert.deepEqual(await pilot.send(arrival),[]);
+});
+
+test('only a failed attempt retries after rollback, even with two competing senders',async t=>{
+  const pilot = await startPushPilot(devices);
+  t.after(pilot.close);
+  const ambiguous = {...arrival,identity:'sample-stay-2'};
+  await pilot.send(arrival,'failed');
+  await pilot.send(ambiguous,'uncertain');
+  await pilot.send(departure);
+  await pilot.rollback();
+  assert.deepEqual(await pilot.send(ambiguous),[]);
+  assert.deepEqual(await pilot.send(departure),[]);
+  const results = await Promise.all([pilot.send(arrival),pilot.send(arrival)]);
+  assert.deepEqual(results.flat(),['sample-a']);
+  assert.deepEqual(await pilot.send(arrival),[]);
+  assert.equal(new Set(pilot.sends).size,3);
+  assert.equal(pilot.sends.length,3);
+  const rows = (await pilot.read()).deliveries.slice(1);
+  const failed = rows.find(row=>row[3]==='failed');
+  assert.deepEqual(rows.filter(row=>row[0]===failed[0]).map(row=>[row[2],row[3]]),[[1,'failed'],[2,'delivered']]);
+});
+
+test('bound Sheets restore resumes a partial write, blocks edits and verifies receipts on replay',async ()=>{
+  const snapshot = await sampleSnapshot();
+  const bookId = 'sample-workbook-00000001';
+  const props = new Map(), tabs = new Map();
+  let locked = false, interrupt = true;
+  const owner = {getEmail:()=> 'sample@example.test'};
+  const ctx = {
+    PUSH_SAMPLE:bundle(bookId,snapshot), console:{log(){}},
+    Session:{getEffectiveUser:()=>owner},
+    Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},
+      computeDigest:(algorithm,value)=>[...createHash(algorithm).update(value).digest()]},
+    PropertiesService:{getDocumentProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)})},
+    LockService:{getScriptLock:()=>({tryLock:()=>{if (locked) return false; locked=true; return true;},
+      releaseLock:()=>{locked=false;}})},
+    SpreadsheetApp:{ProtectionType:{SHEET:'sheet'},flush(){},getActiveSpreadsheet:()=>({
+      getId:()=>bookId,getName:()=> 'Palz Stay sample push rollback drill',
+      getSheetByName:key=>tabs.get(key),
+      insertSheet(key){
+        const rows = [], id = tabs.size+1;
+        const protection = {setDescription(){return this;},addEditor(){},getEditors:()=>[owner],
+          removeEditors(){},canDomainEdit:()=>false,isWarningOnly:()=>false};
+        const tab = {rows,getSheetId:()=>id,getLastRow:()=>rows.length,protect:()=>protection,
+          getProtections:()=>[protection],getDataRange:()=>({getValues:()=>structuredClone(rows),
+            getFormulas:()=>rows.map(row=>row.map(()=>''))}),
+          getRange:row=>({setNumberFormats(){},setValues(tail){
+            assert.equal(row,rows.length+1);
+            assert.equal(ctx.tryPushEdit(),'Blocked competing edit');
+            if (key==='Push_Deliveries' && interrupt) {
+              interrupt=false;
+              rows.push(...structuredClone(tail.slice(0,2)));
+              throw Error('Interrupted sample write');
+            }
+            rows.push(...structuredClone(tail));
+          }})};
+        tabs.set(key,tab);
+        return tab;
+      }
+    })}
+  };
+  runInNewContext(readFileSync(new URL('push-rollback/Code.gs',import.meta.url),'utf8'),ctx);
+  assert.throws(()=>ctx.restorePushRollback(),/Interrupted/);
+  assert.equal(ctx.tryPushEdit(),'Blocked by rollback state');
+  assert.equal(ctx.restorePushRollback().appended,4);
+  assert.deepEqual(tabs.get('Push_Subscriptions').rows,snapshot.devices);
+  assert.deepEqual(tabs.get('Push_Deliveries').rows,snapshot.deliveries);
+  const replay = ctx.restorePushRollback();
+  assert.equal(replay.appended,0);
+  assert.deepEqual([replay.delivered,replay.uncertain,replay.retryable],[2,1,1]);
+  const uncertain = snapshot.deliveries.find(row=>row[3]==='uncertain');
+  assert.equal(JSON.parse(props.get(uncertain[0])).delivered,false);
+  tabs.get('Push_Subscriptions').rows[1][8]=false;
+  assert.throws(()=>ctx.restorePushRollback(),/Competing edit/);
+  assert.equal(tabs.get('Push_Subscriptions').rows[1][8],false);
 });
 
 test('sample-only restriction and unique installations', async t=>{
