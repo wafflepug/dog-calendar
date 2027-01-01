@@ -793,7 +793,11 @@ function bookingRecordRead_(store,includeCare,build,request) {
     return canonicalStayMutationPayloadV11225_([request.action,request.roster || '',day,generation,heads]).replace(/=+$/,'');
   }
   var snapshot;
-  if (outage) {
+  // A repeated failed read can hold the UI for longer than its timeout.
+  // Use the same verified backup path as a transport failure during cooldown.
+  var paused = (typeof neonPauseActive_ === 'function' && neonPauseActive_()) ||
+    (typeof neonReadCooldown_ === 'function' && neonReadCooldown_());
+  if (outage || paused) {
     snapshot = bookingRecordSnapshot_(store,scope,true);
     backup = true;
   } else try {
@@ -832,7 +836,12 @@ function bookingRecordRead_(store,includeCare,build,request) {
     var grid = snapshot.grids[kind];
     if (backup && !(legacyVerified && !state.hashes[kind]) &&
         state.hashes[kind] !== canonicalStayMutationPayloadV11225_(grid)) {
-      if (!request || !scope.care.length || (!legacyProof && !outage && request.action !== 'get_dog_history')) throw new Error('The Sheets backup could not be verified.');
+      // An independently verified booking can still open when a care proof
+      // is missing. Never replace a mismatched current proof with an older one.
+      var missingCareProof = isCare && !state.hashes[kind] && !legacyProof;
+      if (!request || !scope.care.length || (!legacyProof && !outage && !missingCareProof && request.action !== 'get_dog_history')) {
+        throw new Error('The Sheets backup could not be verified.');
+      }
       limited = true;
     }
     (isCare ? careGrids : recordGrids)[kind] = grid;
@@ -943,7 +952,11 @@ function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
   var photos = request.action === 'get_belongings';
   if (!roster && !profile && !photos && !history) throw Error('Care verification required.');
   var outage = props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE') && stayOpOutageState_(props);
-  if (!outage && (props.getProperty(BOOKING_RECORDS_KEY_+'_TABLE_PROOFS') ||
+  var bookingProof = bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch);
+  var currentProof = scope.records.every(function(kind) {
+    return bookingProof.hashes[kind] === canonicalStayMutationPayloadV11225_(snapshot.grids[kind]);
+  });
+  if (!outage && !currentProof && (props.getProperty(BOOKING_RECORDS_KEY_+'_TABLE_PROOFS') ||
       props.getProperty('PALZ_CARE_RECORDS_STORAGE_TABLE_PROOFS'))) throw Error('Care verification required.');
   var records = {grids:{},targets:{}};
   scope.records.forEach(function(kind) {
@@ -955,7 +968,7 @@ function bookingRecordLimitedRead_(store,scope,snapshot,props,version,request) {
   versionParts[2] = versionParts[3] = 0;
   versionParts.length = 5;
   if (outage ? scope.records.some(function(kind){return outage[kind] !== canonicalStayMutationPayloadV11225_(records.grids[kind]);}) :
-      props.getProperty(key) !== canonicalStayMutationPayloadV11225_([JSON.stringify(versionParts),records])) {
+      !currentProof && props.getProperty(key) !== canonicalStayMutationPayloadV11225_([JSON.stringify(versionParts),records])) {
     throw Error('The booking backup could not be verified.');
   }
   var care = snapshot.grids.care;

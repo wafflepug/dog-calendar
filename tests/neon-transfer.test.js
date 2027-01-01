@@ -181,6 +181,21 @@ test('A paused Neon project suppresses background calls but permits manual and r
   assert.equal(ctx.getNeonTransferReport().workflows.prearrival.calls,1);
 });
 
+test('The owner connection probe reports transport failures without credentials or SQL',()=>{
+  const {context:ctx,logs}=sample();
+  ctx.Session={getEffectiveUser:()=>({getEmail:()=> 'owner@example.test'}),getActiveUser:()=>({getEmail:()=> 'owner@example.test'})};
+  ctx.console.warn=message=>logs.push(message);
+  ctx.UrlFetchApp.fetch=()=>{throw Error('Timeout: sample-secret');};
+  assert.equal(ctx.verifyNeonConnection().connected,false);
+  assert.match(logs.join(' '),/timeout/);
+  assert.equal(ctx.neonReadCooldown_(),true);
+  ctx.neonUpdatePause_(200);
+  assert.equal(ctx.neonReadCooldown_(),false);
+  assert.doesNotMatch(logs.join(' '),/sample-secret|SELECT/);
+  ctx.Session.getActiveUser=()=>({getEmail:()=> ''});
+  assert.throws(()=>ctx.verifyNeonConnection(),/Owner authentication/);
+});
+
 test('The notification badge checks the version without reading a feed or hitting Neon',()=>{
   const {context:ctx,props}=sample();
   const code=readFileSync('apps-script/Code.js','utf8');

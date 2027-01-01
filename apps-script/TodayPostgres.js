@@ -26,12 +26,35 @@ function waffleNeonQuery_(role, password, query, params) {
     if (!Array.isArray(data.rows)) throw new Error('Invalid PostgreSQL response');
     success = true;
     return data.rows;
+  } catch (error) {
+    // Keep diagnostics free of URLs, credentials, SQL and record contents.
+    var message = String(error && error.message || '');
+    var failure = status ? 'HTTP_'+status : /quota|too many times|limit exceeded/i.test(message) ? 'quota' :
+      /timed out|timeout/i.test(message) ? 'timeout' : /dns|host not found/i.test(message) ? 'dns' :
+      /ssl|certificate/i.test(message) ? 'tls' : /permission|authoriz/i.test(message) ? 'permission' : 'transport';
+    if (typeof console !== 'undefined' && console.warn) console.warn('Neon connection failure: '+failure);
+    throw error;
   } finally {
     if (typeof neonUpdatePause_ === 'function') neonUpdatePause_(success ? 200 : status || 0);
     if (typeof neonTransferRecord_ === 'function') {
       try { neonTransferRecord_(role,result,success); } catch (_) { /* Best effort. */ }
     }
   }
+}
+
+// Owner-only, read-only probe using the exact transport and role used by Care.
+function verifyNeonConnection() {
+  var owner = String(Session.getEffectiveUser().getEmail() || '');
+  if (!owner || Session.getActiveUser().getEmail() !== owner) throw Error('Owner authentication required.');
+  var started = Date.now();
+  var result = {connected:false};
+  try {
+    var rows = bookingPgQuery_('SELECT 1 AS ready',[],true);
+    result.connected = rows.length === 1 && Number(rows[0].ready) === 1;
+  } catch (_) { /* The transport logs only its sanitised failure category. */ }
+  result.elapsedMs = Date.now()-started;
+  console.log(JSON.stringify(result));
+  return result;
 }
 
 function todayPostgresVersions_(properties) {
