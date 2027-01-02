@@ -56,7 +56,8 @@ function setupBelongings({ read } = {}) {
         window: {}, navigator: { onLine: true }
     };
     sandbox.advance = amount => { clock += amount; };
-    vm.runInNewContext(belongingsCode + '\nthis.api = window.WAFFLE_CARE_BELONGINGS_READS;', sandbox);
+    const badge = source.slice(source.indexOf('function showProfileMediaStatus('),source.indexOf('async function readDirectoryCareProfile('));
+    vm.runInNewContext(badge + belongingsCode + '\nthis.api = window.WAFFLE_CARE_BELONGINGS_READS;', sandbox);
     const card = (stayId, dogId) => ({ dataset: { directoryStayKey: 'same-name|2026-10-10|2026-10-12', directoryStayId: stayId, directoryDogId: dogId } });
     return { sandbox, cache, calls, card, api: sandbox.api };
 }

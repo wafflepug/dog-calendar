@@ -1842,13 +1842,26 @@ function mountBelongingsReturns(host, identity, readOnly = false, packing = fals
     if (!host) return;
     const {stayId, dogId, stayKey} = identity;
     if (!stayId || !dogId || !stayKey) { host.replaceChildren(); return; }
+    const badge = document.createElement('span');
+    badge.className = 'palz-media-sync';
+    badge.setAttribute('role','status');
+    badge.hidden = true;
     const details = document.createElement('details');
     details.className = 'palz-belongings-returns';
     details.innerHTML = '<summary>Return checklist</summary><div data-return-items></div><p role="status"></p><button type="button" data-return-reload>Refresh checklist</button>';
-    host.replaceChildren(details);
+    host.replaceChildren(badge,details);
     const heading = details.querySelector('summary'), list = details.querySelector('[data-return-items]');
     const status = details.querySelector('[role=status]'), refresh = details.querySelector('[data-return-reload]');
-    let busy = false, loaded = false;
+    let busy = false, loaded = false, timer, lastRead;
+    function showSync(state) {
+        clearTimeout(timer);
+        setCareMediaBadge(badge,state);
+        if (!badge.hidden) timer = setTimeout(() => {
+            if (!badge.isConnected || !host.getClientRects().length) return;
+            if (document.hidden || busy) return showSync(state);
+            void sync(null,true);
+        },30000);
+    }
     function render(record) {
         if (!verifiedPackingRecord(record, identity)) throw Error('Could not verify this stay.');
         loaded = true;
@@ -1892,20 +1905,36 @@ function mountBelongingsReturns(host, identity, readOnly = false, packing = fals
         }
         if (gallery.childElementCount) list.append(gallery);
     }
-    async function sync(change) {
+    async function sync(change,quiet = false) {
         if (busy) return;
         busy = true;
         refresh.disabled = true;
         list.querySelectorAll('input').forEach(input => { input.disabled = true; });
-        status.textContent = change ? 'Saving…' : 'Checking returned items…';
+        if (!quiet) status.textContent = change ? 'Saving…' : 'Checking returned items…';
         try {
             const id = {stayId,dogId,stayKey};
             const record = change ? await window.sendPayloadToAppsScript({action:'set_belonging_returned', ...id, ...change}) :
                 await window.queryAppsScript({action:'get_belongings_returns', ...id}, {dedupe:false,maxAttempts:1});
-            render(record);
+            if (!badge.isConnected) return;
+            if (record?.mediaSync === 'review' && record.stayId === stayId && record.dogId === dogId && record.stayKey === stayKey) {
+                throw Object.assign(new Error('Belongings need review.'),{mediaSync:'review'});
+            }
+            const snapshot = JSON.stringify(record);
+            if (!quiet || snapshot !== lastRead) render(record);
+            lastRead = snapshot;
+            showSync(record.mediaSync);
             status.textContent = change ? 'Saved.' : '';
             if (change && details.open) [...list.querySelectorAll('input')].find(input => input.dataset.returnKey === change.itemKey)?.focus({preventScroll:true});
-        } catch (_) {
+        } catch (error) {
+            if (error.mediaSync === 'review') {
+                showSync('review');
+                list.replaceChildren();
+                heading.textContent = 'Refresh belongings after review';
+                status.textContent = 'Belongings could not be verified for this stay.';
+                return;
+            }
+            if (quiet) { showSync(badge.dataset.state); return; }
+            if (!badge.hidden) showSync(badge.dataset.state);
             if (packing && !loaded) heading.textContent = 'Packing checklist · Tap to retry';
             status.textContent = change ? 'Return status could not be confirmed. Refresh the checklist before trying again.' : 'Could not load the return checklist. Try refreshing.';
         } finally {
@@ -1919,6 +1948,12 @@ function mountBelongingsReturns(host, identity, readOnly = false, packing = fals
         heading.textContent = 'Checking items to pack…';
         void sync();
     }
+}
+
+function setCareMediaBadge(badge,state) {
+    badge.hidden = !['pending','review'].includes(state);
+    badge.dataset.state = state || '';
+    badge.textContent = state === 'pending' ? 'Saved to Sheets · Sync pending' : state === 'review' ? 'Needs review' : '';
 }
 
 const todayPacking = new Map();
@@ -10668,11 +10703,9 @@ registerWaffleServiceWorker();
                     } else if (response && response.result === 'success') {
                         resolve(response);
                     } else {
-                        reject(new Error(
-                            response && response.error
-                                ? response.error
-                                : 'Apps Script returned an unknown error.'
-                        ));
+                        const error = new Error(response?.error || response?.message || 'Apps Script returned an unknown error.');
+                        if (response?.mediaSync === 'review') error.mediaSync = 'review';
+                        reject(error);
                     }
                 };
 
@@ -12142,6 +12175,29 @@ registerWaffleServiceWorker();
             !(directoryProfileIdentityIsAmbiguous(card) && !identity.hasStableIds) &&
             directoryProfileRecordMatchesIdentity(record, identity);
     }
+    function showProfileMediaStatus(card,identity,state) {
+        const badge = card.querySelector?.('[data-profile-media-sync]');
+        if (!badge || getDirectoryProfileReadIdentity(card).cacheKey !== identity.cacheKey) return;
+        clearTimeout(badge.syncTimer);
+        setCareMediaBadge(badge,state);
+        if (badge.hidden) return;
+        // The return checklist reads Sheets, so polling a queued save never downloads Neon records.
+        badge.syncTimer = setTimeout(async () => {
+            if (!badge.isConnected || !card.classList.contains('is-profile-active')) return;
+            if (document.hidden) return showProfileMediaStatus(card,identity,state);
+            const timer = badge.syncTimer;
+            const {stayId,dogId,stayKey} = identity;
+            let next = state;
+            try {
+                const record = await window.queryAppsScript({action:'get_belongings_returns',stayId,dogId,stayKey},
+                    {maxAttempts:1,timeoutMs:12000});
+                if (verifiedPackingRecord(record,identity)) next = record.mediaSync;
+            } catch (error) {
+                if (error.mediaSync === 'review') next = 'review';
+            }
+            if (timer === badge.syncTimer) showProfileMediaStatus(card,identity,next);
+        },30000);
+    }
     async function readDirectoryCareProfile(card, options = {}) {
         const identity = getDirectoryProfileReadIdentity(card);
         if (!identity.valid || !identity.stayKey ||
@@ -12272,12 +12328,14 @@ registerWaffleServiceWorker();
                     directoryProfileDetailCache[key] = responseRecord;
                 }
                 if (responseRecord && !result?.identityMismatch && !result?.offlineFallback && !result?.superseded) {
+                    showProfileMediaStatus(card,identity,responseRecord.mediaSync);
                     directoryProfileFreshAt.set(key, directoryProfileReadNow());
                     await notifyCached({ record: responseRecord }, { fresh: true });
                 }
                 directoryProfileReadEvent(requestId, requestStartedAt, 'request-end', cacheStatus,
                     result?.identityMismatch || responseFailed ? 'error' : result?.offlineFallback ? 'offline' : 'success', result);
                 if (!result?.superseded) {
+                    if (result?.error?.mediaSync === 'review') showProfileMediaStatus(card,identity,'review');
                     directoryProfileReadFailures.delete(key);
                     if (responseFailed || result?.offlineFallback || result?.identityMismatch) {
                         const failure = new Error(String(result?.error?.message || result?.data?.error || 'Care profile refresh failed.'));
@@ -12289,6 +12347,7 @@ registerWaffleServiceWorker();
                 }
                 return result;
             } catch (error) {
+                if (error?.mediaSync === 'review') showProfileMediaStatus(card,identity,'review');
                 const failure = error instanceof Error ? error : new Error(String(error || 'Care profile read failed.'));
                 directoryProfileReadFailures.delete(key);
                 directoryProfileReadFailures.set(key, { error: failure, expiresAt: directoryProfileReadNow() + DIRECTORY_PROFILE_READ_FAILURE_COOLDOWN_MS });
@@ -12372,6 +12431,7 @@ registerWaffleServiceWorker();
             if ((directoryBelongingsVersions.get(key) || 0) === version) {
                 if (result?.offlineFallback) { consumers.clear(); directoryBelongingsFreshConsumers.delete(key); return result; }
                 await fanout(record, result, true);
+                showProfileMediaStatus(card,identity,record.mediaSync);
                 directoryBelongingsFailures.delete(key);
                 consumers.clear(); directoryBelongingsFreshConsumers.delete(key);
                 return result;
@@ -20046,6 +20106,7 @@ registerWaffleServiceWorker();
                                             <div class="directory-care-brief-heading">
                                                 <div>
                                                     <h3>Care essentials</h3>
+                                                    <span data-profile-media-sync class="palz-media-sync" role="status" hidden></span>
                                                 </div>
                                                 <button type="button" class="directory-care-brief-action" data-care-brief-action="emergency-contact"><span class="care-tool-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 2.5 16 5v4.2c0 3.8-2.4 6.5-6 8.3-3.6-1.8-6-4.5-6-8.3V5z"/><path d="M10 6.2v5.2M7.4 8.8h5.2"/></svg></span>Emergency details</button>
                                                 <button type="button" class="directory-care-brief-refresh" data-care-brief-action="refresh" data-care-brief-refresh aria-label="Refresh care records" title="Refresh care records"></button>

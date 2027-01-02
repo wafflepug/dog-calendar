@@ -1,5 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const { setup } = require('./fixtures/guided-checkout-fixture');
+const { verifiedOfflineUploadHarness } = require('./fixtures/photo-upload');
+const fs = require('node:fs');
+const vm = require('node:vm');
 
 async function openCheckout(card) {
   const details = card.locator('.v11217-roster-more-actions');
@@ -10,6 +13,93 @@ async function openCheckout(card) {
   await expect(checkout).toBeVisible();
   await checkout.click();
 }
+
+test('two devices review one offline belongings photo and clear the sync badge after reconciliation', async ({browser,page}) => {
+  const sample = verifiedOfflineUploadHarness();
+  const {context:ctx,stayId,dogId,stayKey} = sample;
+  const identity = {stayId,dogId,stayKey};
+  const sheet = ctx.getBelongingsSheet_();
+  const props = ctx.PropertiesService.getScriptProperties();
+  let latest = ctx.carePgPlan_({kind:'care',row:2,cells:ctx.bookingRecordGrid_(sheet)[1]},null);
+  ctx.careRoutineLogResolveStay_ = data => {
+    for (const key of Object.keys(identity)) if (data[key] !== identity[key]) throw Error('Different stay');
+    return identity;
+  };
+  ctx.getBelongingsSheetReadOnly_ = () => sheet;
+  ctx.getGuestBelongingsDetail_ = () => ({identity,items:{},photos:JSON.parse(sheet.getRange(2,24).getValue())});
+  ctx.BELONGINGS_ITEM_CONFIG_ = [];
+  vm.runInContext(fs.readFileSync('apps-script/BelongingsReturns.js','utf8'),ctx);
+  ctx.belongingsReturnState_ = () => ({marks:{}});
+  ctx.bookingPgOwnerLock_ = run => run(props);
+  ctx.carePgTables_ = () => ({care:{sheet}});
+  const app = fs.readFileSync('waffle-app.js','utf8');
+  const section = (start,end) => app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)));
+  const other = await browser.newContext({viewport:{width:1440,height:900}});
+  try {
+    const phone = await other.newPage();
+    await phone.clock.install();
+    await phone.route('**/*',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="blue"/></svg>'}));
+    await page.setContent('<article class="is-profile-active"><span data-profile-media-sync class="palz-media-sync" hidden></span></article>');
+    await setup(phone);
+    for (const device of [page,phone]) {
+      await device.exposeFunction('readReturns',data=>ctx.belongingsReturns_(data,false));
+      const css = fs.readFileSync('waffle-runtime.css','utf8');
+      await device.addStyleTag({content:css.slice(css.indexOf('.palz-belongings-returns {'),css.indexOf('.palz-belongings-returns p:empty'))});
+      await device.addScriptTag({content:section('function mountBelongingsReturns','async function openTodayActionPhotos')});
+      await device.evaluate(()=>{
+        window.queryAppsScript = window.readReturns;
+        window.v110PhotoThumbnailUrl = photo => photo.previewUrl;
+      });
+    }
+    await page.addScriptTag({content:section('function getDirectoryProfileReadIdentity','function directoryProfileRecordMatchesIdentity')+
+      section('function showProfileMediaStatus','async function readDirectoryCareProfile')});
+    const savePhoto = ctx.saveBelongingsPhoto_;
+    ctx.saveBelongingsPhoto_ = data => Object.assign(savePhoto(data),{previewUrl:'https://example.test/blanket.jpg'});
+    await page.exposeFunction('uploadSample',data=>{
+      const saved = ctx.uploadBelongingsPhotoFromHtml(data);
+      return {saved,mediaSync:ctx.careMediaStatus_(identity,props.getProperty('PALZ_CARE_MEDIA_OUTAGE'))};
+    });
+    await page.clock.install();
+    await page.evaluate(async id=>{
+      const card=document.querySelector('article');
+      Object.assign(card.dataset,{directoryStayId:id.stayId,directoryDogId:id.dogId,directoryStayKey:id.stayKey});
+      const request={...id,dogName:'Milo',photoType:'belongings',photoLabel:'Blue blanket',
+        clientUploadId:Date.now().toString(36)+'_1234567890abcdef',photoData:'sample'};
+      const result=await window.uploadSample(request);
+      await window.uploadSample(request);
+      showProfileMediaStatus(card,getDirectoryProfileReadIdentity(card),result.mediaSync);
+    },identity);
+    await expect(page.locator('.palz-media-sync')).toHaveText('Saved to Sheets · Sync pending');
+    await phone.getByTestId('selected-card').evaluate((card,id)=>{
+      Object.assign(card.dataset,{directoryStayId:id.stayId,directoryDogId:id.dogId,directoryStayKey:id.stayKey});
+      card.dataset.directoryDogName = 'Milo';
+      document.querySelector('[data-directory-stay-id="stay-b"]').dataset.directoryDogName = 'Milo';
+    },identity);
+    await phone.getByTestId('selected-card').locator('[data-v11217-roster-checkout]').click({timeout:5000});
+    const review=phone.locator('#v11217GuidedCheckout');
+    const checklist=review.locator('[data-return-checklist]');
+    await expect(checklist.locator('.palz-media-sync')).toHaveText('Saved to Sheets · Sync pending');
+    await checklist.locator('summary').click();
+    await expect(checklist.locator('img')).toHaveCount(1);
+    await expect(checklist.locator('img')).toHaveAttribute('alt','Blue blanket');
+    expect(sample.created).toBe(1);
+    sheet.getRange(2,7).setValue('Competing edit');
+    await checklist.locator('[data-return-reload]').click();
+    await expect(checklist.locator('.palz-media-sync')).toHaveText('Needs review');
+    await expect(checklist.locator('img')).toHaveCount(0);
+    sheet.getRange(2,7).setValue('');
+    ctx.carePgRead_=()=>[latest];
+    ctx.carePgInsert_=(_,plans)=>{latest=plans[0];};
+    ctx.reconcileCareMedia_();
+    await page.clock.fastForward(30000);
+    await expect(page.locator('.palz-media-sync')).toBeHidden();
+    await phone.clock.fastForward(30000);
+    await expect(checklist.locator('.palz-media-sync')).toBeHidden();
+    await expect(checklist.locator('img')).toHaveCount(1);
+    await review.locator('[data-v11217-guided-confirm]').click();
+    await expect.poll(()=>phone.evaluate(()=>window.writes.length)).toBe(1);
+  } finally { await other.close(); }
+});
 
 test('same-day checkout reviews selected identity, opens without writes, and confirms once before moving the selected card', async ({ page }) => {
   await setup(page);

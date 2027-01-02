@@ -1026,6 +1026,9 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
       result.source = backup ? 'sheets' : 'postgres';
       result.verified = true;
       result.capturedAt = Date.now();
+      if (media && result.record && result.record.identity) {
+        result.record.mediaSync = careMediaStatus_(result.record.identity,JSON.stringify(media));
+      }
       if (slot && slot.key && !backup && version() === baseline) {
         try { slot.cache.put(slot.key,JSON.stringify(result),30); }
         catch (_) { /* Oversized profiles still return normally. */ }
@@ -1092,7 +1095,14 @@ function bookingRecordRoute_(data,build) {
     if (!store) return build();
     if (store.mode !== 'postgres') return bookingRecordUnavailable_();
     return bookingRecordRead_(store,scope,build,data);
-  } catch (_) { return bookingRecordUnavailable_(); }
+  } catch (_) {
+    var unavailable = bookingRecordUnavailable_();
+    var raw = PropertiesService.getScriptProperties().getProperty('PALZ_CARE_MEDIA_OUTAGE');
+    if (raw && action === 'get_guest_profile' && data.stayId && data.dogId && careMediaStatus_(data,raw)) {
+      unavailable.mediaSync = 'review';
+    }
+    return unavailable;
+  }
 }
 // A legacy installation may have a verified booking snapshot but no current
 // care proof. Keep the booking-only view usable, quarantine care answers and
