@@ -183,6 +183,38 @@ function inspectPendingStayProjection() {
   });
 }
 
+// Complete only an already committed operation after the full grid verifies.
+// Never create a second arrival/departure or overwrite a newer operation.
+function finishCommittedStayOperation_(props,store,tables) {
+  var revision = props.getProperty(STAY_OP_IN_FLIGHT_);
+  if (!revision) return null;
+  var operations = stayOpPgStore_();
+  if (operations.mode !== 'postgres') throw Error('Stay operations are paused.');
+  var plans = stayOpPgPending_(operations);
+  var saved = bookingRecordLatest_(store,'operations').operations;
+  if (plans.length !== 1 || plans[0].revision !== revision || !saved.operation ||
+      saved.operation.mutationId !== revision || props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING')) {
+    throw Error('The pending stay operation needs review.');
+  }
+  var plan = plans[0], inventory = stayOperationBookingIndexV11226_();
+  var booking = inventory.byId[plan.stayId];
+  if (!booking || inventory.idCounts[plan.stayId] !== 1 || booking.stayKey !== plan.after[1] ||
+      booking.dogName !== plan.after[2] || booking.startDate !== plan.after[3] || booking.endDate !== plan.after[4]) {
+    throw Error('The pending stay identity needs review.');
+  }
+  var prior = resolveStayOperationPriorV11226_({stayId:plan.stayId,stayKey:booking.stayKey,inventory:inventory});
+  var sheet = tables.operations, schema = stayOperationHeaderMapV11226_(sheet,false);
+  var layout = stayOpPgLayout_(sheet,schema);
+  if (!prior || prior.row !== saved.operation.row ||
+      !stayOpPgEqual_(stayOpPgReadRow_(sheet,prior.row,layout),plan.after,false)) {
+    throw Error('The saved stay operation differs from the original request.');
+  }
+  var restored = stayOpPgProject_(operations,sheet,schema,prior.row,booking,plan);
+  props.deleteProperty(STAY_OP_IN_FLIGHT_);
+  var record = finishStayOperationalStatusV11226_({source:'Operation recovery'},booking,restored,prior,function(){});
+  return {status:record.status,followUpNeeded:!!record.followUpNeeded};
+}
+
 function verifyLiveStayOperationsPostgres() {
   return bookingPgOwnerLock_(function() {
     stayOpPgPreflight_();
