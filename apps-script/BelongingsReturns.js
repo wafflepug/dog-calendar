@@ -20,6 +20,16 @@ function belongingsReturnState_(id) {
 // item's identity and revision so staff returning different items never overwrite each other.
 function belongingsReturns_(data, write) {
   var id = careRoutineLogResolveStay_(data, write);
+  var props = PropertiesService.getScriptProperties();
+  var raw = props.getProperty('PALZ_CARE_MEDIA_OUTAGE');
+  var sync = raw ? careMediaStatus_(id,raw) : '';
+  if (sync) {
+    var state = JSON.parse(raw);
+    var sheet = getBelongingsSheetReadOnly_();
+    if (sync === 'review' || !sheet || canonicalStayMutationPayloadV11225_(bookingRecordGrid_(sheet)) !== state.hash) {
+      return {result:'error',stayId:id.stayId,dogId:id.dogId,stayKey:id.stayKey,mediaSync:'review'};
+    }
+  }
   var record = getGuestBelongingsDetail_(id.stayKey), identity = record.identity || {};
   if ((identity.stayId && identity.stayId.toLowerCase() !== id.stayId) ||
       (identity.dogId && identity.dogId.toLowerCase() !== id.dogId)) throw new Error("Belongings do not match this stay.");
@@ -52,5 +62,7 @@ function belongingsReturns_(data, write) {
       SpreadsheetApp.flush();
     }
   }
-  return {result:"success", stayId:id.stayId, dogId:id.dogId, stayKey:id.stayKey, items:items, photos:record.photos || []};
+  if (raw !== props.getProperty('PALZ_CARE_MEDIA_OUTAGE')) throw Error('Belongings changed. Refresh the checklist.');
+  return {result:"success", stayId:id.stayId, dogId:id.dogId, stayKey:id.stayKey, items:items,
+    photos:record.photos || [],mediaSync:sync};
 }

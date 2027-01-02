@@ -1091,6 +1091,11 @@ function postgresBookingHarness(options = {}) {
   ctx.carePgWrite_('care',care,0,sampleRow,media);
   ctx.carePgWrite_('care',care,3,{7:'Sample collar',30:'{"id":"sample-photo"}'},media);
   assert.doesNotMatch(props.get(queue),/Sample collar|sample-photo|Milo/);
+  const mediaProfile=()=>ctx.bookingRecordRoute_({action:'get_guest_profile',...media},()=>({
+    result:'success',record:{identity:media}
+  }));
+  assert.equal(mediaProfile().record.mediaSync,'pending');
+  assert.equal(ctx.careMediaStatus_({...media,stayId:stayB},props.get(queue)),'');
   assert.throws(()=>ctx.carePgWrite_('care',care,3,{7:'Other'}, {...media,dogId:stayB}),/identity/);
   assert.throws(()=>ctx.carePgWrite_('care',care,3,{7:'Other'}),/awaiting/);
   assert.throws(()=>ctx.carePgCheckSubmission_(true),/verification/);
@@ -1115,6 +1120,7 @@ function postgresBookingHarness(options = {}) {
   const competing=ctx.carePgPlan_({kind:'care',row:3,cells:sampleRow},null);
   ctx.bookingPgOwnerLock_(()=>ctx.carePgInsert_(ctx.carePgSettings_('records'),[competing]));
   assert.throws(()=>ctx.reconcileCareMedia_(),/Competing Care edit/);
+  assert.equal(mediaProfile().record.mediaSync,'review');
   assert.equal(care.rows[2][6],'Sample collar');
   journal.pop();
   ctx.bookingPgQuery_=(sql,args,metadataOnly)=>{
@@ -1128,6 +1134,7 @@ function postgresBookingHarness(options = {}) {
   ctx.bookingPgQuery_=query;
   ctx.outageMaintenance_();
   assert.equal(props.has(queue),false);
+  assert.equal(mediaProfile().record.mediaSync,undefined);
   assert.equal(journal.length,beforeMedia+1);
   assert.equal(ctx.verifyLiveCareRecordsPostgres().matches,true);
   assert.equal(localRead().source,'postgres');

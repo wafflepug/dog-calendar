@@ -294,6 +294,23 @@ function careMediaSave_(props,store,sheet,row,changes,identity) {
   props.setProperty('PALZ_CARE_MEDIA_OUTAGE',JSON.stringify(state));
 }
 
+// Status is scoped to the exact stay, including legacy Care rows with no ID columns.
+function careMediaStatus_(identity,raw) {
+  if (!raw || !identity) return '';
+  var state = JSON.parse(raw);
+  var id = canonicalStayMutationPayloadV11225_({stayKey:identity.stayKey,
+    stayId:String(identity.stayId || '').toLowerCase(),dogId:String(identity.dogId || '').toLowerCase()});
+  if (state.pending && state.pending.entry.identity === id) return 'review';
+  var row = Object.keys(state.rows).find(function(number){return state.rows[number].identity === id;});
+  return row ? (state.review ? 'review' : 'pending') : '';
+}
+
+function careMediaConflict_(props,state,message) {
+  state.review = true;
+  props.setProperty('PALZ_CARE_MEDIA_OUTAGE',JSON.stringify(state));
+  throw Error(message);
+}
+
 function reconcileCareMedia_() {
   return bookingPgOwnerLock_(function(props) {
     var key = 'PALZ_CARE_MEDIA_OUTAGE';
@@ -307,13 +324,13 @@ function reconcileCareMedia_() {
       var row = Number(number), entry = state.rows[number], cells = grid[row-1];
       var resolved = resolveCareRecordIdentityForWrite_(sheet,{stayKey:cells[1]});
       if (canonicalStayMutationPayloadV11225_(resolved.identity) !== entry.identity) {
-        throw Error('Offline Care booking identity changed.');
+        careMediaConflict_(props,state,'Offline Care booking identity changed.');
       }
       var previous = carePgRead_(store,carePgPrefix_('care',row))[0];
       var hash = canonicalStayMutationPayloadV11225_(previous ? previous.cells : null);
       if (hash === entry.after) return; // The previous insert succeeded but its acknowledgement was lost.
       if (hash !== entry.before || canonicalStayMutationPayloadV11225_(cells) !== entry.after) {
-        throw Error('Competing Care edit. Reconciliation paused.');
+        careMediaConflict_(props,state,'Competing Care edit. Reconciliation paused.');
       }
       plans.push(carePgPlan_({kind:'care',row:row,cells:cells},previous));
     });
