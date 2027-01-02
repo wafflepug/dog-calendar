@@ -17114,6 +17114,9 @@ function buildNotificationCentrePayload_() {
             " arriving today",
           body:
             "Boarding arrival scheduled for today.",
+          stayKey: item.stayKey,
+          stayId: item.stayId,
+          dogId: item.dogId,
           timestamp:
             now.toISOString(),
           link:
@@ -17153,6 +17156,9 @@ function buildNotificationCentrePayload_() {
             " leaving today",
           body:
             "Boarding departure scheduled for today.",
+          stayKey: item.stayKey,
+          stayId: item.stayId,
+          dogId: item.dogId,
           timestamp:
             now.toISOString(),
           link:
@@ -21544,6 +21550,8 @@ function buildTodayBoardingNotificationSummary_(
 
     if (startDate === today) {
       summary.arrivals.push({
+        stayKey: makeGuestStayKey_(dogName, startDate, endDate),
+        stayId: stableStayIdAtV11225_(values, i),
         dogId: dogId,
         dogName: dogName,
         breed: breed,
@@ -21559,6 +21567,7 @@ function buildTodayBoardingNotificationSummary_(
     if (endDate === today) {
       summary.departures.push({
         stayKey: makeGuestStayKey_(dogName, startDate, endDate),
+        stayId: stableStayIdAtV11225_(values, i),
         dogId: dogId,
         dogName: dogName,
         breed: breed,

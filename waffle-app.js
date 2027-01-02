@@ -940,49 +940,86 @@ function formatNotificationCentreTime(timestamp) {
 }
 
 
-let notificationAvatarDirectories = [];
+// Name-only notifications need both rosters to rule out duplicate names.
+async function readGuestPortraits(targets, directories) {
+    const bookings = directories.flatMap(directory => directory.bookings || []);
+    const summaries = directories.flatMap(directory => directory.summaries || []);
+    const portraits = new Map();
+    const missing = new Map();
+    const matches = (target, record) => ['stayId', 'dogId'].every(field =>
+        !target[field] || String(target[field]).toLowerCase() === String(record[field] || '').toLowerCase());
+    for (const target of targets) {
+        const identified = target.stayKey || target.stayId || target.dogId;
+        const name = String(target.dogName || '').trim().toLowerCase();
+        if (!identified && (!name || directories.length < 2)) continue;
+        const candidates = bookings.filter(booking => identified
+            ? (!target.stayKey || target.stayKey === booking.stayKey) && matches(target, booking)
+            : String(booking.dogName || '').trim().toLowerCase() === name);
+        if (candidates.length > 1 || candidates[0]?.identityConflict) continue;
+        const booking = candidates[0];
+        const key = booking?.stayKey || target.stayKey;
+        if (!key || bookings.filter(row => row.stayKey === key).length > 1) continue;
+        const records = summaries.filter(row => row.stayKey === key);
+        const summary = records[0];
+        if (booking && records.length === 1 && summary.dogPhoto && summary.identityResolution?.status !== 'unresolved' &&
+            matches(booking, summary.identity || summary)) {
+            portraits.set(target, {booking, photo: summary.dogPhoto});
+        } else if (identified) {
+            if (!missing.has(key)) missing.set(key, []);
+            missing.get(key).push({target, booking});
+        }
+    }
+    const keys = [...missing.keys()].sort();
+    for (let offset = 0; offset < keys.length; offset += 35) {
+        const stayKeys = keys.slice(offset, offset + 35);
+        const response = await window.queryAppsScript({action:'get_belongings', stayKeys, background:true},
+            {maxAttempts:1, timeoutMs:12000}).catch(() => null);
+        if (response?.result !== 'success' || !Array.isArray(response.records)) continue;
+        for (const key of stayKeys) {
+            const records = response.records.filter(row => row.stayKey === key);
+            if (records.length !== 1) continue;
+            const record = records[0];
+            for (const {target, booking} of missing.get(key)) {
+                if (!matches(target, record) || (booking && !matches(booking, record))) continue;
+                const photo = record.dogPhoto || record.dogPhotoGallery?.find(entry => entry?.previewUrl || entry?.url || entry?.driveUrl);
+                portraits.set(target, {booking:booking || record, photo});
+            }
+        }
+    }
+    return portraits;
+}
+
+let notificationPortraits = new Map();
 let notificationAvatarRead;
 
 function notificationPetPortrait(item) {
-    const name = String(item.dogName || '').trim().toLowerCase();
-    const dogId = String(item.dogId || '').toLowerCase();
-    const stayId = String(item.stayId || '').toLowerCase();
-    const candidates = notificationAvatarDirectories.flatMap(({bookings, photos}) => bookings.filter(booking => {
-        if (dogId) return String(booking.dogId || '').toLowerCase() === dogId;
-        if (stayId) return String(booking.stayId || '').toLowerCase() === stayId;
-        if (item.stayKey) return booking.stayKey === item.stayKey;
-        return name && String(booking.dogName || '').trim().toLowerCase() === name;
-    }).map(booking => ({ booking, photo: photos.get(booking.stayKey) })));
-    const identities = new Set(candidates.map(({booking}) => String(booking.dogId || booking.stayId || booking.stayKey).toLowerCase()));
-    const matches = identities.size === 1 ? candidates : [];
-    const photo = matches.find(({photo}) => photo?.previewUrl || photo?.url)?.photo;
+    const {booking, photo} = notificationPortraits.get(item) || {};
     const url = v10HomeThumbnailUrl(photo?.previewUrl || photo?.url || '');
-    const species = (item.species || matches[0]?.booking.species) === 'cat' ? 'cat' : 'dog';
+    const species = (item.species || booking?.species) === 'cat' ? 'cat' : 'dog';
     return `<span class="v101-notification-icon wh-home-portrait" data-pet-species="${species}" aria-hidden="true">${url
         ? `<img src="${escapeDashboardHtml(url)}" alt="" loading="lazy" decoding="async">`
         : ''}</span>`;
 }
 
 function loadNotificationAvatars() {
-    if (notificationAvatarRead || !waffleNotificationCentreItems.some(item => item.dogName || item.dogId || item.stayId || item.stayKey)) return;
-    const reads = [
-        [{ action: 'get_guest_directory' }, 'directory:summary'],
-        [{ action: 'get_past_guest_directory', limit: 250 }, 'directory:past-stays']
-    ];
-    notificationAvatarRead = Promise.all(reads.map(async ([payload, cacheKey]) => {
-        const {data} = await queryAppsScriptSWR(payload, {cacheKey, maxAttempts: 1, timeoutMs: 12000});
-        if (!Array.isArray(data?.bookings)) throw new Error('Guest photos unavailable');
-        return { bookings: data.bookings, photos: new Map((data.summaries || []).map(record => [record.stayKey, record.dogPhoto])) };
-    })).then(directories => {
-        notificationAvatarDirectories = directories;
-        const items = new Map(waffleNotificationCentreItems.map(item => [String(item.id), item]));
+    const items = new Map(waffleNotificationCentreItems.map(item => [String(item.id), item]));
+    const visible = [...document.querySelectorAll('[data-notification-feed] [data-notification-item-id]')]
+        .map(row => items.get(row.dataset.notificationItemId)).filter(Boolean);
+    if (!visible.length || visible.every(item => notificationPortraits.has(item))) return;
+    const read = Promise.all(['directory:summary', 'directory:past-stays:roster-v1'].map(key =>
+        getWaffleCachedResponse(key, 60000))).then(entries =>
+        readGuestPortraits(visible, entries.map(entry => entry?.payload).filter(data => Array.isArray(data?.bookings))));
+    notificationAvatarRead = read;
+    read.then(portraits => {
+        if (notificationAvatarRead !== read) return;
+        notificationPortraits = portraits;
         document.querySelectorAll('[data-notification-feed] [data-notification-item-id]').forEach(row => {
             const item = items.get(row.dataset.notificationItemId);
             const portrait = row.querySelector('.v101-notification-icon');
             if (item && portrait) portrait.outerHTML = notificationPetPortrait(item);
         });
     }).catch(() => {
-        notificationAvatarRead = null;
+        if (notificationAvatarRead === read) notificationAvatarRead = null;
     });
 }
 
@@ -1248,7 +1285,6 @@ function openWaffleNotificationCentre(tabName = 'inbox', opener = null) {
     }
     modal.hidden = false;
     positionWaffleNotificationCentre(modal);
-    loadNotificationAvatars();
     loadWaffleNotificationCentre().then(loadNotificationAvatars).catch(() => {});
     modal.querySelector('[data-notification-filter][aria-pressed="true"]')?.focus({ preventScroll: true });
 }
