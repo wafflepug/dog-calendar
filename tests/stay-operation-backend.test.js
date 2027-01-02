@@ -457,5 +457,9 @@ console.log('Stay operation identity and PostgreSQL rollback tests passed');
     result.heads = {};
     return result;
   };
+  const recoveryQuery = h.bookingPgQuery_;
+  h.bookingPgQuery_ = (sql,args) => sql.includes('AS fingerprint FROM')
+    ? [{kind:'bookings', mutation_id:'grid_bookings_sample', fingerprint:latest.bookings.fingerprint}]
+    : recoveryQuery(sql,args);
   verifyViews('postgres');
 }
