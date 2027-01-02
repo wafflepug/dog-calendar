@@ -897,15 +897,20 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
   var care = scope.care.length ? carePgSettings_('records') : null;
   var details = care && bookingRecordProofState_(props,care.key,care.epoch);
   var today = request && request.action === 'get_today_postgres';
-  var conditional = today || (request && ['get_calendar_postgres','get_guest_roster_postgres'].includes(request.action));
+  // The operations reader resolves identities against both booking and operation rows.
+  var operations = request && request.action === 'get_stay_operations';
+  var variant = operations && waffleReadVariant_(request.action,request);
+  var conditional = today || operations || (request && ['get_calendar_postgres','get_guest_roster_postgres'].includes(request.action));
   var day = conditional && todayPostgresToday_();
   var known = conditional && (today ? request.knownTodayVersion : request.knownRecordVersion);
-  var field = today ? 'todayVersion' : 'recordVersion';
+  if (operations) known = request.knownVariant === variant && request.knownVersion === request.knownResponseTag
+    ? request.knownVersion : null;
+  var field = today ? 'todayVersion' : operations ? 'version' : 'recordVersion';
   function recordVersion(heads) {
     // The full baseline still fences concurrent writes. For other views only
     // requested heads invalidate a cached payload, not unrelated table edits.
     var generation = today ? baseline : [store.epoch,care && care.epoch];
-    return canonicalStayMutationPayloadV11225_([request.action,request.roster || '',day,generation,heads]).replace(/=+$/,'');
+    return canonicalStayMutationPayloadV11225_([request.action,variant || request.roster || '',day,generation,heads]).replace(/=+$/,'');
   }
   var snapshot;
   // A repeated failed read can hold the UI for longer than its timeout.
@@ -927,6 +932,12 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
       if (marker === known) {
         var unchanged = {result:'success',source:'postgres',verified:true,unchanged:true,capturedAt:Date.now()};
         unchanged[field] = marker;
+        if (operations) {
+          unchanged.action = request.action;
+          unchanged.variant = variant;
+          unchanged.responseTag = marker;
+          unchanged.serverCacheState = 'unchanged';
+        }
         if (typeof neonTransferView_ === 'function') neonTransferView_(marker,true);
         return unchanged;
       }
@@ -994,6 +1005,10 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
     if (result && result.result === 'success') {
       if (conditional && !backup && day === todayPostgresToday_() && (!today || result.payload && result.payload.day === day)) {
         result[field] = recordVersion(snapshot.heads);
+        if (operations) {
+          result.variant = variant;
+          result.responseTag = result.version;
+        }
         if (typeof neonTransferView_ === 'function') neonTransferView_(result[field],false);
       }
       result.source = backup ? 'sheets' : 'postgres';

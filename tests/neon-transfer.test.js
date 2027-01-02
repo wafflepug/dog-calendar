@@ -79,6 +79,73 @@ function sample() {
   return {context,props,logs,rows,careRows,cache};
 }
 
+test('Arrivals reuses only the same verified booking and operations revisions',()=>{
+  const {context:ctx,rows}=sample();
+  ctx.waffleReadVariant_=(_,data)=>JSON.stringify(data.stayIds || []);
+  const read=data=>ctx.neonTransferMeasure_('get_stay_operations',()=>ctx.bookingRecordRoute_(
+    {action:'get_stay_operations',...data},()=>({result:'success',records:[]})));
+  const bytes=()=>ctx.getNeonTransferReport().workflows.arrivals.bytes;
+  const first=read({});
+  const known={knownVersion:first.version,knownVariant:first.variant,knownResponseTag:first.responseTag};
+  const cold=bytes();
+  assert.equal(read(known).unchanged,true);
+  const warm=bytes()-cold;
+  console.log('Arrivals sample bytes', {cold,warm});
+  assert.ok(warm<cold/10);
+  assert.ok(read({...known,stayIds:['sample-1']}).records);
+  assert.ok(read({...known,knownResponseTag:'old'}).records);
+  for (const row of rows) {
+    const current=read({});
+    const plan=JSON.parse(row.plan);
+    plan.id=row.mutation_id=row.mutation_id.replace(/.$/,'9');
+    row.plan=JSON.stringify(plan);
+    assert.ok(read({...known,knownVersion:current.version,knownResponseTag:current.responseTag}).records);
+  }
+});
+
+test('Audit checks membership, transfers only missing revisions and validates cached rows',()=>{
+  const {context:ctx,cache}=sample();
+  vm.runInContext(readFileSync('apps-script/AuditHistoryPostgres.js','utf8'),ctx);
+  ctx.AUDIT_LOG_HEADERS_=Array(13).fill('');
+  const journal=[];
+  function append() {
+    const cells=Array(13).fill('Sample update');
+    cells[9]=JSON.stringify({note:'Sample care entry '.repeat(12)});
+    const plan=ctx.auditPgPlan_(journal.length+2,cells);
+    journal.push({mutation_id:plan.id,plan:JSON.stringify(plan)});
+  }
+  for(let i=0;i<500;i++) append();
+  ctx.CacheService.getScriptCache=()=>({
+    get:key=>cache.get(key),put:(key,val)=>cache.set(key,val),
+    getAll:keys=>Object.fromEntries(keys.map(key=>[key,cache.get(key)])),
+    putAll:entries=>Object.entries(entries).forEach(([key,val])=>cache.set(key,val))
+  });
+  ctx.UrlFetchApp.fetch=(_,options)=>{
+    const {query,params}=JSON.parse(options.payload);
+    const rows=query.includes(' IN (') ? journal.filter(row=>JSON.parse(params[1]).includes(row.mutation_id))
+      : journal.slice(-params[2]).reverse();
+    const bytes=Buffer.from(JSON.stringify({rows:query.startsWith('SELECT mutation_id FROM')
+      ? rows.map(({mutation_id})=>({mutation_id})) : rows}));
+    return {getResponseCode:()=>200,getContent:()=>bytes,getContentText:()=>bytes.toString()};
+  };
+  const read=()=>ctx.neonTransferMeasure_('get_audit_log',()=>ctx.auditPgPlans_({epoch:'sample'},500));
+  const bytes=()=>ctx.getNeonTransferReport().workflows.audit.bytes;
+  const first=read();
+  const cold=bytes();
+  assert.deepEqual(read(),first);
+  const warm=bytes()-cold;
+  append();
+  assert.equal(read().at(-1).row,502);
+  const changed=bytes()-cold-warm;
+  console.log('Audit sample bytes',{cold,warm,changed});
+  assert.ok(changed<cold/3);
+  const key='PALZ_AUDIT_sample_'+journal.at(-1).mutation_id;
+  cache.delete(key);
+  assert.equal(read().at(-1).row,502);
+  cache.set(key,journal[0].plan);
+  assert.throws(read,/integrity/);
+});
+
 test('Today measures UTF-8 response bytes and requests only heads on an unchanged poll',()=>{
   const {context:ctx,props,logs,rows}=sample();
   const read = request=>ctx.neonTransferMeasure_('get_today_postgres',()=>ctx.getTodayPostgres_(request));

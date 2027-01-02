@@ -31,12 +31,46 @@ function auditPgGrid_(sheet) {
   return values.slice(1).map(carePgCells_);
 }
 
+// Bounded history reads can reuse immutable entries. Always ask PostgreSQL
+// which revisions belong in the window, including after a new append.
+function auditPgWindow_(store,limit,reference) {
+  var prefix = 'PALZ_AUDIT_'+store.epoch+'_';
+  var cache;
+  try {
+    cache = CacheService.getScriptCache();
+    if (!cache.get(prefix+'ready')) return null;
+  } catch (_) { return null; }
+  var ids = bookingPgQuery_(
+    "SELECT mutation_id FROM palz_booking_writes.revisions "+
+    "WHERE epoch=$1 AND ($2::text IS NULL OR split_part(mutation_id,'_',3)=$2) "+
+    "ORDER BY seq DESC LIMIT $3",[store.epoch,reference,limit],true
+  ).map(function(row){return row.mutation_id;});
+  if (!ids.length) return [];
+  if (ids.some(function(id){return typeof id !== 'string' || !/^audit_\d+_[\w-]+_[\w-]+$/.test(id);})) {
+    throw Error('Audit journal integrity check failed.');
+  }
+  var found;
+  try { found = cache.getAll(ids.map(function(id){return prefix+id;})); }
+  catch (_) { return null; }
+  var missing = ids.filter(function(id){return !found[prefix+id];});
+  if (missing.length) {
+    var rows = bookingPgQuery_(
+      "SELECT mutation_id,public.pgp_sym_decrypt(payload,$3) AS plan FROM palz_booking_writes.revisions "+
+      "WHERE epoch=$1 AND mutation_id IN (SELECT jsonb_array_elements_text($2::jsonb))",
+      [store.epoch,JSON.stringify(missing)]);
+    rows.forEach(function(row){found[prefix+row.mutation_id] = row.plan;});
+  }
+  return ids.map(function(id){return {mutation_id:id,plan:found[prefix+id],cached:!missing.includes(id)};});
+}
+
 function auditPgPlans_(store,limit,reference) {
   var sql = "SELECT mutation_id,public.pgp_sym_decrypt(payload,$4) AS plan FROM palz_booking_writes.revisions "+
     "WHERE epoch=$1 AND ($2::text IS NULL OR split_part(mutation_id,'_',3)=$2) "+
     "ORDER BY seq DESC LIMIT $3";
-  var rows = bookingPgQuery_(sql,[store.epoch,reference ? auditPgHash_(reference) : null,limit || null]);
-  return rows.reverse().map(function(row,index) {
+  var ref = reference ? auditPgHash_(reference) : null;
+  var cacheable = limit > 1 && limit <= 500;
+  var rows = (cacheable && auditPgWindow_(store,limit,ref)) || bookingPgQuery_(sql,[store.epoch,ref,limit || null]);
+  var plans = rows.reverse().map(function(row,index) {
     var plan = JSON.parse(row.plan);
     if (plan.id !== row.mutation_id || plan.kind !== 'audit' || !Array.isArray(plan.cells) ||
         plan.cells.length !== AUDIT_LOG_HEADERS_.length || plan.id !== auditPgId_(plan.row,plan.cells) ||
@@ -45,6 +79,16 @@ function auditPgPlans_(store,limit,reference) {
     }
     return plan;
   });
+  if (cacheable && rows.some(function(row){return !row.cached;})) {
+    try {
+      var prefix = 'PALZ_AUDIT_'+store.epoch+'_';
+      var entries = {};
+      rows.forEach(function(row){if (!row.cached) entries[prefix+row.mutation_id] = row.plan;});
+      entries[prefix+'ready'] = '1';
+      CacheService.getScriptCache().putAll(entries,120);
+    } catch (_) { /* Cache eviction or size limits only affect transfer. */ }
+  }
+  return plans;
 }
 
 function auditPgHash_(value) {

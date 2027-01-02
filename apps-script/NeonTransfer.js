@@ -192,7 +192,10 @@ function neonTransferFlush_(batch) {
   // The individual log remains available if a concurrent save holds the lock.
   console.log('NeonTransfer '+JSON.stringify(batch));
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(25)) return;
+  if (!lock.tryLock(25)) {
+    console.log('NeonTransfer monthly aggregation skipped: lock busy');
+    return;
+  }
   try {
     var props = PropertiesService.getScriptProperties();
     var key = 'PALZ_NEON_TRANSFER_'+new Date().toISOString().slice(0,7);
