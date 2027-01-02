@@ -33,6 +33,7 @@ function sheet(rows, parent, maxColumns = 30) {
         getValues: () => Array.from({ length: nr }, (_, y) => Array.from({ length: nc }, (_, x) => cell(r + y, c + x))),
         getDisplayValues() { return this.getValues().map(row => row.map(String)); }, getValue: () => cell(r, c), getDisplayValue: () => String(cell(r, c)),
         getFormulas: () => Array.from({length:nr}, () => Array(nc).fill('')),
+        setNumberFormat(format) { assert.equal(format,'@'); return this; },
         setValue(v) { cell(r, c); data[r - 1][c - 1] = v; },
         setValues(values) { values.forEach((line, y) => line.forEach((v, x) => { cell(r + y, c + x); data[r + y - 1][c + x - 1] = v; })); }
       };
@@ -307,6 +308,61 @@ function postgresFixture() {
 }
 
 console.log('Stay operation identity and PostgreSQL rollback tests passed');
+
+{
+  // Sheets inferred dates from text on an older, already committed check-in.
+  const {h,request,records,acknowledgments} = postgresFixture();
+  vm.runInContext(fs.readFileSync('apps-script/CareRecordsPostgres.js','utf8'),h);
+  h._ops.getParent().getSpreadsheetTimeZone = ()=>'Australia/Sydney';
+  h.Utilities.parseDate = text=>new Date(text+'T00:00:00+11:00');
+  h.canonicalStayMutationPayloadV11225_ = value=>JSON.stringify(value);
+  h.Utilities.formatDate = date=>new Date(date.getTime()+11*3600000).toISOString().slice(0,10);
+  h.normalizeDateValue_ = value=>value instanceof Date ? h.Utilities.formatDate(value) : String(value||'').slice(0,10);
+  const original = h._ops.appendRow;
+  h._ops.appendRow = values=>{
+    original(values);
+    throw Error('Interrupted after Sheet write');
+  };
+  assert.throws(()=>h.processSheetAction_({...request,action:'checkin_stay'}),/Interrupted/);
+  const sheet = h._ops, grid = h.bookingRecordGrid_(sheet);
+  const saved = {kind:'operations',grid,operation:{type:'append',row:2,mutationId:records[0].revision}};
+  const props = h.PropertiesService.getScriptProperties();
+  const arrival = JSON.parse(records[0].plan).after[6];
+  for (const col of [3,4]) sheet.rows[1][col]=h.Utilities.parseDate(grid[1][col]);
+  sheet.rows[1][8]='Competing note';
+  assert.throws(()=>h.bookingRecordProject_(sheet,saved),/competing/i);
+  assert.equal(sheet.rows[1][8],'Competing note');
+  assert.ok(sheet.rows[1][3] instanceof Date);
+  sheet.rows[1][8]='';
+  const date = sheet.rows[1][4];
+  sheet.rows[1][4]=new Date(date.getTime()+86400000);
+  assert.throws(()=>h.bookingRecordProject_(sheet,saved),/competing/i);
+  sheet.rows[1][4]=date;
+  h.bookingRecordProject_(sheet,saved);
+  assert.equal(JSON.stringify(h.bookingRecordGrid_(sheet)),JSON.stringify(grid));
+  h.bookingRecordLatest_=()=>({operations:saved});
+  const result=h.finishCommittedStayOperation_(props,{}, {operations:sheet});
+  assert.equal(result.status,'checked_in');
+  assert.equal(h.finishCommittedStayOperation_(props,{}, {operations:sheet}),null);
+  assert.equal(acknowledgments.size,1);
+  assert.equal(records.length,1);
+  assert.equal(h.processSheetAction_({...request,action:'checkin_stay'}).record.checkedInAt,arrival);
+  assert.equal(records.length,1);
+  // A subsequent edit stores new operation dates as actual calendar dates,
+  // while retaining the original check-in timestamp.
+  h._ops.appendRow=original;
+  h.bookingRecordsStore_=()=>({mode:'postgres',timezone:'Australia/Sydney'});
+  h.bookingRecordCheckTarget_=()=>{};
+  h.bookingRecordSeedProofs_=()=>({});
+  h.carePgSettings_=()=>({mode:'sheets'});
+  h.bookingRecordCommit_=(store,kind,grid,operation)=>({kind,grid,operation});
+  h.bookingRecordPublishProofs_=()=>{};
+  h.carePgLockHeld_=true;
+  h.bookingRecordWrite_('operations',sheet,2,{13:'2026-10-09',14:'2026-10-06'});
+  assert.equal(h.Utilities.formatDate(sheet.rows[1][12]),'2026-10-09');
+  assert.equal(h.Utilities.formatDate(sheet.rows[1][13]),'2026-10-06');
+  assert.equal(h.stayOpPgCells_(sheet.rows[1])[6],arrival);
+}
 
 {
   const {h,request,records} = postgresFixture();

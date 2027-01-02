@@ -184,10 +184,49 @@ function bookingRecordDateCell_(value,previous,timezone) {
   return date;
 }
 
+function bookingOperationDateColumn_(header) {
+  return ['start date','end date','original end date','actual checkout date'].includes(String(header).trim().toLowerCase());
+}
+
+// Older operation revisions recorded ISO text, which Sheets can convert to a
+// date on write. Only restore the original type when the entire grid matches
+// after accounting for that exact conversion. Never replace a competing edit.
+function restoreOperationDateText_(sheet,plan,current) {
+  var op = plan.operation, row = op.row-1;
+  if (plan.kind !== 'operations' || !['append','edit'].includes(op.type) ||
+      !current[row] || !plan.grid[row] || current.length !== plan.grid.length) return false;
+  var zone = sheet.getParent().getSpreadsheetTimeZone();
+  var fixes = [], cells = current[row].slice();
+  plan.grid[row].forEach(function(value,index) {
+    var actual = cells[index];
+    if (!bookingOperationDateColumn_(plan.grid[0][index]) || !actual || typeof actual.date !== 'number' ||
+        typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+    var expected = bookingRecordDateCell_(value,null,zone);
+    if (expected.getTime() !== actual.date) return;
+    cells[index] = value;
+    fixes.push(index);
+  });
+  if (!fixes.length) return false;
+  var comparison = current.slice();
+  comparison[row] = cells;
+  if (JSON.stringify(comparison) !== JSON.stringify(plan.grid)) return false;
+  fixes.forEach(function(index) {
+    var cell = sheet.getRange(op.row,index+1);
+    cell.setNumberFormat('@');
+    cell.setValue(cells[index]);
+  });
+  SpreadsheetApp.flush();
+  if (JSON.stringify(bookingRecordGrid_(sheet)) !== JSON.stringify(plan.grid)) {
+    throw Error('Operation date readback failed. Writes remain paused.');
+  }
+  return true;
+}
+
 function bookingRecordProject_(sheet,plan) {
   var op = plan.operation;
   var current = bookingRecordGrid_(sheet);
   if (JSON.stringify(current) === JSON.stringify(plan.grid)) return;
+  if (op && restoreOperationDateText_(sheet,plan,current)) return;
   if (!op || canonicalStayMutationPayloadV11225_(current) !== op.before) {
     throw new Error('A competing booking or pet edit was kept. Review the pending revision.');
   }
@@ -201,7 +240,8 @@ function bookingRecordProject_(sheet,plan) {
     sheet.getRange(op.row,1,1,cells.length).setValues([cells]);
   }
   SpreadsheetApp.flush();
-  if (JSON.stringify(bookingRecordGrid_(sheet)) !== JSON.stringify(plan.grid)) {
+  var saved = bookingRecordGrid_(sheet);
+  if (JSON.stringify(saved) !== JSON.stringify(plan.grid) && !restoreOperationDateText_(sheet,plan,saved)) {
     throw new Error('Booking record readback failed. Writes remain paused.');
   }
 }
@@ -352,7 +392,10 @@ function recoverLiveBookingRecordsPostgres(scheduled) {
     if (!store || store.mode !== 'postgres') throw new Error('PostgreSQL booking records are inactive.');
     var recovery = bookingRecordRecoverPending_(props,store,scheduled === true);
     var receipt = bookingRecordFinishReceipt_(props);
-    return {mode:store.mode,recovered:recovery !== null || !!receipt,verified:bookingRecordCompare_(store,bookingRecordTables_())};
+    var tables = bookingRecordTables_(), verified = bookingRecordCompare_(store,tables);
+    var operation = typeof finishCommittedStayOperation_ === 'function' && finishCommittedStayOperation_(props,store,tables);
+    return {mode:store.mode,recovered:recovery !== null || !!receipt || !!operation,
+      verified:verified,operation:operation || null};
   });
 }
 
@@ -422,7 +465,8 @@ function bookingRecordWrite_(kind,sheet,row,changes,fromForm,mutationId) {
         return previous;
       }
       if (value && value.date !== undefined) return value;
-      if (kind === 'bookings' && (index === 3 || index === 4)) {
+      if ((kind === 'bookings' && (index === 3 || index === 4)) ||
+          (kind === 'operations' && bookingOperationDateColumn_(grid[0][index]))) {
         value = bookingRecordDateCell_(value,previous,store.timezone);
         if (value && value.date !== undefined) return value;
       }
