@@ -886,7 +886,8 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
     return JSON.stringify([props.getProperty(BOOKING_RECORDS_KEY_),props.getProperty(BOOKING_RECORDS_KEY_+'_REVISION'),
       scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE'),
       scope.care.length && props.getProperty('PALZ_CARE_RECORDS_STORAGE_REVISION'),todayPostgresVersions_(props),
-      props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE') || null]);
+      props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE') || null,
+      scope.care.length && props.getProperty('PALZ_CARE_MEDIA_OUTAGE') || null]);
   }
   var baseline = version(), previous = bookingRecordView_, backup = false;
   var outage = props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE') && stayOpOutageState_(props);
@@ -896,6 +897,14 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
   var records = bookingRecordProofState_(props,BOOKING_RECORDS_KEY_,store.epoch);
   var care = scope.care.length ? carePgSettings_('records') : null;
   var details = care && bookingRecordProofState_(props,care.key,care.epoch);
+  var media = care && JSON.parse(props.getProperty('PALZ_CARE_MEDIA_OUTAGE') || 'null');
+  if (media) {
+    if (media.pending || media.epoch !== care.epoch || media.revision !== details.revision ||
+        !media.base || (media.base !== details.hashes.care && !(media.publishing && media.hash === details.hashes.care))) {
+      throw Error('Offline Care is awaiting verification.');
+    }
+    details.hashes.care = media.hash;
+  }
   var today = request && request.action === 'get_today_postgres';
   // The operations reader resolves identities against both booking and operation rows.
   var operations = request && request.action === 'get_stay_operations';
@@ -917,12 +926,12 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
   // Use the same verified backup path as a transport failure during cooldown.
   var paused = (typeof neonPauseActive_ === 'function' && neonPauseActive_()) ||
     (typeof neonReadCooldown_ === 'function' && neonReadCooldown_());
-  var slot = !outage && !paused && !sheetsOnly && bookingProfileReadSlot_(request,baseline);
+  var slot = !outage && !media && !paused && !sheetsOnly && bookingProfileReadSlot_(request,baseline);
   if (slot && slot.result) {
     if (version() !== baseline) throw Error('Records changed during the read.');
     return slot.result;
   }
-  if (outage || paused || sheetsOnly === true || (slot && slot.pending)) {
+  if (outage || media || paused || sheetsOnly === true || (slot && slot.pending)) {
     snapshot = bookingRecordSnapshot_(store,scope,true);
     backup = true;
   } else try {
@@ -965,6 +974,9 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
     var isCare = scope.care.includes(kind);
     var state = isCare ? details : records;
     var grid = snapshot.grids[kind];
+    if (media && kind === 'care' && media.hash !== canonicalStayMutationPayloadV11225_(grid)) {
+      throw Error('Offline Care backup changed.');
+    }
     if (backup && !(legacyVerified && !state.hashes[kind]) &&
         state.hashes[kind] !== canonicalStayMutationPayloadV11225_(grid)) {
       // An independently verified booking can still open when a care proof
