@@ -37,6 +37,13 @@ function waffleNeonQuery_(role, password, query, params) {
       /timed out|timeout/i.test(message) ? 'timeout' : /dns|host not found/i.test(message) ? 'dns' :
       /ssl|certificate/i.test(message) ? 'tls' : /permission|authoriz/i.test(message) ? 'permission' : 'transport';
     if (typeof console !== 'undefined' && console.warn) console.warn('Neon connection failure: '+failure);
+    // Only connectivity and service availability qualify for offline writes.
+    if (status === 402 || status === 429 || status >= 500 ||
+        (!status && /^(transport|timeout|dns|bandwidth|quota|.*-limit)$/.test(failure))) {
+      var unavailable = new Error('Neon unavailable.');
+      unavailable.outage = true;
+      throw unavailable;
+    }
     throw error;
   } finally {
     if (typeof neonUpdatePause_ === 'function') neonUpdatePause_(success ? 200 : status || 0, failure);

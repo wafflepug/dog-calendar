@@ -226,7 +226,7 @@ function ensureCareRecordIdentityHeadersForWrite_(sheet, allowEnrollment) {
   return true;
 }
 
-function assertCareRecordWriteIdentity_(sheet, data) {
+function assertCareRecordWriteIdentity_(sheet, data, allowOffline) {
   var resolved = resolveCareRecordIdentityForWrite_(sheet, data || {});
   var row = resolved.row ? resolved.row.rowNumber : findBelongingsRow_(sheet, resolved.identity.stayKey);
   if (row < 0) throw new Error('Care write blocked: the uniquely identified Care row was not found.');
@@ -235,7 +235,7 @@ function assertCareRecordWriteIdentity_(sheet, data) {
     var columns = getBelongingsHeaders_().length, ids = {};
     ids[columns+1] = resolved.identity.stayId;
     ids[columns+2] = resolved.identity.dogId;
-    carePgWrite_('care',sheet,row,ids);
+    carePgWrite_('care',sheet,row,ids,allowOffline ? resolved.identity : null);
   }
   return { row: row, identity: resolved.identity };
 }

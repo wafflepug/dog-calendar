@@ -36,20 +36,30 @@ function carePgTables_(scope) {
 
 // Check availability before creating a Drive file or a signed submission
 // receipt. The journal still fences any interruption after this probe.
-function carePgCheckSubmission_(isIntake) {
+function carePgCheckSubmission_(isIntake,media) {
   var props = PropertiesService.getScriptProperties();
   var store = carePgSettings_('records');
   var booking = isIntake && typeof bookingRecordsStore_ === 'function' && bookingRecordsStore_();
-  if (props.getProperty(store.key+'_PENDING') || store.mode === 'rollback' ||
+  var offline = props.getProperty('PALZ_CARE_MEDIA_OUTAGE');
+  if (props.getProperty(store.key+'_PENDING') || store.mode === 'rollback' || (offline && !media) ||
       (booking && (booking.mode !== 'postgres' || props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') ||
         props.getProperty(BOOKING_RECORDS_KEY_+'_RECEIPT_PENDING') || props.getProperty('PALZ_STAY_OPERATIONS_OUTAGE')))) {
     throw Error('A previous save needs verification. Check its status before trying again.');
   }
   if (store.mode !== 'postgres' && !booking) return;
+  if (offline && media) {
+    careMediaCheck_(props,store,media.sheet,media.identity);
+    return;
+  }
   try {
     var result = bookingPgQuery_('SELECT 1 AS ready',[],true);
     if (result.length === 1 && Number(result[0].ready) === 1) return;
-  } catch (_) { /* No submission has been started. */ }
+  } catch (error) {
+    if (!isIntake && media && error.outage) {
+      careMediaCheck_(props,store,media.sheet,media.identity);
+      return;
+    }
+  }
   throw Error((isIntake ? 'Intake submission' : 'Photo upload') +
     ' could not start. Keep your details and retry the same request when the connection returns.');
 }
@@ -207,9 +217,127 @@ function carePgProjection_(sheet,plan) {
   }
 }
 
+// The verified sheet holds the data. Store only hashes and row numbers in
+// Script Properties, including a fence before each projection. Consecutive
+// offline edits to the same row retain its original journal predecessor.
+function careMediaCheck_(props,store,sheet,identity) {
+  var key = 'PALZ_CARE_MEDIA_OUTAGE';
+  var raw = props.getProperty(key);
+  var booking = bookingRecordsStore_();
+  if (!booking || store.mode !== 'postgres' || props.getProperty(store.key+'_PENDING')) {
+    throw Error('Offline Care storage is unavailable.');
+  }
+  stayOpOutageCheck_(props,booking);
+  carePgCheckTarget_(store,'care',sheet);
+  var grid = bookingRecordGrid_(sheet);
+  var hash = canonicalStayMutationPayloadV11225_(grid);
+  var proof = bookingRecordProofState_(props,store.key,store.epoch);
+  var state = raw ? JSON.parse(raw) : {epoch:store.epoch,revision:proof.revision,
+    base:proof.hashes.care,hash:proof.hashes.care,rows:{}};
+  if (!state.base || (state.base !== proof.hashes.care && !(state.publishing && state.hash === proof.hashes.care)) ||
+      state.epoch !== store.epoch ||
+      state.revision !== proof.revision) throw Error('Care revision changed during offline storage.');
+  if (state.pending) {
+    if (hash === state.pending.hash) {
+      state.hash = hash;
+      state.rows[state.pending.row] = state.pending.entry;
+    } else if (hash !== state.hash) throw Error('Offline Care projection needs review.');
+    delete state.pending;
+    if (Object.keys(state.rows).length) props.setProperty(key,JSON.stringify(state));
+    else props.deleteProperty(key);
+  }
+  if (hash !== state.hash) throw Error('The verified Care backup has changed.');
+  if (identity) {
+    if (!validStayIdV11225_(identity.stayId) || !validStayIdV11225_(identity.dogId)) {
+      throw Error('Offline Care requires a verified Stay ID and Dog ID.');
+    }
+    var resolved = resolveCareRecordIdentityForWrite_(sheet,identity);
+    if (resolved.identity.stayId !== identity.stayId || resolved.identity.dogId !== identity.dogId) {
+      throw Error('Offline Care identity changed.');
+    }
+  }
+  return {state:state,grid:grid};
+}
+
+function careMediaSave_(props,store,sheet,row,changes,identity) {
+  var checked = careMediaCheck_(props,store,sheet,identity);
+  var state = checked.state, grid = checked.grid;
+  var current = grid[row-1] || null;
+  var cells = current ? current.slice() : Array(grid[0].length).fill('');
+  if (Array.isArray(changes)) {
+    if (changes.length !== cells.length) throw Error('Offline Care worksheet width changed.');
+    cells = changes.slice();
+  } else {
+    Object.keys(changes).forEach(function(col){cells[Number(col)-1] = changes[col];});
+  }
+  cells = carePgCells_(cells);
+  if (cells[1] !== identity.stayKey || (current && current[1] !== identity.stayKey) ||
+      (cells[34] && cells[34] !== identity.stayId) || (cells[35] && cells[35] !== identity.dogId) ||
+      cells.length !== grid[0].length) throw Error('Offline Care row identity changed.');
+  if (JSON.stringify(current) === JSON.stringify(cells)) return;
+  if (state.publishing) throw Error('Offline Care reconciliation is finishing. Retry the save.');
+  var entry = {before:state.rows[row] ? state.rows[row].before : canonicalStayMutationPayloadV11225_(current),
+    after:canonicalStayMutationPayloadV11225_(cells),
+    identity:canonicalStayMutationPayloadV11225_(identity)};
+  grid[row-1] = cells;
+  state.pending = {row:row,entry:entry,hash:canonicalStayMutationPayloadV11225_(grid)};
+  var pending = JSON.stringify(state);
+  if (Utilities.newBlob(pending).getBytes().length > 8500) throw Error('Offline Care queue needs reconciliation.');
+  props.setProperty('PALZ_CARE_MEDIA_OUTAGE',pending);
+  carePgProjection_(sheet,{row:row,before:current,cells:cells});
+  if (canonicalStayMutationPayloadV11225_(bookingRecordGrid_(sheet)) !== state.pending.hash) {
+    throw Error('Offline Care readback failed.');
+  }
+  state.hash = state.pending.hash;
+  state.rows[row] = entry;
+  delete state.pending;
+  props.setProperty('PALZ_CARE_MEDIA_OUTAGE',JSON.stringify(state));
+}
+
+function reconcileCareMedia_() {
+  return bookingPgOwnerLock_(function(props) {
+    var key = 'PALZ_CARE_MEDIA_OUTAGE';
+    if (!props.getProperty(key)) return;
+    var store = carePgSettings_('records'), sheet = carePgTables_('records').care.sheet;
+    var checked = careMediaCheck_(props,store,sheet);
+    var state = checked.state, grid = checked.grid;
+    if (!Object.keys(state.rows).length) return;
+    var plans = [];
+    Object.keys(state.rows).forEach(function(number) {
+      var row = Number(number), entry = state.rows[number], cells = grid[row-1];
+      var resolved = resolveCareRecordIdentityForWrite_(sheet,{stayKey:cells[1]});
+      if (canonicalStayMutationPayloadV11225_(resolved.identity) !== entry.identity) {
+        throw Error('Offline Care booking identity changed.');
+      }
+      var previous = carePgRead_(store,carePgPrefix_('care',row))[0];
+      var hash = canonicalStayMutationPayloadV11225_(previous ? previous.cells : null);
+      if (hash === entry.after) return; // The previous insert succeeded but its acknowledgement was lost.
+      if (hash !== entry.before || canonicalStayMutationPayloadV11225_(cells) !== entry.after) {
+        throw Error('Competing Care edit. Reconciliation paused.');
+      }
+      plans.push(carePgPlan_({kind:'care',row:row,cells:cells},previous));
+    });
+    carePgInsert_(store,plans);
+    Object.keys(state.rows).forEach(function(number) {
+      var latest = carePgRead_(store,carePgPrefix_('care',Number(number)))[0];
+      if (!latest || canonicalStayMutationPayloadV11225_(latest.cells) !== state.rows[number].after) {
+        throw Error('Offline Care journal readback failed.');
+      }
+    });
+    if (canonicalStayMutationPayloadV11225_(bookingRecordGrid_(sheet)) !== state.hash) {
+      throw Error('Care backup changed during reconciliation.');
+    }
+    var proof = bookingRecordProofState_(props,store.key,store.epoch);
+    state.publishing = true;
+    props.setProperty(key,JSON.stringify(state));
+    bookingRecordPublishProofs_(props,store.key,proof,{care:grid});
+    props.deleteProperty(key);
+  });
+}
+
 // A full row or sparse, one-based column patch. The normal Sheets path is
 // retained for rollback. Drive photos and signed documents stay in Drive.
-function carePgWrite_(kind,sheet,row,changes) {
+function carePgWrite_(kind,sheet,row,changes,mediaIdentity) {
   var scope = carePgScope_(kind), store = carePgSettings_(scope);
   if (store.mode !== 'sheets' && !carePgLockHeld_ &&
       !(typeof WAFFLE_STAY_OPERATIONS_LOCK_HELD_V11226_ !== 'undefined' && WAFFLE_STAY_OPERATIONS_LOCK_HELD_V11226_) &&
@@ -217,7 +345,7 @@ function carePgWrite_(kind,sheet,row,changes) {
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) throw new Error('Another care update is running. Refresh before saving.');
     carePgLockHeld_ = true;
-    try {return carePgWrite_(kind,sheet,row,changes);}
+    try {return carePgWrite_(kind,sheet,row,changes,mediaIdentity);}
     finally {carePgLockHeld_ = false; lock.releaseLock();}
   }
   if (store.mode === 'sheets') {
@@ -232,14 +360,24 @@ function carePgWrite_(kind,sheet,row,changes) {
   var props = PropertiesService.getScriptProperties(), pendingKey = store.key+'_PENDING';
   if (store.mode !== 'postgres' || props.getProperty(pendingKey)) throw new Error('Care edits are paused until the pending save is verified.');
   carePgCheckTarget_(store,kind,sheet);
+  var offline = scope === 'records' && props.getProperty('PALZ_CARE_MEDIA_OUTAGE');
+  if (offline && (kind !== 'care' || !mediaIdentity)) throw Error('Care edits are awaiting photo and belongings sync.');
   row = row || sheet.getLastRow()+1;
   var width = sheet.getLastColumn();
   if (row < 2 || row > sheet.getLastRow()+1 || !width) throw new Error('Invalid care row.');
   if (row > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(),1);
   var range = sheet.getRange(row,1,1,width);
   if (range.getFormulas()[0].some(Boolean)) throw new Error('Care record contains formulas.');
+  var previous;
+  if (!offline) {
+    try { previous = carePgRead_(store,carePgPrefix_(kind,row))[0]; }
+    catch (error) {
+      if (kind !== 'care' || !mediaIdentity || !error.outage) throw error;
+      offline = true;
+    }
+  }
+  if (offline) return careMediaSave_(props,store,sheet,row,changes,mediaIdentity);
   var current = range.getValues()[0];
-  var previous = carePgRead_(store,carePgPrefix_(kind,row))[0];
   if (previous ? JSON.stringify(previous.cells) !== JSON.stringify(carePgCells_(current)) : current.some(function(value){return value !== '';})) {
     throw new Error('Care record changed outside the journal. Refresh and review it before saving.');
   }
@@ -293,7 +431,8 @@ function carePgVerify_(scope) {
     bookingPgPreflight_();
     var store = carePgSettings_(scope), tables = carePgTables_(scope);
     var proof = carePgProof_(carePgSnapshot_(tables));
-    var result = {mode:store.mode,source:proof,pending:!!properties.getProperty(store.key+'_PENDING')};
+    var result = {mode:store.mode,source:proof,pending:!!properties.getProperty(store.key+'_PENDING') ||
+      (scope === 'records' && !!properties.getProperty('PALZ_CARE_MEDIA_OUTAGE'))};
     if (store.epoch) {
       carePgCheckTables_(store,tables);
       var saved = carePgProof_(carePgSavedRows_(store,tables));
@@ -391,6 +530,7 @@ function carePgVerifyProjection_(store,tables,pending) {
 
 function carePgRollback_(scope) {
   return bookingPgOwnerLock_(function(properties) {
+    if (scope === 'records' && properties.getProperty('PALZ_CARE_MEDIA_OUTAGE')) throw Error('Reconcile offline Care edits before rollback.');
     var store = carePgSettings_(scope);
     if (!store.epoch) return {mode:'sheets'};
     store.mode = 'rollback';

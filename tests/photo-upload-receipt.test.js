@@ -72,6 +72,7 @@ function uploadHarness(failFirstSheetWrite = false) {
     insertColumnsAfter() {},
     getRange(row, col, count = 1, width = 1) {
       return {
+        getFormulas: () => Array.from({length:count},()=>Array(width).fill('')),
         getValues: () => careRows.slice(row - 1, row - 1 + count).map(values => values.slice(col - 1, col - 1 + width)),
         getValue: () => careRows[row - 1][col - 1] || '',
         setValue: value => {
@@ -247,7 +248,38 @@ test('legacy profile photo falls back to its exact saved crop and reports that t
   assert.equal(result.sourceAvailable, false);
 });
 
-test('An offline profile upload stops before creating a Drive file or claiming the upload ID',()=>{
+test('Verified offline uploads attach photos once and reject a changed mirror before creating a file',()=>{
+  const h=uploadHarness(), ctx=h.context, sheet=ctx.getBelongingsSheet_();
+  const props=ctx.PropertiesService.getScriptProperties();
+  const store={mode:'postgres',epoch:'sample',key:'PALZ_CARE_RECORDS_STORAGE',targets:{care:['book','care',1]}};
+  sheet.getParent=()=>({getId:()=>'book'});
+  sheet.getName=()=>'care';
+  sheet.getSheetId=()=>1;
+  sheet.getMaxRows=()=>100;
+  ctx.Utilities={newBlob:value=>({getBytes:()=>Buffer.from(value)})};
+  ctx.canonicalStayMutationPayloadV11225_=value=>ctx.intakeSubmissionTokenHash_(JSON.stringify(value));
+  vm.runInContext(fs.readFileSync('apps-script/BookingRecordsPostgres.js','utf8'),ctx);
+  ctx.carePgSettings_=()=>store;
+  ctx.bookingRecordsStore_=()=>({mode:'postgres'});
+  ctx.stayOpOutageCheck_=()=>({verified:true});
+  ctx.bookingPgQuery_=()=>{throw Object.assign(new Error('Sample offline'),{outage:true});};
+  ctx.bookingRecordPublishProofs_(props,store.key,{epoch:store.epoch,hashes:{}},{care:ctx.bookingRecordGrid_(sheet)});
+  for (const photoType of ['dogProfile','belongings']) {
+    const data={stayKey:h.stayKey,dogName:'Milo',photoType,photoData:'sample-file',
+      clientUploadId:Date.now().toString(36)+'_'+photoType+'0123456789abcdef'};
+    assert.equal(ctx.uploadBelongingsPhotoFromHtml(data).result,'success');
+    assert.equal(ctx.uploadBelongingsPhotoFromHtml(data).idempotent,true);
+  }
+  assert.equal(h.created,2);
+  assert.equal(JSON.parse(sheet.getRange(2,30).getValue()).id,'drive-1');
+  assert.equal(JSON.parse(sheet.getRange(2,24).getValue()).length,1);
+  sheet.getRange(2,7).setValue('Competing');
+  assert.throws(()=>ctx.uploadBelongingsPhotoFromHtml({stayKey:h.stayKey,dogName:'Milo',photoType:'dogProfile',
+    photoData:'sample-file',clientUploadId:Date.now().toString(36)+'_new1234567890abcdef'}),/backup has changed/);
+  assert.equal(h.created,2);
+});
+
+test('An unverified offline profile upload stops before creating a Drive file or claiming the upload ID',()=>{
   const h=uploadHarness();
   const ctx=h.context;
   const payload={stayKey:h.stayKey,dogName:'Milo',photoType:'dogProfile',

@@ -5054,7 +5054,7 @@ function processSheetActionReceiptCore_(data) {
 }
 
 
-function ensureBelongingsRecordForPhoto_(data) {
+function ensureBelongingsRecordForPhoto_(data,allowOffline) {
   data =
     data &&
     typeof data ===
@@ -5110,6 +5110,8 @@ function ensureBelongingsRecordForPhoto_(data) {
       {
         stayKey:
           stayKey,
+        stayId: data.stayId,
+        dogId: data.dogId,
         dogName:
           String(
             data.dogName || ""
@@ -5122,7 +5124,7 @@ function ensureBelongingsRecordForPhoto_(data) {
           normalizeDateValue_(
             data.endDate
           )
-      }
+      },null,allowOffline
     );
 
   logAuditEvent_({
@@ -6030,7 +6032,7 @@ function processSheetAction_(data) {
     ) {
       var ensuredPhotoRecord =
         ensureBelongingsRecordForPhoto_(
-          data
+          data,true
         );
 
       result.row =
@@ -6060,7 +6062,7 @@ function processSheetAction_(data) {
             );
 
       var careWrite = {};
-      var belongingsRow = upsertBelongingsRecord_(belongingsSheet, data, careWrite);
+      var belongingsRow = upsertBelongingsRecord_(belongingsSheet, data, careWrite,true);
       var belongingsAfter = auditBelongingsSnapshotFromRow_(
         belongingsSheet,
         belongingsRow
@@ -14977,7 +14979,7 @@ function readBelongingsRiskFlagsFromRow_(sheet, row) {
 }
 
 
-function upsertBelongingsRecord_(sheet, data, writeProof) {
+function upsertBelongingsRecord_(sheet, data, writeProof,allowOffline) {
   var stayKey = String(data.stayKey || "").trim();
   var provenCareIdentity = resolveCareRecordIdentityForWrite_(sheet, data);
   if (writeProof) writeProof.identity = provenCareIdentity.identity;
@@ -15168,19 +15170,8 @@ function upsertBelongingsRecord_(sheet, data, writeProof) {
       : (provenCareIdentity.row ? provenCareIdentity.row.dogId : ""));
   }
 
-  carePgWrite_('care',sheet,row === -1 ? 0 : row,rowData);
-  if (row === -1) row = sheet.getLastRow(); else {
-    sheet
-      .getRange(
-        row,
-        1,
-        1,
-        rowData.length
-      )
-      .setValues([
-        rowData
-      ]);
-  }
+  carePgWrite_('care',sheet,row === -1 ? 0 : row,rowData,allowOffline ? provenCareIdentity.identity : null);
+  if (row === -1) row = sheet.getLastRow();
 
   touchWaffleDataVersion_(
     "directory"
@@ -16232,7 +16223,7 @@ function uploadBelongingsPhotoLocked_(data) {
       if (String(data.photoType || "").trim() === "dogProfile") {
         // Creating a minimal Care row is deferred until the explicit photo
         // save request; opening or cancelling the editor remains read-only.
-        ensureBelongingsRecordForPhoto_(data);
+        ensureBelongingsRecordForPhoto_(data,!!clientUploadId);
         row = findBelongingsRow_(sheet, stayKey);
       }
       if (row === -1) throw new Error("The belongings record was not found. Save the pet belongings details first, then try the photo again.");
@@ -16243,7 +16234,7 @@ function uploadBelongingsPhotoLocked_(data) {
         (data.endDate && belongingsPhotoDateKey_(identity[3]) !== belongingsPhotoDateKey_(data.endDate))) {
       throw new Error("The selected stay identity changed. Refresh the stay and try again.");
     }
-    var verifiedPhoto = assertCareRecordWriteIdentity_(sheet, data);
+    var verifiedPhoto = assertCareRecordWriteIdentity_(sheet, data,!!clientUploadId);
     row = verifiedPhoto.row;
 
     var photoType = String(data.photoType || "belongings").trim();
@@ -16266,7 +16257,8 @@ function uploadBelongingsPhotoLocked_(data) {
       throw new Error("The saved profile photo changed while this editor was open. Close it and reopen the photo controls before saving.");
     }
 
-    carePgCheckSubmission_(false);
+    var mediaIdentity = clientUploadId ? verifiedPhoto.identity : null;
+    carePgCheckSubmission_(false,mediaIdentity && {sheet:sheet,identity:mediaIdentity});
     var uploadSuffix = clientUploadId ? "_upload_" + clientUploadId : "";
     if (clientUploadId && !receipt) {
       receipt = { state: "creating", stayKey: stayKey, photoType: photoType, createdAt: Date.now(),
@@ -16337,7 +16329,7 @@ function uploadBelongingsPhotoLocked_(data) {
       receipt.reposition = !!data.reposition;
       setPhotoUploadReceipt_(clientUploadId,receipt);
     }
-    carePgWrite_('care',sheet,row,media);
+    carePgWrite_('care',sheet,row,media,mediaIdentity);
     SpreadsheetApp.flush();
 
     logAuditEvent_({
@@ -16466,8 +16458,8 @@ function recoverProfilePhoto_(id,receipt) {
   if (intakeSubmissionTokenHash_(JSON.stringify(values)) === receipt.before) {
     var gallery = JSON.stringify(profileGalleryForUpload_(sheet,row,parseDogPhotoJson_(values[0]),receipt.photo,receipt.reposition));
     if (intakeSubmissionTokenHash_(gallery) !== receipt.gallery) throw Error("Profile gallery changed.");
-    carePgCheckSubmission_(false);
-    carePgWrite_('care',sheet,row,{1:new Date(),30:JSON.stringify(receipt.photo),33:gallery});
+    carePgCheckSubmission_(false,{sheet:sheet,identity:resolved.identity});
+    carePgWrite_('care',sheet,row,{1:new Date(),30:JSON.stringify(receipt.photo),33:gallery},resolved.identity);
     SpreadsheetApp.flush();
     values = sheet.getRange(row,30,1,4).getValues()[0];
   }
