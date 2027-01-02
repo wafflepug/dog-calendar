@@ -142,6 +142,47 @@ function stayOpPgPreflight_() {
   }
 }
 
+// Owner-only, read-only check. Report field names and types, never guest data.
+function inspectPendingStayProjection() {
+  return bookingPgOwnerLock_(function(props) {
+    var store = bookingRecordsStore_(), operations = stayOpPgStore_();
+    var pending = JSON.parse(props.getProperty(BOOKING_RECORDS_KEY_+'_PENDING') || 'null');
+    var plans = stayOpPgPending_(operations);
+    var result = {pending:plans.length,grid:pending && pending.kind};
+    if (plans.length === 1 && pending && pending.kind === 'operations') {
+      var tables = bookingRecordTables_(), sheet = tables.operations;
+      bookingRecordCheckTarget_(store,'operations',sheet);
+      var saved = bookingRecordLatest_(store,'operations').operations;
+      var plan = plans[0], row = saved.operation.row;
+      var actual = bookingRecordGrid_(sheet), expected = saved.grid;
+      var layout = stayOpPgLayout_(sheet,stayOperationHeaderMapV11226_(sheet,false));
+      var inventory = stayOperationBookingIndexV11226_();
+      var booking = inventory.byId[plan.stayId];
+      result.linked = pending.id === saved.id && pending.mutationId === plan.revision &&
+        props.getProperty(STAY_OP_IN_FLIGHT_) === plan.revision && inventory.idCounts[plan.stayId] === 1 &&
+        !!booking && booking.stayKey === plan.after[1];
+      result.status = plan.after[5];
+      result.row = row;
+      result.sameOperation = stayOpPgEqual_(stayOpPgReadRow_(sheet,row,layout),plan.after,false);
+      result.otherRowsMatch = actual.length === expected.length && expected.every(function(line,i) {
+        return i === row-1 || JSON.stringify(actual[i]) === JSON.stringify(line);
+      });
+      result.differences = [];
+      if (actual[row-1]) expected[row-1].forEach(function(value,i) {
+        var cell = actual[row-1][i];
+        if (JSON.stringify(value) === JSON.stringify(cell)) return;
+        var detail = {column:i+1,expected:typeof value,actual:typeof cell};
+        if (value && cell && typeof value.date === 'number' && typeof cell.date === 'number') {
+          detail.deltaMs = cell.date-value.date;
+        }
+        result.differences.push(detail);
+      });
+    }
+    console.log(JSON.stringify(result));
+    return result;
+  });
+}
+
 function verifyLiveStayOperationsPostgres() {
   return bookingPgOwnerLock_(function() {
     stayOpPgPreflight_();

@@ -58,6 +58,8 @@ function todayContext(sheet, careEvents = []) {
       computeDigest: (algorithm, input) => [...createHash(algorithm).update(input).digest()],
       getUuid: randomUUID
     },
+    // This pilot uses allowlisted sample IDs in place of production UUIDs.
+    careRoutineLogUuidValid_: id => sourceStays.some(stay => stay.stayId === id),
     careRoutineLogResolveStay_: data => {
       const stay = sourceStays.find(stay => stay.stayId === data.stayId && stay.dogId === data.dogId);
       if (!stay) throw Error('Unknown sample stay');
