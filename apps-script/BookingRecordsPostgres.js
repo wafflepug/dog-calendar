@@ -648,8 +648,29 @@ function bookingRecordHeads_(store,scope,care) {
   return scope.records.concat(scope.care).map(function(kind){return heads[kind] || null;});
 }
 
-// Check current grid fingerprints against the local booking context before
-// using its identity index. Only matching latest care rows leave PostgreSQL.
+// A matching Neon fingerprint proves the local grid is the same revision.
+// Missing or changed mirrors must still use the full, validated journal.
+function verifiedBookingMirror_(store,scope) {
+  var snapshot;
+  try { snapshot = bookingRecordSnapshot_(store,{records:scope.records,care:[]},true); }
+  catch (_) { return null; }
+  var heads = bookingRecordQuery_(
+    "SELECT DISTINCT ON (split_part(mutation_id,'_',2)) mutation_id,split_part(mutation_id,'_',2) AS kind,"+
+    "public.pgp_sym_decrypt(payload,$3)::json->>'fingerprint' AS fingerprint FROM palz_booking_writes.revisions "+
+    "WHERE epoch=$1 AND split_part(mutation_id,'_',2)=ANY(string_to_array($2,',')) "+
+    "ORDER BY split_part(mutation_id,'_',2),seq DESC",[store.epoch,scope.records.join(',')]);
+  if (heads.length !== scope.records.length || !scope.records.every(function(kind){
+    return heads.some(function(head){return head.kind === kind && String(head.mutation_id).startsWith('grid_'+kind+'_') &&
+      head.fingerprint === canonicalStayMutationPayloadV11225_(snapshot.grids[kind]);});
+  })) return null;
+  snapshot.heads = scope.records.map(function(kind){
+    return heads.find(function(head){return head.kind === kind;}).mutation_id;
+  });
+  snapshot.scoped = true;
+  return snapshot;
+}
+
+// Only matching latest care rows leave PostgreSQL.
 function scopedProfileSnapshot_(store,scope,request) {
   if (!request || scope.care.length !== 1 || scope.care[0] !== 'care') return null;
   var history = ['get_dog_history','get_dog_master_profile'].includes(request.action);
@@ -662,18 +683,8 @@ function scopedProfileSnapshot_(store,scope,request) {
       (dog && !validStayIdV11225_(dog)))) return null;
   if (photos && (!Array.isArray(request.stayKeys) || !request.stayKeys.length || request.stayKeys.length > 100)) return null;
   if (!history && !profile && !photos) return null;
-  var snapshot;
-  try { snapshot = bookingRecordSnapshot_(store,{records:scope.records,care:[]},true); }
-  catch (_) { return null; } // A missing backup must not prevent a verified PostgreSQL read.
-  var heads = bookingRecordQuery_(
-    "SELECT DISTINCT ON (split_part(mutation_id,'_',2)) split_part(mutation_id,'_',2) AS kind,"+
-    "public.pgp_sym_decrypt(payload,$3)::json->>'fingerprint' AS fingerprint FROM palz_booking_writes.revisions "+
-    "WHERE epoch=$1 AND split_part(mutation_id,'_',2)=ANY(string_to_array($2,',')) "+
-    "ORDER BY split_part(mutation_id,'_',2),seq DESC",[store.epoch,scope.records.join(',')]);
-  if (heads.length !== scope.records.length || !scope.records.every(function(kind){
-    return heads.some(function(head){return head.kind === kind &&
-      head.fingerprint === canonicalStayMutationPayloadV11225_(snapshot.grids[kind]);});
-  })) return null;
+  var snapshot = verifiedBookingMirror_(store,scope);
+  if (!snapshot) return null;
   var keys = photos ? request.stayKeys.map(String) : [String(request.stayKey || '').trim()];
   if (history) {
     var rows = snapshot.grids.bookings.map(bookingRecordRestoreCells_);
@@ -706,7 +717,6 @@ function scopedProfileSnapshot_(store,scope,request) {
   if (grid.some(function(row){return row.length !== grid[0].length;})) throw Error('Inconsistent care record layout.');
   snapshot.grids.care = grid;
   snapshot.targets.care = {name:target[1],sheetId:target[2]};
-  snapshot.scoped = true;
   return snapshot;
 }
 
@@ -942,7 +952,9 @@ function bookingRecordRead_(store,includeCare,build,request,sheetsOnly) {
         return unchanged;
       }
     }
-    snapshot = scopedProfileSnapshot_(store,scope,request) || bookingRecordSnapshot_(store,scope,false,conditional);
+    var bookingOnly = request && ['get_calendar_postgres','get_potential_stays'].includes(request.action);
+    snapshot = (bookingOnly ? verifiedBookingMirror_(store,scope) : scopedProfileSnapshot_(store,scope,request)) ||
+      bookingRecordSnapshot_(store,scope,false,conditional);
   }
   catch (error) {
     // Only the exact generation verified against PostgreSQL is eligible.

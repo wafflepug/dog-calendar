@@ -103,7 +103,8 @@ function neonUpdatePause_(status, failure) {
 var neonTransferGroups_ = {
   today: ['get_today_postgres'],
   guests: ['get_guest_directory','get_guest_roster_postgres','get_past_guest_directory'],
-  calendar: ['get_calendar_postgres','get_potential_stays'],
+  calendar: ['get_calendar_postgres'],
+  potentialReads: ['get_potential_stays'],
   bookings: ['create_boarding','update_boarding_dates','delete_confirmed_stay','update_guest_detail'],
   potential: ['create_potential','update_potential','delete_potential','confirm_potential'],
   appointments: ['create','update','delete','update_meet_greet_schedule','mark_meet_greet_done'],

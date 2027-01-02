@@ -669,6 +669,12 @@ function postgresBookingHarness(options = {}) {
       journal.push({epoch:args[0],mutation_id:args[1],stay_id:args[2],plan:sql.includes('VALUES ($1,$2,$1,') ? args[2] : args[3]});
       return [{mutation_id:args[1]}];
     }
+    if (sql.includes('AS fingerprint FROM')) {
+      return args[1].split(',').map(kind=>{
+        const row = journal.filter(item=>item.epoch===args[0] && item.mutation_id.startsWith('grid_'+kind+'_')).at(-1);
+        return {kind,mutation_id:row.mutation_id,fingerprint:JSON.parse(row.plan).fingerprint};
+      });
+    }
     if (sql.includes('WITH RECURSIVE heads')) {
       const revisions = journal.filter(row=>row.epoch===args[0]);
       const chain = [];
@@ -1045,7 +1051,7 @@ function postgresBookingHarness(options = {}) {
   for (const reader of readers) assert.equal(reader().source,'unavailable');
   ctx.bookingPgQuery_=query;
   for (const reader of readers) assert.equal(reader().source,'postgres');
-  ctx.bookingPgQuery_=(sql,args)=>query(sql,args).map(row=>({...row,plan:'{}'}));
+  ctx.bookingPgQuery_=(sql,args)=>query(sql,args).map(row=>({...row,plan:'{}',fingerprint:undefined}));
   for (const reader of readers) assert.equal(reader().source,'unavailable');
   ctx.bookingPgQuery_=query;
   ctx.getTargetSheet_=()=>sheet;

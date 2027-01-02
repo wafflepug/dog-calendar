@@ -45,7 +45,7 @@ function sample() {
         }
       }
       if (query.includes("AS fingerprint FROM")) {
-        data=selected.map(row=>{const {kind,fingerprint}=JSON.parse(row.plan);return {kind,fingerprint};});
+        data=selected.map(row=>{const {kind,fingerprint}=JSON.parse(row.plan);return {kind,fingerprint,mutation_id:row.mutation_id};});
       }
       if (query.startsWith('WITH latest AS')) {
         data=careRows.filter(row=>row.mutation_id.startsWith('care_care_') &&
@@ -194,6 +194,47 @@ test('Compare sample Calendar and guest roster downloads with their unchanged pr
     assert.equal(usage.matchedChecks,1);
     assert.equal(usage.estimatedSavedBytes,fullBytes-markerBytes);
     console.log(label,{fullBytes,markerBytes,savedPercent:((1-markerBytes/fullBytes)*100).toFixed(2)});
+  }
+});
+
+test('Calendar and standalone Potential Stays verify the mirror separately and reject stale copies',()=>{
+  const {context:ctx,rows,props}=sample();
+  const original=ctx.bookingRecordSnapshot_;
+  const mirror=JSON.parse(rows[0].plan).grid;
+  ctx.bookingRecordSnapshot_=(store,scope,backup,heads)=>backup
+    ? {grids:{bookings:mirror},targets:{bookings:{}}}
+    : original(store,scope,backup,heads);
+  ctx.bookingRecordViewFor_=(_,scope,snapshot)=>snapshot.grids.bookings;
+  const build=()=>({result:'success',records:JSON.parse(JSON.stringify(ctx.bookingRecordView_.slice(1,3)))});
+  ctx.bookingRecordCalendar_=()=>({...build(),csv:'sample',potentialStays:build().records});
+  const read=(action,knownRecordVersion)=>ctx.neonTransferMeasure_(action,()=>action==='get_calendar_postgres'
+    ? ctx.getCalendarPostgres_({knownRecordVersion}) : ctx.bookingRecordRoute_({action},build));
+  const verify=ctx.verifiedBookingMirror_;
+  for (const [action,group] of [['get_calendar_postgres','calendar'],['get_potential_stays','potentialReads']]) {
+    const bytes=()=>ctx.getNeonTransferReport().workflows[group]?.bytes || 0;
+    ctx.verifiedBookingMirror_=()=>null;
+    const baseline=read(action);
+    const before=bytes();
+    ctx.verifiedBookingMirror_=verify;
+    const current=read(action);
+    const after=bytes()-before;
+    assert.equal(current.source,'postgres');
+    assert.deepEqual(current.records,baseline.records);
+    assert.equal(current.recordVersion,baseline.recordVersion);
+    assert.ok(after<before/10);
+    console.log(group,{before,after,savedPercent:((1-after/before)*100).toFixed(2)});
+    if (current.recordVersion) {
+      const unchanged=read(action,current.recordVersion);
+      assert.equal(unchanged.unchanged,true);
+      assert.ok(bytes()-after-before < after);
+    }
+    const saved=mirror[1][1];
+    mirror[1][1]='Stale sample';
+    assert.deepEqual(read(action).records,baseline.records);
+    mirror[1][1]=saved;
+    props.set('PALZ_BOOKING_RECORDS_STORAGE_PENDING','sample');
+    assert.equal(read(action).source,'unavailable');
+    props.delete('PALZ_BOOKING_RECORDS_STORAGE_PENDING');
   }
 });
 
