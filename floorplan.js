@@ -204,33 +204,16 @@
     }).sort((a,b) => a.name.localeCompare(b.name));
   }
 
-  function profilePhotoUrl(record) {
-    if (!record || typeof record !== 'object') return '';
-    const candidates = [];
-    if (record.dogPhoto) candidates.push(record.dogPhoto);
-    if (Array.isArray(record.dogPhotoGallery)) candidates.push(...record.dogPhotoGallery);
-    for (const photo of candidates) {
-      if (!photo || typeof photo !== 'object') continue;
-      const url = String(photo.previewUrl || photo.url || photo.driveUrl || '').trim();
-      if (url) return url;
-    }
-    return '';
-  }
-
-  async function hydrateDogPhotos(dogs) {
-    const missing = (dogs || []).filter(dog => !(dog.key in state.dogPhotos));
-    if (!missing.length) return false;
+  async function hydrateDogPhotos(dogs, directory) {
+    const targets = dogs.map(dog => ({stayKey:dog.key}));
+    const portraits = await readGuestPortraits(targets, [directory]);
     let changed = false;
-    await Promise.all(missing.map(async dog => {
-      try {
-        const response = await query({ action:'get_guest_belongings', stayKey:dog.key });
-        const url = profilePhotoUrl(response?.record || {});
-        state.dogPhotos[dog.key] = url;
-        if (url) changed = true;
-      } catch (_) {
-        state.dogPhotos[dog.key] = '';
-      }
-    }));
+    for (const target of targets) {
+      const photo = portraits.get(target)?.photo;
+      const url = String(photo?.previewUrl || photo?.url || photo?.driveUrl || '').trim();
+      if (url !== (state.dogPhotos[target.stayKey] || '')) changed = true;
+      state.dogPhotos[target.stayKey] = url;
+    }
     return changed;
   }
 
@@ -287,7 +270,7 @@
         state.activePlanId = (state.plans.find(plan => plan.default) || state.plans[0])?.id || '';
       }
       render();
-      const changed = await hydrateDogPhotos(currentDogs());
+      const changed = await hydrateDogPhotos(currentDogs(), directory);
       if (changed && activePlan()) renderEditor();
     } catch (error) {
       toast(error.message || 'Could not load Floorplan.', 'error');

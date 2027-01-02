@@ -302,6 +302,54 @@ test('A single profile fetches only its care row after checking booking fingerpr
   assert.equal(read({action:'get_guest_profile',stayKey:'Pet 2'}).source,'postgres');
 });
 
+test('Notification and floor plan portraits reuse verified summaries and batch missing stays',async()=>{
+  const {context:ctx,rows}=sample();
+  const original=ctx.bookingRecordSnapshot_;
+  ctx.bookingRecordSnapshot_=(store,scope,backup,heads)=>backup
+    ? {grids:{bookings:JSON.parse(rows[0].plan).grid},targets:{bookings:{}}}
+    : original(store,scope,backup,heads);
+  const bookings=Array.from({length:10},(_,i)=>({
+    stayKey:'Pet '+(i+2),stayId:'stay-'+i,dogId:'dog-'+i,dogName:'Sample '+i
+  }));
+  const records=bookings.map(booking=>({...booking,dogPhoto:{url:'sample/'+booking.dogId}}));
+  const directory={bookings,summaries:records.slice(0,7).map(record=>({
+    stayKey:record.stayKey,identity:record,dogPhoto:record.dogPhoto
+  }))};
+  const calls=[];
+  const read=request=>ctx.neonTransferMeasure_(request.action,()=>ctx.bookingRecordRoute_(request,()=>({
+    result:'success',records:records.filter(record=>request.stayKeys?.includes(record.stayKey))
+  })));
+  ctx.window={queryAppsScript:async request=>{calls.push(request);return read(request);}};
+  const code=readFileSync('waffle-app.js','utf8');
+  vm.runInContext(code.slice(code.indexOf('async function readGuestPortraits('),code.indexOf('let notificationPortraits')),ctx);
+  const bytes=()=>ctx.getNeonTransferReport().bytes;
+  read({action:'get_guest_directory'});
+  read({action:'get_past_guest_directory',limit:250});
+  const oldGuests=bytes();
+  const visible=bookings.slice(0,7);
+  assert.equal((await ctx.readGuestPortraits(visible,[directory])).size,7);
+  const newGuests=bytes()-oldGuests;
+  assert.equal(newGuests,0);
+  for (const booking of bookings) read({action:'get_guest_belongings',stayKey:booking.stayKey});
+  const oldBelongings=bytes()-oldGuests;
+  const portraits=await ctx.readGuestPortraits(bookings,[directory]);
+  const newBelongings=bytes()-oldGuests-oldBelongings;
+  assert.equal(calls.length,1);
+  assert.deepEqual(Array.from(calls[0].stayKeys),['Pet 10','Pet 11','Pet 9']);
+  assert.ok(newBelongings<oldBelongings);
+  for (const booking of bookings) assert.equal(portraits.get(booking).photo.url,'sample/'+booking.dogId);
+  console.log('Portrait sample bytes',{oldGuests,newGuests,oldBelongings,newBelongings});
+  const wrong={...bookings[0],dogId:'different'};
+  assert.equal((await ctx.readGuestPortraits([wrong],[directory])).size,0);
+  assert.equal((await ctx.readGuestPortraits([bookings[0]],[directory,directory])).size,0);
+  assert.equal((await ctx.readGuestPortraits([{dogName:'Unknown'}],[])).size,0);
+  const byName={dogName:bookings[0].dogName};
+  assert.equal((await ctx.readGuestPortraits([byName],[directory])).size,0);
+  assert.equal((await ctx.readGuestPortraits([byName],[directory,{bookings:[]}])).size,1);
+  assert.equal((await ctx.readGuestPortraits([byName],[directory,{bookings:[{...bookings[0],stayKey:'other'}]}])).size,0);
+  assert.equal((await ctx.readGuestPortraits([bookings[0]],[])).size,1);
+});
+
 test('Two devices share one profile download, scoped by identity and committed revision',()=>{
   const first=sample(), second=sample();
   const phone=first.context, desktop=second.context;
